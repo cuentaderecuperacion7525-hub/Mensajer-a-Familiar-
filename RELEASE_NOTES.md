@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.8.72
+- Selector deslizable por toda la barra de ondas al elegir música para un estado:
+  - Ahora el recuadro blanco con las ondas y el relleno verde se desliza suavemente de extremo a extremo por toda la línea para elegir exactamente qué fragmento de la canción usar en tu estado (por defecto 15 s desplazables, con opción de cambiar entre 10 s, 15 s y 30 s).
+
 ## 2.8.71
 - Diseño minimalista de barra de ondas al crear y reproducir estados:
   - Al elegir música para un estado, el recortador ahora muestra únicamente la barra compacta de ondas (con reproducción automática en bucle y recuadro blanco animado en verde al deslizar) y un botón «OK» con el estilo de FamiChat, sin botones de reproductor ni controles extra.

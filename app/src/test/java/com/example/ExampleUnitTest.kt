@@ -687,5 +687,38 @@ class ExampleUnitTest {
     assertEquals("0:09" to "0:30", com.example.ui.components.resolveStatusTimeLabels(progress = 0.3f, totalDurationMs = 30_000L))
     assertEquals("0:03" to "0:06", com.example.ui.components.resolveStatusTimeLabels(progress = 0.5f, totalDurationMs = 6_000L))
   }
+
+  @Test
+  fun `music trimmer window range moves across full waveform width from start to end`() {
+    val (left0, right0) = com.example.ui.components.computeTrimmerWindowRange(
+      totalWidthPx = 400f,
+      strokePadPx = 2f,
+      trimStartSec = 0f,
+      trimDurationSec = 15,
+      totalDurationSec = 30
+    )
+    assertEquals(2f, left0, 0.01f)
+    assertEquals(200f, right0, 0.01f)
+
+    val (leftMid, rightMid) = com.example.ui.components.computeTrimmerWindowRange(
+      totalWidthPx = 400f,
+      strokePadPx = 2f,
+      trimStartSec = 7.5f,
+      trimDurationSec = 15,
+      totalDurationSec = 30
+    )
+    assertEquals(101f, leftMid, 0.01f)
+    assertEquals(299f, rightMid, 0.01f)
+
+    val (leftEnd, rightEnd) = com.example.ui.components.computeTrimmerWindowRange(
+      totalWidthPx = 400f,
+      strokePadPx = 2f,
+      trimStartSec = 15f,
+      trimDurationSec = 15,
+      totalDurationSec = 30
+    )
+    assertEquals(200f, leftEnd, 0.01f)
+    assertEquals(398f, rightEnd, 0.01f)
+  }
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -3581,6 +3582,10 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("music_trimmer_waveform").assertIsDisplayed()
     composeTestRule.onNodeWithTag("music_trimmer_confirm").assertIsDisplayed()
     composeTestRule.onNodeWithTag("music_trimmer_play_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("music_trimmer_waveform").performTouchInput {
+      click(center.copy(x = right * 0.88f))
+    }
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("music_trimmer_confirm").performClick()
     composeTestRule.waitForIdle()
 
@@ -3596,6 +3601,7 @@ class ExampleRobolectricTest {
     assertEquals(1, publishCalls.size)
     assertEquals("t1", publishCalls.first().musicTrack?.trackId)
     assertEquals("Desde Que Te Tengo", publishCalls.first().musicTrack?.title)
+    assertTrue((publishCalls.first().musicTrack?.trimStartSec ?: 0) > 0)
 
     // Remove attached music pill
     composeTestRule.onNodeWithTag("status_music_remove_button").performClick()

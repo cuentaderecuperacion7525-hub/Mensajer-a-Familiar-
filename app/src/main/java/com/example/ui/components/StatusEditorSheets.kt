@@ -51,9 +51,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,8 +62,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -487,25 +483,60 @@ private fun UsefulStickerOptionCard(
     }
 }
 
+internal fun computeTrimmerWindowRange(
+    totalWidthPx: Float,
+    strokePadPx: Float,
+    trimStartSec: Float,
+    trimDurationSec: Int,
+    totalDurationSec: Int
+): Pair<Float, Float> {
+    val safeTotalSec = totalDurationSec.coerceAtLeast(1)
+    val safeTrimSec = trimDurationSec.coerceIn(1, safeTotalSec)
+    val usableW = (totalWidthPx - strokePadPx * 2f).coerceAtLeast(12f)
+    val boxRatio = (safeTrimSec.toFloat() / safeTotalSec.toFloat()).coerceIn(0.24f, 1f)
+    val winW = (usableW * boxRatio).coerceAtLeast(24f).coerceAtMost(usableW)
+    val travelW = (usableW - winW).coerceAtLeast(0f)
+    val maxStart = (safeTotalSec - safeTrimSec).coerceAtLeast(0)
+    val startFrac = if (maxStart > 0) (trimStartSec / maxStart.toFloat()).coerceIn(0f, 1f) else 0f
+    val winLeft = strokePadPx + travelW * startFrac
+    return winLeft to (winLeft + winW)
+}
+
 @Composable
 fun StatusMusicTrimmerSheet(
     track: StatusMusicTrack,
     onConfirm: (StatusMusicTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val totalDurationSec = track.durationSec.coerceIn(10, 90)
-    val maxWindowSec = totalDurationSec.coerceAtMost(30)
+    var effectiveTotalSec by remember(track.trackId, track.previewUrl) {
+        mutableIntStateOf(track.durationSec.coerceIn(10, 90))
+    }
+    val maxWindowSec = effectiveTotalSec.coerceAtMost(30)
+    val initialTrimLen = remember(track.trackId) {
+        val rawTotal = track.durationSec.coerceIn(10, 90)
+        val rawMax = rawTotal.coerceAtMost(30)
+        if (track.trimStartSec == 0 && track.trimDurationSec == 30 && rawTotal > 15) {
+            15
+        } else {
+            track.trimDurationSec.coerceIn(5, rawMax)
+        }
+    }
     var trimStartSec by remember(track.trackId) {
-        mutableIntStateOf(track.trimStartSec.coerceIn(0, (totalDurationSec - 5).coerceAtLeast(0)))
+        mutableIntStateOf(track.trimStartSec.coerceIn(0, (effectiveTotalSec - 5).coerceAtLeast(0)))
     }
     var trimLenSec by remember(track.trackId) {
-        mutableIntStateOf(track.trimDurationSec.coerceIn(5, maxWindowSec))
+        mutableIntStateOf(initialTrimLen.coerceIn(5, maxWindowSec))
     }
+    var dragStartSec by remember(track.trackId) { mutableStateOf<Float?>(null) }
 
     // Clamp window inside total duration
-    LaunchedEffect(trimStartSec, trimLenSec) {
-        if (trimStartSec + trimLenSec > totalDurationSec) {
-            trimStartSec = (totalDurationSec - trimLenSec).coerceAtLeast(0)
+    LaunchedEffect(effectiveTotalSec, trimStartSec, trimLenSec) {
+        if (trimLenSec > maxWindowSec) {
+            trimLenSec = maxWindowSec
+        }
+        val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+        if (trimStartSec > maxStart) {
+            trimStartSec = maxStart
         }
     }
 
@@ -513,7 +544,6 @@ fun StatusMusicTrimmerSheet(
     var isPrepared by remember(track.previewUrl) { mutableStateOf(false) }
     var currentPosSec by remember(track.trackId) { mutableFloatStateOf(trimStartSec.toFloat()) }
     var waveWidthPx by remember { mutableFloatStateOf(1f) }
-    var dragAccumPx by remember { mutableFloatStateOf(0f) }
 
     val barHeights = remember(track.trackId) {
         val seed = abs(track.trackId.hashCode()) % 97
@@ -541,6 +571,10 @@ fun StatusMusicTrimmerSheet(
             mp.isLooping = false
             mp.setOnPreparedListener { ready ->
                 if (mediaPlayer === ready) {
+                    if (ready.duration > 0) {
+                        val realDurSec = ((ready.duration + 400) / 1000).coerceIn(10, 90)
+                        effectiveTotalSec = realDurSec
+                    }
                     isPrepared = true
                     runCatching {
                         ready.seekTo(trimStartSec * 1000)
@@ -566,11 +600,11 @@ fun StatusMusicTrimmerSheet(
     }
 
     // Auto-play preview in a seamless loop inside [trimStartSec, trimStartSec + trimLenSec]
-    LaunchedEffect(isPrepared, trimStartSec, trimLenSec) {
+    LaunchedEffect(isPrepared, effectiveTotalSec, trimStartSec, trimLenSec) {
         if (!isPrepared) return@LaunchedEffect
         val mp = mediaPlayer ?: return@LaunchedEffect
         val startMs = trimStartSec * 1000
-        val endMs = (trimStartSec + trimLenSec).coerceAtMost(totalDurationSec) * 1000
+        val endMs = (trimStartSec + trimLenSec).coerceAtMost(effectiveTotalSec) * 1000
         runCatching {
             if (mp.currentPosition < startMs || mp.currentPosition >= endMs) {
                 mp.seekTo(startMs)
@@ -627,7 +661,14 @@ fun StatusMusicTrimmerSheet(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (maxWindowSec > 15) {
+                val durationOptions = remember(maxWindowSec) {
+                    buildList {
+                        if (maxWindowSec >= 10) add(10)
+                        if (maxWindowSec >= 15) add(15)
+                        if (maxWindowSec > 15) add(maxWindowSec) else if (isEmpty()) add(maxWindowSec)
+                    }.distinct()
+                }
+                if (durationOptions.size > 1) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = StudioSheetCard,
@@ -635,10 +676,13 @@ fun StatusMusicTrimmerSheet(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                val nextLen = if (trimLenSec <= 15) maxWindowSec else 15
+                                val currentIdx = durationOptions.indexOf(trimLenSec)
+                                val nextLen = durationOptions[(currentIdx + 1) % durationOptions.size]
+                                dragStartSec = null
                                 trimLenSec = nextLen
-                                val maxStart = (totalDurationSec - nextLen).coerceAtLeast(0)
+                                val maxStart = (effectiveTotalSec - nextLen).coerceAtLeast(0)
                                 if (trimStartSec > maxStart) trimStartSec = maxStart
+                                currentPosSec = trimStartSec.toFloat()
                             }
                             .testTag("music_trimmer_duration_toggle")
                     ) {
@@ -654,36 +698,113 @@ fun StatusMusicTrimmerSheet(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // Compact waveform bar matching reference proportions (drag horizontally to move fragment)
-                val windowProgress = ((currentPosSec - trimStartSec.toFloat()) / trimLenSec.coerceAtLeast(1).toFloat())
-                    .coerceIn(0f, 1f)
+                // Movable capsule along the entire waveform line (tap or drag anywhere to select song fragment)
+                val activeStartSec = dragStartSec ?: trimStartSec.toFloat()
+                val windowProgress = if (dragStartSec != null) {
+                    0f
+                } else {
+                    ((currentPosSec - trimStartSec.toFloat()) / trimLenSec.coerceAtLeast(1).toFloat())
+                        .coerceIn(0f, 1f)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .onSizeChanged { waveWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                        .pointerInput(totalDurationSec, trimLenSec) {
+                        .pointerInput(effectiveTotalSec, trimLenSec) {
+                            detectTapGestures { tapOffset ->
+                                val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+                                if (maxStart > 0 && waveWidthPx > 0f) {
+                                    val strokePadPx = 1.5.dp.toPx()
+                                    val (winLeftPx, winRightPx) = computeTrimmerWindowRange(
+                                        totalWidthPx = waveWidthPx,
+                                        strokePadPx = strokePadPx,
+                                        trimStartSec = dragStartSec ?: trimStartSec.toFloat(),
+                                        trimDurationSec = trimLenSec,
+                                        totalDurationSec = effectiveTotalSec
+                                    )
+                                    val winW = winRightPx - winLeftPx
+                                    val usableW = (waveWidthPx - strokePadPx * 2f).coerceAtLeast(12f)
+                                    val travelW = (usableW - winW).coerceAtLeast(1f)
+                                    val desiredLeft = (tapOffset.x - winW / 2f).coerceIn(strokePadPx, strokePadPx + travelW)
+                                    val frac = ((desiredLeft - strokePadPx) / travelW).coerceIn(0f, 1f)
+                                    val nextStart = (frac * maxStart.toFloat()).roundToInt().coerceIn(0, maxStart)
+                                    dragStartSec = null
+                                    trimStartSec = nextStart
+                                    currentPosSec = nextStart.toFloat()
+                                    if (isPrepared) {
+                                        runCatching { mediaPlayer?.seekTo(nextStart * 1000) }
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(effectiveTotalSec, trimLenSec) {
                             detectHorizontalDragGestures(
-                                onDragStart = { dragAccumPx = 0f },
+                                onDragStart = { startOffset ->
+                                    val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+                                    if (maxStart > 0 && waveWidthPx > 0f) {
+                                        val strokePadPx = 1.5.dp.toPx()
+                                        val (winLeftPx, winRightPx) = computeTrimmerWindowRange(
+                                            totalWidthPx = waveWidthPx,
+                                            strokePadPx = strokePadPx,
+                                            trimStartSec = trimStartSec.toFloat(),
+                                            trimDurationSec = trimLenSec,
+                                            totalDurationSec = effectiveTotalSec
+                                        )
+                                        val winW = winRightPx - winLeftPx
+                                        val usableW = (waveWidthPx - strokePadPx * 2f).coerceAtLeast(12f)
+                                        val travelW = (usableW - winW).coerceAtLeast(1f)
+                                        val slop = 14.dp.toPx()
+                                        dragStartSec = if (startOffset.x in (winLeftPx - slop)..(winRightPx + slop)) {
+                                            trimStartSec.toFloat()
+                                        } else {
+                                            val desiredLeft = (startOffset.x - winW / 2f).coerceIn(strokePadPx, strokePadPx + travelW)
+                                            val frac = ((desiredLeft - strokePadPx) / travelW).coerceIn(0f, 1f)
+                                            (frac * maxStart.toFloat()).coerceIn(0f, maxStart.toFloat())
+                                        }
+                                    }
+                                },
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
-                                    val maxStart = (totalDurationSec - trimLenSec).coerceAtLeast(0)
-                                    if (maxStart > 0) {
-                                        dragAccumPx += dragAmount
-                                        val pxPerSec = (waveWidthPx / totalDurationSec.toFloat()).coerceAtLeast(8f)
-                                        val stepSec = (dragAccumPx / pxPerSec).toInt()
-                                        if (stepSec != 0) {
-                                            dragAccumPx -= stepSec * pxPerSec
-                                            val nextStart = (trimStartSec + stepSec).coerceIn(0, maxStart)
-                                            if (nextStart != trimStartSec) {
-                                                trimStartSec = nextStart
-                                                currentPosSec = nextStart.toFloat()
-                                                if (isPrepared) {
-                                                    runCatching { mediaPlayer?.seekTo(nextStart * 1000) }
-                                                }
+                                    val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+                                    if (maxStart > 0 && waveWidthPx > 0f) {
+                                        val strokePadPx = 1.5.dp.toPx()
+                                        val (winLeftPx, winRightPx) = computeTrimmerWindowRange(
+                                            totalWidthPx = waveWidthPx,
+                                            strokePadPx = strokePadPx,
+                                            trimStartSec = dragStartSec ?: trimStartSec.toFloat(),
+                                            trimDurationSec = trimLenSec,
+                                            totalDurationSec = effectiveTotalSec
+                                        )
+                                        val winW = winRightPx - winLeftPx
+                                        val usableW = (waveWidthPx - strokePadPx * 2f).coerceAtLeast(12f)
+                                        val travelW = (usableW - winW).coerceAtLeast(1f)
+                                        val base = dragStartSec ?: trimStartSec.toFloat()
+                                        val deltaSec = (dragAmount / travelW) * maxStart.toFloat()
+                                        val nextFloat = (base + deltaSec).coerceIn(0f, maxStart.toFloat())
+                                        dragStartSec = nextFloat
+                                        val rounded = nextFloat.roundToInt().coerceIn(0, maxStart)
+                                        if (rounded != trimStartSec) {
+                                            trimStartSec = rounded
+                                            currentPosSec = rounded.toFloat()
+                                            if (isPrepared) {
+                                                runCatching { mediaPlayer?.seekTo(rounded * 1000) }
                                             }
                                         }
                                     }
+                                },
+                                onDragEnd = {
+                                    val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+                                    val finalSec = (dragStartSec ?: trimStartSec.toFloat()).roundToInt().coerceIn(0, maxStart)
+                                    dragStartSec = null
+                                    trimStartSec = finalSec
+                                    currentPosSec = finalSec.toFloat()
+                                    if (isPrepared) {
+                                        runCatching { mediaPlayer?.seekTo(finalSec * 1000) }
+                                    }
+                                },
+                                onDragCancel = {
+                                    dragStartSec = null
                                 }
                             )
                         }
@@ -692,24 +813,31 @@ fun StatusMusicTrimmerSheet(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        val winLeft = w * 0.29f
-                        val winRight = w * 0.71f
+                        val strokePadPx = 1.5.dp.toPx()
+                        val (winLeft, winRight) = computeTrimmerWindowRange(
+                            totalWidthPx = w,
+                            strokePadPx = strokePadPx,
+                            trimStartSec = activeStartSec,
+                            trimDurationSec = trimLenSec,
+                            totalDurationSec = effectiveTotalSec
+                        )
                         val winW = (winRight - winLeft).coerceAtLeast(12f)
+                        val innerH = (h - strokePadPx * 2f).coerceAtLeast(8f)
                         val winRadius = 11.dp.toPx()
 
-                        // Dark center capsule base
+                        // Dark capsule base behind selected fragment
                         drawRoundRect(
                             color = Color(0xFF06090D),
-                            topLeft = Offset(winLeft, 0f),
-                            size = Size(winW, h),
+                            topLeft = Offset(winLeft, strokePadPx),
+                            size = Size(winW, innerH),
                             cornerRadius = CornerRadius(winRadius, winRadius)
                         )
 
-                        // Progressive green sweep inside center capsule
+                        // Progressive green sweep inside movable capsule
                         val windowPath = Path().apply {
                             addRoundRect(
                                 RoundRect(
-                                    rect = Rect(winLeft, 0f, winRight, h),
+                                    rect = Rect(winLeft, strokePadPx, winRight, strokePadPx + innerH),
                                     cornerRadius = CornerRadius(winRadius, winRadius)
                                 )
                             )
@@ -717,8 +845,8 @@ fun StatusMusicTrimmerSheet(
                         clipPath(windowPath) {
                             drawRect(
                                 color = StudioGreen,
-                                topLeft = Offset(winLeft, 0f),
-                                size = Size(winW * windowProgress, h)
+                                topLeft = Offset(winLeft, strokePadPx),
+                                size = Size(winW * windowProgress, innerH)
                             )
                         }
 
@@ -729,8 +857,8 @@ fun StatusMusicTrimmerSheet(
                         barHeights.forEachIndexed { idx, amp ->
                             val cx = (idx + 0.5f) * slotW
                             val inWindow = cx in winLeft..winRight
-                            val bh = (h * 0.72f * amp).coerceAtLeast(4.dp.toPx())
-                            val topY = (h - bh) / 2f
+                            val bh = (innerH * 0.72f * amp).coerceAtLeast(4.dp.toPx())
+                            val topY = strokePadPx + (innerH - bh) / 2f
                             drawRoundRect(
                                 color = if (inWindow) Color.White else Color.White.copy(alpha = 0.28f),
                                 topLeft = Offset(cx - barW / 2f, topY),
@@ -739,11 +867,11 @@ fun StatusMusicTrimmerSheet(
                             )
                         }
 
-                        // Crisp white capsule border
+                        // Crisp white capsule border around movable window
                         drawRoundRect(
                             color = Color.White,
-                            topLeft = Offset(winLeft, 0f),
-                            size = Size(winW, h),
+                            topLeft = Offset(winLeft, strokePadPx),
+                            size = Size(winW, innerH),
                             cornerRadius = CornerRadius(winRadius, winRadius),
                             style = Stroke(width = 2.5.dp.toPx())
                         )
@@ -754,9 +882,12 @@ fun StatusMusicTrimmerSheet(
 
                 Button(
                     onClick = {
+                        val maxStart = (effectiveTotalSec - trimLenSec).coerceAtLeast(0)
+                        val finalStart = trimStartSec.coerceIn(0, maxStart)
                         onConfirm(
                             track.copy(
-                                trimStartSec = trimStartSec,
+                                durationSec = effectiveTotalSec,
+                                trimStartSec = finalStart,
                                 trimDurationSec = trimLenSec
                             )
                         )
