@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.70
+- Nuevo diseño interactivo de reproducción en el visor de estados:
+  - Barra inferior de reproducción con botón de Pausa/Reproducir, pista verde deslizable con indicador de tiempo (`0:00 / 0:30`) y control táctil para adelantar o retroceder el estado en cualquier momento.
+  - Nueva onda de audio animada con marco iluminado en verde al reproducir estados con música o video, sincronizada en tiempo real con el audio y el video.
+
 ## 2.8.69
 - Límite máximo estricto de 30 segundos en todos los estados (Texto, Foto y Video):
   - Los estados de video ahora tienen un límite máximo de 30 segundos tanto al elegir de la galería o grabar desde la cámara como al publicar y reproducir.

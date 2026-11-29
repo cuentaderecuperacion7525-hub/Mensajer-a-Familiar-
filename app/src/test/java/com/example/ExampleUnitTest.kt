@@ -684,6 +684,8 @@ class ExampleUnitTest {
     assertFalse(com.example.util.VideoMediaHelper.isStatusVideoDurationAllowed(31))
     assertEquals(1.0f, com.example.ui.components.resolveVideoPlaybackProgress(positionMs = 30_000, durationMs = 45_000), 0.001f)
     assertEquals(0.5f, com.example.ui.components.resolveVideoPlaybackProgress(positionMs = 15_000, durationMs = 45_000), 0.001f)
+    assertEquals("0:09" to "0:30", com.example.ui.components.resolveStatusTimeLabels(progress = 0.3f, totalDurationMs = 30_000L))
+    assertEquals("0:03" to "0:06", com.example.ui.components.resolveStatusTimeLabels(progress = 0.5f, totalDurationMs = 6_000L))
   }
 }
 
