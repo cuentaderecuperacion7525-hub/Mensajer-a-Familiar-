@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,7 +63,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -75,11 +78,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -92,7 +96,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -135,6 +138,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -446,6 +452,7 @@ fun StatusViewerDialog(
     onReplyStatus: (status: FamilyStatusEntity, replyText: String) -> Unit,
     onPrepareStatusVideo: (status: FamilyStatusEntity, onReady: (File) -> Unit, onError: (String) -> Unit) -> Unit = { _, _, _ -> },
     onSaveStatusToGallery: (status: FamilyStatusEntity) -> Unit = {},
+    onMessageViewer: (memberId: String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -531,8 +538,30 @@ fun StatusViewerDialog(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppInBackground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isAppInBackground = true
+                    runCatching { statusMusicPlayer?.takeIf { it.isPlaying }?.pause() }
+                    runCatching { mediaPlayerRef?.takeIf { it.isPlaying }?.pause() }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppInBackground = false
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val isOverlayPaused = isTouchPaused || replyInput.isNotEmpty() || showViewersSheet ||
-        showOptionsMenu || photoScale > 1.05f || videoLoadError != null
+        showOptionsMenu || photoScale > 1.05f || videoLoadError != null || isAppInBackground
 
     // Sync original video track audio volume (respects user mute button & track muteOriginalVideo flag)
     LaunchedEffect(currentStatus.id, mediaPlayerRef, isStatusAudioMuted, attachedMusic?.muteOriginalVideo) {
@@ -718,11 +747,13 @@ fun StatusViewerDialog(
     }
 
     BackHandler {
-        if (isImeVisible) {
-            keyboardController?.hide()
-            focusManager.clearFocus()
-        } else {
-            onDismiss()
+        when {
+            showViewersSheet -> showViewersSheet = false
+            isImeVisible -> {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+            }
+            else -> onDismiss()
         }
     }
 
@@ -734,12 +765,16 @@ fun StatusViewerDialog(
     }
     val hasMenuActions = hasMedia || isMine || attachedMusic != null
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(30f)
+    ) {
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = bgColor,
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(30f)
             .pointerInput(Unit) { detectTapGestures { } },
         topBar = {
             // 1. MINIMAL TOP HEADER BAR (Progress + Back arrow + Avatar + Name + Compact Time/Music + 3-dots menu)
@@ -983,6 +1018,7 @@ fun StatusViewerDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50.dp))
                             .clickable { showViewersSheet = true }
+                            .testTag("status_viewers_trigger_pill")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1384,39 +1420,212 @@ fun StatusViewerDialog(
     }
 
     if (showViewersSheet) {
-        AlertDialog(
-            onDismissRequest = { showViewersSheet = false },
-            title = { Text("Visto por (${viewerIds.size})") },
-            text = {
-                if (viewerIds.isEmpty()) {
-                    Text("Nadie más ha visto este estado todavía.")
+        val resolvedViewers = remember(viewerIds, membersMap) {
+            viewerIds.mapNotNull { membersMap[it] }
+        }
+        StatusViewersBottomSheet(
+            viewers = resolvedViewers,
+            hasMedia = hasMedia,
+            onSaveToGallery = {
+                showViewersSheet = false
+                onSaveStatusToGallery(currentStatus)
+            },
+            onDeleteStatus = {
+                showViewersSheet = false
+                val deletingId = currentStatus.id
+                onDeleteStatus(deletingId)
+                if (items.size <= 1) onDismiss()
+                else if (safeIdx >= items.lastIndex) currentIndex = (safeIdx - 1).coerceAtLeast(0)
+            },
+            onMessageViewer = { memberId ->
+                showViewersSheet = false
+                onMessageViewer(memberId)
+            },
+            onDismiss = { showViewersSheet = false }
+        )
+    }
+    }
+}
+
+@Composable
+private fun StatusViewersBottomSheet(
+    viewers: List<FamilyMemberEntity>,
+    hasMedia: Boolean,
+    onSaveToGallery: () -> Unit,
+    onDeleteStatus: () -> Unit,
+    onMessageViewer: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(60f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.50f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
+        )
+
+        Surface(
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = Color(0xFF11161D),
+            contentColor = Color.White,
+            shadowElevation = 20.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .heightIn(min = 240.dp, max = 460.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .pointerInput(Unit) { detectTapGestures { } }
+                .testTag("status_viewers_bottom_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                Surface(
+                    color = Color(0xFF1D242C),
+                    contentColor = Color.White
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Visto por ${viewers.size}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (hasMedia) {
+                            IconButton(
+                                onClick = onSaveToGallery,
+                                modifier = Modifier.testTag("status_viewers_save_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = "Guardar en Galería",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDeleteStatus,
+                            modifier = Modifier.testTag("status_viewers_delete_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "Eliminar estado",
+                                tint = Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("status_viewers_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Cerrar",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                val countLabel = if (viewers.size == 1) "1 visualización" else "${viewers.size} visualizaciones"
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.68f),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+
+                if (viewers.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Nadie más ha visto este estado todavía.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.70f)
+                        )
+                    }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(viewerIds) { id ->
-                            val viewer = membersMap[id]
-                            if (viewer != null) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    MemberAvatar(
-                                        emoji = viewer.avatarEmoji,
-                                        colorHex = viewer.avatarColorHex,
-                                        photoData = viewer.avatarPhotoData,
-                                        size = 36.dp
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(viewers, key = { it.id }) { viewer ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MemberAvatar(
+                                    emoji = viewer.avatarEmoji,
+                                    colorHex = viewer.avatarColorHex,
+                                    photoData = viewer.avatarPhotoData,
+                                    size = 44.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = viewer.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(viewer.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(viewer.roleLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (viewer.roleLabel.isNotBlank() &&
+                                        !viewer.roleLabel.trim().equals(viewer.name.trim(), ignoreCase = true)
+                                    ) {
+                                        Text(
+                                            text = viewer.roleLabel,
+                                            color = Color.White.copy(alpha = 0.62f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
+                                }
+                                IconButton(
+                                    onClick = { onMessageViewer(viewer.id) },
+                                    modifier = Modifier.testTag("status_viewer_message_button_${viewer.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Chat,
+                                        contentDescription = "Enviar mensaje a ${viewer.name}",
+                                        tint = Color.White.copy(alpha = 0.85f)
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showViewersSheet = false }) { Text("Cerrar") }
             }
-        )
+        }
     }
 }
 

@@ -64,6 +64,8 @@ val IncomingBubbleDark = Color(0xFF21262D)
 val OnlineGreen = Color(0xFF22C55E)
 val ReadBlue = Color(0xFF1A73E8)
 val DangerRed = Color(0xFFD9383A)
+val StatusQuoteOwnerAccentLight = Color(0xFF7C3AED)
+val StatusQuoteOwnerAccentDark = Color(0xFFA78BFA)
 
 // Avatar Preset Colors
 val AvatarColors = listOf(

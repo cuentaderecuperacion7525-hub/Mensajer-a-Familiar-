@@ -187,6 +187,7 @@ import com.example.ui.viewmodel.ChatThreadUi
 import com.example.ui.viewmodel.VoiceRecordingState
 import com.example.util.CameraCaptureHelper
 import com.example.util.MessageFormatter
+import com.example.util.StatusReplyCodec
 import com.example.util.TimeFormatters
 import java.io.File
 import kotlinx.coroutines.launch
@@ -371,7 +372,8 @@ fun ChatRoomScreen(
     val matchedIndices = remember(visibleMessages, inChatQuery) {
         if (inChatQuery.isBlank()) emptyList()
         else visibleMessages.mapIndexedNotNull { idx, msg ->
-            if (msg.text.contains(inChatQuery, ignoreCase = true) ||
+            val searchableText = StatusReplyCodec.extractDisplayText(msg.text)
+            if (searchableText.contains(inChatQuery, ignoreCase = true) ||
                 msg.pollQuestion?.contains(inChatQuery, ignoreCase = true) == true
             ) idx else null
         }
@@ -508,6 +510,7 @@ fun ChatRoomScreen(
                                 IconButton(
                                     onClick = {
                                         val combined = selectedIds.mapNotNull { messageMap[it]?.text }
+                                            .map { StatusReplyCodec.extractDisplayText(it) }
                                             .filter { it.isNotBlank() }
                                             .joinToString("\n")
                                         if (combined.isNotBlank()) {
@@ -1691,13 +1694,14 @@ fun ChatRoomScreen(
             onForward = { forwardTargetMessage = target },
             onMessageInfo = { infoTargetMessage = target },
             onCopy = {
-                clipboard.setText(AnnotatedString(target.text))
+                clipboard.setText(AnnotatedString(StatusReplyCodec.extractDisplayText(target.text)))
                 scope.launch { snackbarHostState.showSnackbar("Texto copiado") }
             },
             onEdit = {
+                val editableText = StatusReplyCodec.extractDisplayText(target.text)
                 replyingTo = null
                 editingMessage = target
-                inputTextValue = TextFieldValue(target.text, TextRange(target.text.length))
+                inputTextValue = TextFieldValue(editableText, TextRange(editableText.length))
             },
             onTogglePin = { onTogglePin(target.id) },
             onStartMultiSelect = {

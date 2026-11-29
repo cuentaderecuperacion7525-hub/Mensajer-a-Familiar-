@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,12 +16,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +51,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
@@ -87,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -95,6 +100,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -114,6 +120,9 @@ import com.example.ui.theme.OnlineGreen
 import com.example.ui.theme.OutgoingBubbleDark
 import com.example.ui.theme.OutgoingBubbleLight
 import com.example.ui.theme.ReadBlue
+import com.example.ui.theme.StatusQuoteOwnerAccentDark
+import com.example.ui.theme.StatusQuoteOwnerAccentLight
+import com.example.util.DecodedStatusReply
 import com.example.util.DocumentMediaHelper
 import com.example.util.EmojiMessageHelper
 import com.example.util.ImageCompressionHelper
@@ -122,6 +131,8 @@ import com.example.util.LinkPreviewData
 import com.example.util.LinkPreviewHelper
 import com.example.util.LocationHelper
 import com.example.util.MessageFormatter
+import com.example.util.StatusReplyCodec
+import com.example.util.StatusReplyKind
 import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import com.example.util.parseHexColor
@@ -193,9 +204,17 @@ fun ChatMessageBubble(
     val groupedReactions = remember(reactionsMap) {
         reactionsMap.values.groupingBy { it }.eachCount()
     }
-    val emojiOnlyList = remember(message.type, message.text) {
+    val decodedStatusReply = remember(message.type, message.text, message.videoThumbnailData) {
         if (message.type == MessageType.TEXT) {
-            EmojiMessageHelper.parseEmojiOnlyMessage(message.text)
+            StatusReplyCodec.decode(message.text, message.videoThumbnailData)
+        } else {
+            null
+        }
+    }
+    val displayBodyText = decodedStatusReply?.replyText ?: message.text
+    val emojiOnlyList = remember(message.type, displayBodyText) {
+        if (message.type == MessageType.TEXT) {
+            EmojiMessageHelper.parseEmojiOnlyMessage(displayBodyText)
         } else {
             emptyList()
         }
@@ -276,7 +295,9 @@ fun ChatMessageBubble(
                     isMultiSelectMode = isMultiSelectMode,
                     onToggleSelect = onToggleSelect,
                     onLongPress = onLongPress,
-                    onReplyClick = onReplyClick
+                    onReplyClick = onReplyClick,
+                    activeMemberId = activeMemberId,
+                    decodedStatusReply = decodedStatusReply
                 )
             } else {
             Surface(
@@ -386,8 +407,20 @@ fun ChatMessageBubble(
                         )
                     }
                     MessageType.TEXT -> {
-                        val detectedUrl = remember(message.text) {
-                            LinkPreviewHelper.extractFirstUrl(message.text)
+                        if (decodedStatusReply != null) {
+                            StatusReplyQuoteCard(
+                                decoded = decodedStatusReply,
+                                activeMemberId = activeMemberId,
+                                isMine = isMine,
+                                dark = dark,
+                                onWallpaper = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            )
+                        }
+                        val detectedUrl = remember(displayBodyText) {
+                            LinkPreviewHelper.extractFirstUrl(displayBodyText)
                         }
                         var linkPreview by remember(detectedUrl) {
                             mutableStateOf(detectedUrl?.let { LinkPreviewHelper.getCachedPreview(it) })
@@ -397,11 +430,13 @@ fun ChatMessageBubble(
                                 linkPreview = LinkPreviewHelper.fetchPreview(detectedUrl)
                             }
                         }
-                        Text(
-                            text = MessageFormatter.formatRichText(message.text, searchQuery),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        if (displayBodyText.isNotBlank()) {
+                            Text(
+                                text = MessageFormatter.formatRichText(displayBodyText, searchQuery),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         if (detectedUrl != null) {
                             Spacer(modifier = Modifier.height(6.dp))
                             val preview = linkPreview ?: LinkPreviewData(
@@ -1118,6 +1153,163 @@ fun ChatMessageBubble(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusReplyQuoteCard(
+    decoded: DecodedStatusReply,
+    activeMemberId: String,
+    isMine: Boolean,
+    dark: Boolean,
+    onWallpaper: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val payload = decoded.payload
+    val isOwnerView = activeMemberId.isNotBlank() && payload.ownerMemberId == activeMemberId
+    val accentColor = when {
+        isOwnerView -> if (dark) StatusQuoteOwnerAccentDark else StatusQuoteOwnerAccentLight
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val cardContainerColor = when {
+        onWallpaper -> if (dark) IncomingBubbleDark.copy(alpha = 0.92f) else IncomingBubbleLight.copy(alpha = 0.92f)
+        dark -> Color.Black.copy(alpha = 0.25f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val thumbBitmap = remember(decoded.thumbnailData) {
+        ImageCompressionHelper.decodeToBitmap(decoded.thumbnailData)?.asImageBitmap()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = cardContainerColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .testTag("status_reply_quote_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = StatusReplyCodec.formatQuoteHeaderTitle(payload, activeMemberId),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    when (payload.kind) {
+                        StatusReplyKind.VIDEO -> Icon(
+                            imageVector = Icons.Filled.Videocam,
+                            contentDescription = null,
+                            tint = subtitleColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        StatusReplyKind.PHOTO -> Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = null,
+                            tint = subtitleColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        StatusReplyKind.TEXT -> Unit
+                    }
+                    Text(
+                        text = StatusReplyCodec.formatQuoteSubtitle(payload),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .fillMaxHeight()
+                    .heightIn(min = 54.dp)
+                    .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                    .background(
+                        if (payload.kind == StatusReplyKind.TEXT) {
+                            parseHexColor(payload.backgroundHex)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    thumbBitmap != null -> {
+                        Image(
+                            bitmap = thumbBitmap,
+                            contentDescription = "Vista previa del estado",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    !decoded.thumbnailData.isNullOrBlank() -> {
+                        AsyncImage(
+                            model = ImageCompressionHelper.resolveCoilModel(decoded.thumbnailData),
+                            contentDescription = "Vista previa del estado",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    payload.kind == StatusReplyKind.TEXT -> {
+                        Text(
+                            text = payload.snippet.ifBlank { "Estado" },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = Color.White,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(4.dp)
+                        )
+                    }
+                    payload.kind == StatusReplyKind.VIDEO -> {
+                        Icon(
+                            imageVector = Icons.Filled.Videocam,
+                            contentDescription = "Estado de video",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = "Estado de foto",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }

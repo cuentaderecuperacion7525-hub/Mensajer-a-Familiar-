@@ -3674,6 +3674,90 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `status viewers bottom sheet shows visualizations count delete and direct chat action`() {
+    val me = com.example.data.model.FamilyMemberEntity(
+      id = "m_me",
+      name = "Yo",
+      roleLabel = "Mamá",
+      isAdmin = true,
+      avatarColorHex = "#1A73E8",
+      avatarEmoji = "👩🏽"
+    )
+    val papa = com.example.data.model.FamilyMemberEntity(
+      id = "m_papa",
+      name = "Papá",
+      roleLabel = "Papá",
+      isAdmin = false,
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "👨🏽"
+    )
+    val luna = com.example.data.model.FamilyMemberEntity(
+      id = "m_luna",
+      name = "Luna",
+      roleLabel = "Hija",
+      isAdmin = false,
+      avatarColorHex = "#8E24AA",
+      avatarEmoji = "👧🏽"
+    )
+    val now = System.currentTimeMillis()
+    val status = com.example.data.model.FamilyStatusEntity(
+      id = "st_viewers_1",
+      memberId = "m_me",
+      text = "Hola familia",
+      mediaType = "TEXT",
+      backgroundHex = "#128C7E",
+      createdAt = now,
+      expiresAt = now + com.example.data.model.FamilyStatusEntity.STATUS_TTL_MS,
+      viewedByMemberIdsJson = com.example.data.model.JsonHelpers.encodeStringList(listOf("m_me", "m_papa", "m_luna"))
+    )
+    val group = com.example.ui.components.MemberStatusGroup(
+      member = me,
+      items = listOf(status),
+      hasUnviewed = false
+    )
+    val messagedIds = mutableListOf<String>()
+    val deletedIds = mutableListOf<String>()
+
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.components.StatusViewerDialog(
+          group = group,
+          activeMemberId = "m_me",
+          allMembers = listOf(me, papa, luna),
+          onMarkViewed = {},
+          onDeleteStatus = { deletedIds.add(it) },
+          onReplyStatus = { _, _ -> },
+          onMessageViewer = { messagedIds.add(it) },
+          onDismiss = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("status_viewers_trigger_pill").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("status_viewers_bottom_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Visto por 2").assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 visualizaciones").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Papá").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Luna").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("status_viewer_message_button_m_papa").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("m_papa"), messagedIds)
+    composeTestRule.onNodeWithTag("status_viewers_bottom_sheet").assertDoesNotExist()
+
+    // Reopen and verify delete action
+    composeTestRule.onNodeWithTag("status_viewers_trigger_pill").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("status_viewers_delete_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("st_viewers_1"), deletedIds)
+  }
+
+  @Test
   fun `status music codec packs and unpacks without altering approved status media payloads`() {
     val track = com.example.util.StatusMusicTrack(
       trackId = "101",
@@ -4215,6 +4299,117 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Feliz viernes").assertIsDisplayed()
     composeTestRule.onNodeWithText("👨‍👩‍👧‍👦 Familia").assertIsDisplayed()
     composeTestRule.onNodeWithText("Con cariño").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `chat message bubble renders owner and responder status reply quote cards cleanly`() {
+    val owner = com.example.data.model.FamilyMemberEntity(
+      id = "m_owner",
+      name = "Hermano",
+      roleLabel = "Hermano",
+      isAdmin = false,
+      avatarColorHex = "#1A73E8",
+      avatarEmoji = "🧑🏽"
+    )
+    val responder = com.example.data.model.FamilyMemberEntity(
+      id = "m_responder",
+      name = "Yo",
+      roleLabel = "Mamá",
+      isAdmin = true,
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "👩🏽"
+    )
+    val payload = com.example.util.StatusReplyPayload(
+      statusId = "st_vid_1",
+      ownerMemberId = owner.id,
+      ownerName = owner.name,
+      kind = com.example.util.StatusReplyKind.VIDEO,
+      snippet = "",
+      backgroundHex = "#0B141A",
+      videoDurationSec = 15
+    )
+    val encodedText = com.example.util.StatusReplyCodec.encode(payload, "Y esa foto ?")
+    val msg = com.example.data.model.ChatMessageEntity(
+      id = "msg_status_reply_1",
+      chatId = "chat_1",
+      senderId = responder.id,
+      text = encodedText,
+      type = com.example.data.model.MessageType.TEXT,
+      status = com.example.data.model.MessageStatus.READ,
+      timestamp = System.currentTimeMillis()
+    )
+
+    val viewAsOwner = androidx.compose.runtime.mutableStateOf(false)
+
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = true) {
+        com.example.ui.components.ChatMessageBubble(
+          message = msg,
+          isMine = !viewAsOwner.value,
+          isGroupChat = false,
+          sender = responder,
+          repliedMessage = null,
+          repliedSenderName = null,
+          activeMemberId = if (viewAsOwner.value) owner.id else responder.id,
+          isSelected = false,
+          isMultiSelectMode = false,
+          isPlayingVoice = false,
+          voicePlaybackProgress = 0f,
+          searchQuery = "",
+          onToggleSelect = {},
+          onLongPress = {},
+          onReplyClick = {},
+          onImageClick = {},
+          onToggleVoicePlay = {},
+          onVotePoll = {},
+          onToggleReaction = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Responder sees outgoing bubble with "<Owner> • Estado"
+    composeTestRule.onNodeWithTag("status_reply_quote_card", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Hermano • Estado").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Video (0:15)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Y esa foto ?").assertIsDisplayed()
+
+    // Owner sees incoming bubble with "Tú • Estado"
+    viewAsOwner.value = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("status_reply_quote_card", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Tú • Estado").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Video (0:15)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Y esa foto ?").assertIsDisplayed()
+  }
+
+  @Test
+  fun `status reply codec roundtrips json payload, strips preview prefix, and preserves prefix on edit`() {
+    val payload = com.example.util.StatusReplyPayload(
+      statusId = "st_42",
+      ownerMemberId = "m_hermano",
+      ownerName = "Hermano Número Personal",
+      kind = com.example.util.StatusReplyKind.VIDEO,
+      snippet = "",
+      backgroundHex = "#0B141A",
+      videoDurationSec = 15
+    )
+    val encoded = com.example.util.StatusReplyCodec.encode(payload, "Y esa foto ?")
+    assertTrue(com.example.util.StatusReplyCodec.isStatusReply(encoded))
+
+    val decoded = com.example.util.StatusReplyCodec.decode(encoded, "data:image/jpeg;base64,ABC=")
+    assertEquals("Y esa foto ?", decoded?.replyText)
+    assertEquals("st_42", decoded?.payload?.statusId)
+    assertEquals(com.example.util.StatusReplyKind.VIDEO, decoded?.payload?.kind)
+    assertEquals(15, decoded?.payload?.videoDurationSec)
+    assertEquals("data:image/jpeg;base64,ABC=", decoded?.thumbnailData)
+
+    assertEquals("Y esa foto ?", com.example.util.MessageFormatter.stripMarkdownForPreview(encoded))
+    val edited = com.example.util.StatusReplyCodec.preservePrefixOnEdit(encoded, "¿De cuándo es esa foto?")
+    val reDecoded = com.example.util.StatusReplyCodec.decode(edited)
+    assertEquals("¿De cuándo es esa foto?", reDecoded?.replyText)
+    assertEquals("Hermano Número Personal", reDecoded?.payload?.ownerName)
   }
 }
 

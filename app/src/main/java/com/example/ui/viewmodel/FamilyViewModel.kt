@@ -45,6 +45,9 @@ import com.example.util.LocationHelper
 import com.example.util.MessageFormatter
 import com.example.util.PresenceResolver
 import com.example.util.StatusMusicTrack
+import com.example.util.StatusReplyCodec
+import com.example.util.StatusReplyKind
+import com.example.util.StatusReplyPayload
 import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import com.example.util.VoiceAudioHelper
@@ -3239,8 +3242,10 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         val clean = newText.trim()
         if (clean.isEmpty()) return
+        val existing = allMessages.value.find { it.id == messageId }
+        val finalText = StatusReplyCodec.preservePrefixOnEdit(existing?.text, clean)
         viewModelScope.launch {
-            cloudRepo.updateMessageFields(famId, messageId, mapOf("text" to clean, "isEdited" to true))
+            cloudRepo.updateMessageFields(famId, messageId, mapOf("text" to finalText, "isEdited" to true))
         }
     }
 
@@ -4453,10 +4458,61 @@ class FamilyViewModel(
     fun replyToStatus(status: FamilyStatusEntity, replyText: String, onOpenChat: (String) -> Unit) {
         val clean = replyText.trim()
         if (clean.isEmpty()) return
-        val fallbackLabel = if (status.isVideo) "🎬 Video de estado" else "📷 Foto de estado"
-        val quoteLabel = status.text.trim().ifBlank { fallbackLabel }.take(60)
+        val famId = _activeFamilyId.value ?: return
+        val currentId = _activeMemberId.value ?: return
+        val ownerMember = members.value.find { it.id == status.memberId }
+        val ownerName = ownerMember?.name?.ifBlank { null }
+            ?: ownerMember?.roleLabel?.ifBlank { null }
+            ?: "Familiar"
+        val kind = when {
+            status.isVideo -> StatusReplyKind.VIDEO
+            status.mediaType.equals("IMAGE", ignoreCase = true) ||
+                (!status.mediaUri.isNullOrBlank() && !status.isVideo) -> StatusReplyKind.PHOTO
+            else -> StatusReplyKind.TEXT
+        }
+        val snippet = status.text.trim().ifBlank {
+            if (kind == StatusReplyKind.TEXT) {
+                status.overlayBundle?.texts?.firstOrNull()?.text?.trim().orEmpty()
+            } else ""
+        }
+        val rawThumbSource = when (kind) {
+            StatusReplyKind.VIDEO -> status.videoThumbnailData
+            StatusReplyKind.PHOTO -> status.mediaUri ?: status.videoThumbnailData
+            StatusReplyKind.TEXT -> null
+        }
+        val payload = StatusReplyPayload(
+            statusId = status.id,
+            ownerMemberId = status.memberId,
+            ownerName = ownerName,
+            kind = kind,
+            snippet = snippet,
+            backgroundHex = status.backgroundHex,
+            videoDurationSec = status.videoDurationSec.coerceAtLeast(0)
+        )
+        val encodedText = StatusReplyCodec.encode(payload, clean)
         createOrOpenDirectChat(status.memberId, openAfter = true) { chatId ->
-            sendTextMessage(chatId, "_Sobre tu estado \"$quoteLabel\":_\n$clean")
+            viewModelScope.launch {
+                val miniThumb = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    ImageCompressionHelper.createMiniThumbnailDataUri(appContext, rawThumbSource)
+                }
+                val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+                val msg = ChatMessageEntity(
+                    id = msgId,
+                    chatId = chatId,
+                    senderId = currentId,
+                    text = encodedText,
+                    type = MessageType.TEXT,
+                    status = MessageStatus.SENT,
+                    timestamp = System.currentTimeMillis(),
+                    videoThumbnailData = miniThumb,
+                    authorUid = currentUserId
+                )
+                val res = cloudRepo.createMessage(famId, msg, currentMemberUids(), currentUserId)
+                if (res.isSuccess) {
+                    markDeliveredIfRecipientOnline(famId, chatId, msgId, currentId)
+                }
+                updateLivePresence(chatId, PresenceStatus.ONLINE, forceClear = true)
+            }
             onOpenChat(chatId)
         }
     }

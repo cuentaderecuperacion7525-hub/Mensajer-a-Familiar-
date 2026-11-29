@@ -180,6 +180,91 @@ object ImageCompressionHelper {
             null
         }
     }
+
+    fun createMiniThumbnailDataUri(
+        context: Context? = null,
+        mediaData: String?,
+        maxDimPx: Int = 144,
+        maxChars: Int = 135_000
+    ): String? {
+        if (mediaData.isNullOrBlank()) return null
+        if ((mediaData.startsWith("https://") || mediaData.startsWith("http://")) &&
+            mediaData.length <= maxChars
+        ) {
+            return mediaData
+        }
+        return try {
+            val sourceBitmap: Bitmap? = when {
+                mediaData.startsWith("data:image") -> {
+                    val commaIdx = mediaData.indexOf(',')
+                    if (commaIdx <= 0) null
+                    else {
+                        val b64 = mediaData.substring(commaIdx + 1)
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        val maxSide = max(bounds.outWidth, bounds.outHeight)
+                        while (maxSide / sample > maxDimPx * 2) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    }
+                }
+                context != null && (mediaData.startsWith("content://") || mediaData.startsWith("file://")) -> {
+                    val uri = Uri.parse(mediaData)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
+                    else {
+                        var sample = 1
+                        val maxSide = max(bounds.outWidth, bounds.outHeight)
+                        while (maxSide / sample > maxDimPx * 2) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it, null, opts)
+                        }
+                    }
+                }
+                else -> null
+            }
+            if (sourceBitmap == null) return null
+
+            val maxSide = max(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
+            val scale = (maxDimPx.toFloat() / maxSide).coerceAtMost(1f)
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    sourceBitmap,
+                    (sourceBitmap.width * scale).toInt().coerceAtLeast(1),
+                    (sourceBitmap.height * scale).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it != sourceBitmap) sourceBitmap.recycle() }
+            } else {
+                sourceBitmap
+            }
+
+            var quality = 76
+            val baos = ByteArrayOutputStream()
+            var dataUri: String
+            do {
+                baos.reset()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                dataUri = "data:image/jpeg;base64,$b64"
+                quality -= 12
+            } while (dataUri.length > maxChars && quality >= 28)
+
+            scaled.recycle()
+            if (dataUri.length <= maxChars) dataUri else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
 
 class VoiceAudioHelper(private val context: Context) {

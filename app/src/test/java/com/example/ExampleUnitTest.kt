@@ -415,8 +415,8 @@ class ExampleUnitTest {
       set(java.util.Calendar.MILLISECOND, 0)
     }
 
-    assertEquals("4:51 p. m.", TimeFormatters.formatStatusTime(calTodayPm.timeInMillis, calNow.timeInMillis))
-    assertEquals("Ayer 5:58 p. m.", TimeFormatters.formatStatusTime(calYesterdayPm.timeInMillis, calNow.timeInMillis))
+    assertEquals("1 h", TimeFormatters.formatStatusTime(calTodayPm.timeInMillis, calNow.timeInMillis))
+    assertEquals("1 d", TimeFormatters.formatStatusTime(calYesterdayPm.timeInMillis, calNow.timeInMillis))
   }
 
   @Test
@@ -719,6 +719,39 @@ class ExampleUnitTest {
     )
     assertEquals(200f, leftEnd, 0.01f)
     assertEquals(398f, rightEnd, 0.01f)
+  }
+
+  @Test
+  fun `status reply codec formats owner vs responder headers, duration subtitles, and plain text passthrough`() {
+    val videoPayload = com.example.util.StatusReplyPayload(
+      statusId = "st_42",
+      ownerMemberId = "m_hermano",
+      ownerName = "Hermano Número Personal",
+      kind = com.example.util.StatusReplyKind.VIDEO,
+      snippet = "",
+      backgroundHex = "#0B141A",
+      videoDurationSec = 15
+    )
+    assertEquals(
+      "Tú • Estado",
+      com.example.util.StatusReplyCodec.formatQuoteHeaderTitle(videoPayload, activeMemberId = "m_hermano")
+    )
+    assertEquals(
+      "Hermano Número Personal • Estado",
+      com.example.util.StatusReplyCodec.formatQuoteHeaderTitle(videoPayload, activeMemberId = "m_yo")
+    )
+    assertEquals("Video (0:15)", com.example.util.StatusReplyCodec.formatQuoteSubtitle(videoPayload))
+
+    val photoPayload = videoPayload.copy(kind = com.example.util.StatusReplyKind.PHOTO, videoDurationSec = 0)
+    assertEquals("Foto", com.example.util.StatusReplyCodec.formatQuoteSubtitle(photoPayload))
+
+    val textPayload = videoPayload.copy(
+      kind = com.example.util.StatusReplyKind.TEXT,
+      snippet = "Nos vemos a las 6",
+      videoDurationSec = 0
+    )
+    assertEquals("Nos vemos a las 6", com.example.util.StatusReplyCodec.formatQuoteSubtitle(textPayload))
+    assertEquals("Mensaje normal", com.example.util.StatusReplyCodec.extractDisplayText("Mensaje normal"))
   }
 }
 

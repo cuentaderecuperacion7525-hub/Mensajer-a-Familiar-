@@ -702,6 +702,10 @@ fun MainHomeScreen(
                 onReplyStatus = onReplyToStatus,
                 onPrepareStatusVideo = onPrepareStatusVideo,
                 onSaveStatusToGallery = onSaveStatusMediaToGallery,
+                onMessageViewer = { memberId ->
+                    viewingStatusMemberId = null
+                    onStartDirectChat(memberId)
+                },
                 onDismiss = { viewingStatusMemberId = null }
             )
         }

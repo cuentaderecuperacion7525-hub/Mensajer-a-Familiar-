@@ -1,5 +1,22 @@
 # Novedades de FamiChat
 
+## 2.8.78
+- Ajuste en formato de tiempos de estado:
+  - Se eliminó el prefijo «hace» de los tiempos relativos en los estados publicados (ahora muestran directamente `30 min`, `3 h` o `1 d`).
+
+## 2.8.77
+- Tiempos relativos en estados y control de música en segundo plano:
+  - Los estados publicados ahora muestran su antigüedad en formato relativo (ej. `hace 30 min`, `hace 3 h`, `hace 1 d`) en lugar de hora fija.
+  - Al minimizar la aplicación mientras se reproduce un estado con música, la reproducción se pausa automáticamente y se reanuda al volver a abrirla.
+
+## 2.8.76
+- Respuestas a estados con tarjeta visual en el chat:
+  - Al responder un estado de foto, video o texto, la burbuja del chat muestra la tarjeta citada con la barra lateral, el encabezado («Tú • Estado» para el dueño del estado y «Nombre • Estado» para quien responde), el tipo y duración del estado, la miniatura cuadrada a la derecha y tu mensaje debajo.
+
+## 2.8.75
+- Nuevo panel inferior oscuro para «Visto por»:
+  - Al tocar «Visto por» en tus estados se desliza desde abajo un panel oscuro con encabezado «Visto por X», acciones rápidas para guardar (en fotos/videos), eliminar o cerrar, contador de visualizaciones y botón directo de chat en cada familiar para escribirle al instante.
+
 ## 2.8.74
 - Encabezado compacto y limpio al ver estados publicados:
   - Nueva barra superior con degradado suave, flecha de regreso a la izquierda junto al avatar y menú de tres puntos (`⋮`) a la derecha, sin botón de silencio ni `X` en la barra superior.

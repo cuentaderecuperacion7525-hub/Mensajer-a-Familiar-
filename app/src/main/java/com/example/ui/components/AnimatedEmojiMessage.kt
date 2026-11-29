@@ -60,6 +60,7 @@ import com.example.data.model.ChatMessageEntity
 import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.MessageType
 import com.example.ui.theme.LocalDarkTheme
+import com.example.util.DecodedStatusReply
 import com.example.util.EmojiMessageHelper
 import com.example.util.MessageFormatter
 import com.example.util.NotoAnimatedEmojiLoader
@@ -104,7 +105,9 @@ fun EmojiOnlyMessageContent(
     isMultiSelectMode: Boolean,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
-    onReplyClick: (String) -> Unit
+    onReplyClick: (String) -> Unit,
+    activeMemberId: String = "",
+    decodedStatusReply: DecodedStatusReply? = null
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -186,6 +189,19 @@ fun EmojiOnlyMessageContent(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
+        }
+
+        if (decodedStatusReply != null) {
+            StatusReplyQuoteCard(
+                decoded = decodedStatusReply,
+                activeMemberId = activeMemberId,
+                isMine = isMine,
+                dark = dark,
+                onWallpaper = true,
+                modifier = Modifier
+                    .widthIn(min = 200.dp, max = 260.dp)
+                    .padding(bottom = 5.dp)
+            )
         }
 
         if (repliedMessage != null) {

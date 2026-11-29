@@ -69,7 +69,8 @@ object MessageFormatter {
     }
 
     fun stripMarkdownForPreview(raw: String): String {
-        return raw.replace(tokenRegex) { match ->
+        val clean = StatusReplyCodec.extractDisplayText(raw)
+        return clean.replace(tokenRegex) { match ->
             match.value.substring(1, match.value.length - 1)
         }
     }
@@ -181,34 +182,20 @@ object TimeFormatters {
      */
     fun formatStatusTime(timestamp: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (timestamp <= 0L) return ""
-        val spanish = Locale.forLanguageTag("es-ES")
-        val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val calThen = Calendar.getInstance().apply { timeInMillis = timestamp }
-        val hour24 = calThen.get(Calendar.HOUR_OF_DAY)
-        val hour12 = when {
-            hour24 == 0 -> 12
-            hour24 > 12 -> hour24 - 12
-            else -> hour24
+        val diffMs = (nowMs - timestamp).coerceAtLeast(0L)
+        if (diffMs < 60_000L) {
+            return "un momento"
         }
-        val minute = calThen.get(Calendar.MINUTE)
-        val amPm = if (hour24 < 12) "a. m." else "p. m."
-        val time12 = String.format(Locale.US, "%d:%02d %s", hour12, minute, amPm)
-
-        val sameDay = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR) &&
-            calNow.get(Calendar.DAY_OF_YEAR) == calThen.get(Calendar.DAY_OF_YEAR)
-        if (sameDay) return time12
-
-        calNow.add(Calendar.DAY_OF_YEAR, -1)
-        val isYesterday = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR) &&
-            calNow.get(Calendar.DAY_OF_YEAR) == calThen.get(Calendar.DAY_OF_YEAR)
-        if (isYesterday) return "Ayer $time12"
-
-        val monthShort = SimpleDateFormat("MMM", spanish).format(Date(timestamp))
-            .lowercase(spanish)
-            .replace(".", "")
-            .trim()
-        val day = calThen.get(Calendar.DAY_OF_MONTH)
-        return "$day $monthShort $time12"
+        val mins = diffMs / 60_000L
+        if (mins < 60L) {
+            return "$mins min"
+        }
+        val hours = mins / 60L
+        if (hours < 24L) {
+            return "$hours h"
+        }
+        val days = hours / 24L
+        return "$days d"
     }
 
     fun formatCallDurationShort(seconds: Int): String {
