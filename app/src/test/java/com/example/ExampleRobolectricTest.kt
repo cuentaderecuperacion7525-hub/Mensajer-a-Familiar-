@@ -4447,6 +4447,63 @@ class ExampleRobolectricTest {
     assertEquals(listOf("m_mama", "m_papa"), unpacked.overlayBundle?.audienceMemberIds)
     assertEquals("Recuerdo", unpacked.overlayBundle?.texts?.firstOrNull()?.text)
   }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `settings screen opens AboutScreen with developer info privacy contact and quick links`() {
+    val showAbout = androidx.compose.runtime.mutableStateOf(false)
+    var openedWhatsNew = false
+    var openedLicenses = false
+
+    composeTestRule.setContent {
+      if (!showAbout.value) {
+        SettingsScreen(
+          isAdmin = false,
+          isDarkTheme = false,
+          notificationsEnabled = true,
+          updateRepoSlug = "",
+          updateState = AppUpdateUiState.Idle,
+          onBack = {},
+          onOpenNotifications = {},
+          onToggleTheme = {},
+          onCheckForUpdate = {},
+          onSaveUpdateRepoSlug = {},
+          onDownloadUpdate = {},
+          onResetUpdateState = {},
+          onOpenAdvanced = {},
+          onOpenAbout = { showAbout.value = true }
+        )
+      } else {
+        com.example.ui.screens.AboutScreen(
+          installedVersionName = BuildConfig.VERSION_NAME,
+          isDarkTheme = true,
+          onOpenWhatsNew = { openedWhatsNew = true },
+          onOpenLicenses = { openedLicenses = true },
+          onBack = { showAbout.value = false }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("settings_about_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("about_header_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("about_developer_name").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("José Manuel Martínez Ayala").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("about_privacy_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("about_contact_button").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("about_contact_feedback").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("about_whats_new_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("about_licenses_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(openedWhatsNew)
+    assertTrue(openedLicenses)
+  }
 }
 
 

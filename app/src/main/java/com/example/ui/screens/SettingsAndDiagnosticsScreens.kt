@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MonitorHeart
@@ -146,7 +147,8 @@ fun SettingsScreen(
     onOpenWhatsNew: () -> Unit = {},
     onOpenAdminPanel: () -> Unit = onOpenAdvanced,
     onOpenDiagnostics: () -> Unit = onOpenAdvanced,
-    onOpenLicenses: () -> Unit = {}
+    onOpenLicenses: () -> Unit = {},
+    onOpenAbout: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -522,6 +524,23 @@ fun SettingsScreen(
                     text = "ACERCA DE",
                     color = sectionBlue
                 )
+                SettingsFlatRow(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    title = "Acerca de FamiChat",
+                    titleColor = inkPrimary,
+                    showChevron = true,
+                    chevronTint = chevronTint,
+                    testTag = "settings_about_row",
+                    onClick = onOpenAbout
+                )
+                SettingsInsetDivider(color = dividerColor)
                 SettingsFlatRow(
                     leadingIcon = {
                         Icon(

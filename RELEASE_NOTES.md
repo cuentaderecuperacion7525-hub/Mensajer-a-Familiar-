@@ -1,5 +1,12 @@
 # Novedades de FamiChat
 
+## 2.8.82
+- Nueva pantalla «Acerca de FamiChat» en Ajustes:
+  - Presentación de la aplicación con logo, lema familiar y versión instalada.
+  - Historia y créditos del desarrollador José Manuel Martínez Ayala.
+  - Resumen claro de privacidad y compromiso familiar (acceso por invitación, sin anuncios ni rastreo).
+  - Contacto directo por correo con el desarrollador y accesos rápidos a «Qué hay de nuevo» y «Licencias».
+
 ## 2.8.81
 - Mejoras de estabilidad y notificaciones en estados:
   - Las notificaciones push al responder un estado ahora muestran únicamente el mensaje limpio sin texto técnico interno.

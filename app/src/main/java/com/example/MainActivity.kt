@@ -84,6 +84,7 @@ import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.GoogleAuthHelper
 import com.example.data.remote.authStateFlow
 import com.example.ui.components.PinVerificationDialog
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AdminAdvancedSettingsScreen
 import com.example.ui.screens.AdminDiagnosticsScreen
 import com.example.ui.screens.AdminPanelScreen
@@ -121,6 +122,7 @@ object Routes {
     const val SETTINGS_FONT_SIZE = "settings_font_size"
     const val SETTINGS_WHATS_NEW = "settings_whats_new"
     const val SETTINGS_LICENSES = "settings_licenses"
+    const val SETTINGS_ABOUT = "settings_about"
     const val UPDATES = "updates"
     const val NOTIFICATIONS = "notifications"
     const val ADMIN_ADVANCED = "admin_advanced"
@@ -843,7 +845,8 @@ fun FamiChatApp(
                                 navigateSingleTop(Routes.ADMIN_DIAGNOSTICS)
                             }
                         },
-                        onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) }
+                        onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) },
+                        onOpenAbout = { navigateSingleTop(Routes.SETTINGS_ABOUT) }
                     )
                 }
             }
@@ -891,6 +894,16 @@ fun FamiChatApp(
                 LicensesScreen(
                     isDarkTheme = isDarkTheme,
                     onBack = { safePopBack(Routes.SETTINGS_LICENSES) }
+                )
+            }
+
+            composable(Routes.SETTINGS_ABOUT) {
+                AboutScreen(
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    isDarkTheme = isDarkTheme,
+                    onOpenWhatsNew = { navigateSingleTop(Routes.SETTINGS_WHATS_NEW) },
+                    onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) },
+                    onBack = { safePopBack(Routes.SETTINGS_ABOUT) }
                 )
             }
 
