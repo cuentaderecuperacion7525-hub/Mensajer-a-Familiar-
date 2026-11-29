@@ -144,7 +144,6 @@ fun SettingsScreen(
     fontScale: AppFontScale = AppFontScale.NORMAL,
     onOpenAppearance: () -> Unit = onToggleTheme,
     onOpenFontSize: () -> Unit = {},
-    onOpenWhatsNew: () -> Unit = {},
     onOpenAdminPanel: () -> Unit = onOpenAdvanced,
     onOpenDiagnostics: () -> Unit = onOpenAdvanced,
     onOpenLicenses: () -> Unit = {},
@@ -403,23 +402,6 @@ fun SettingsScreen(
                     chevronTint = chevronTint,
                     testTag = "settings_update_row",
                     onClick = onOpenUpdates
-                )
-                SettingsInsetDivider(color = dividerColor)
-                SettingsFlatRow(
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Description,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    },
-                    title = "Novedades de esta versión",
-                    titleColor = inkPrimary,
-                    showChevron = true,
-                    chevronTint = chevronTint,
-                    testTag = "settings_whats_new_row",
-                    onClick = onOpenWhatsNew
                 )
                 SettingsInsetDivider(color = dividerColor)
                 SettingsFlatRow(

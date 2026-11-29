@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.83
+- Menú de Ajustes y Acerca de FamiChat más limpio y sin duplicados:
+  - Se eliminó la opción repetida «Novedades de esta versión» del menú principal de Ajustes y de «Acerca de FamiChat».
+  - Ahora «Novedades de esta versión» se encuentra únicamente dentro de **Actualizaciones**.
+
 ## 2.8.82
 - Nueva pantalla «Acerca de FamiChat» en Ajustes:
   - Presentación de la aplicación con logo, lema familiar y versión instalada.

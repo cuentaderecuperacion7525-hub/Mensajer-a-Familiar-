@@ -834,7 +834,6 @@ fun FamiChatApp(
                         fontScale = fontScale,
                         onOpenAppearance = { navigateSingleTop(Routes.SETTINGS_APPEARANCE) },
                         onOpenFontSize = { navigateSingleTop(Routes.SETTINGS_FONT_SIZE) },
-                        onOpenWhatsNew = { navigateSingleTop(Routes.SETTINGS_WHATS_NEW) },
                         onOpenAdminPanel = {
                             if (member.isAdmin) {
                                 navigateSingleTop(Routes.ADMIN)
@@ -901,7 +900,6 @@ fun FamiChatApp(
                 AboutScreen(
                     installedVersionName = BuildConfig.VERSION_NAME,
                     isDarkTheme = isDarkTheme,
-                    onOpenWhatsNew = { navigateSingleTop(Routes.SETTINGS_WHATS_NEW) },
                     onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) },
                     onBack = { safePopBack(Routes.SETTINGS_ABOUT) }
                 )

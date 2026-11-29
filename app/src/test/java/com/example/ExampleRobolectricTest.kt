@@ -2571,8 +2571,7 @@ class ExampleRobolectricTest {
           onOpenAdvanced = {},
           onOpenUpdates = { screenState.value = "updates" },
           onOpenAppearance = { screenState.value = "appearance" },
-          onOpenFontSize = { screenState.value = "font_size" },
-          onOpenWhatsNew = { screenState.value = "whats_new" }
+          onOpenFontSize = { screenState.value = "font_size" }
         )
         "updates" -> com.example.ui.screens.AppUpdatesScreen(
           isAdmin = false,
@@ -2586,6 +2585,7 @@ class ExampleRobolectricTest {
           onCheckForUpdate = {},
           onDownloadUpdate = {},
           onCancelDownload = {},
+          onOpenWhatsNew = { screenState.value = "whats_new" },
           onBack = { screenState.value = "settings" }
         )
         "appearance" -> com.example.ui.screens.AppearanceSettingsScreen(
@@ -2618,7 +2618,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Normal", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("Al día", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_update_row_badge_dot", useUnmergedTree = true).assertDoesNotExist()
-    composeTestRule.onNodeWithTag("settings_whats_new_row").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_whats_new_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("settings_share_app_row").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Compartir FamiChat").performScrollTo().assertIsDisplayed()
     assertEquals(0, composeTestRule.onAllNodesWithText("Nueva", useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -2657,11 +2657,9 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Tienes la última versión: ${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     composeTestRule.onNodeWithTag("updates_accept_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("updates_back_button").performClick()
-    composeTestRule.waitForIdle()
 
-    // Ajustes -> Novedades de esta versión sub-screen: empty fallback and populated list
-    composeTestRule.onNodeWithTag("settings_whats_new_row").performScrollTo().performClick()
+    // Actualizaciones -> Novedades de esta versión sub-screen: empty fallback and populated list
+    composeTestRule.onNodeWithTag("updates_whats_new_row").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Versión ${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     composeTestRule.onNodeWithText("No hay novedades para esta versión.").assertIsDisplayed()
@@ -4450,9 +4448,8 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
-  fun `settings screen opens AboutScreen with developer info privacy contact and quick links`() {
+  fun `settings screen opens AboutScreen with developer info privacy contact and licenses`() {
     val showAbout = androidx.compose.runtime.mutableStateOf(false)
-    var openedWhatsNew = false
     var openedLicenses = false
 
     composeTestRule.setContent {
@@ -4477,7 +4474,6 @@ class ExampleRobolectricTest {
         com.example.ui.screens.AboutScreen(
           installedVersionName = BuildConfig.VERSION_NAME,
           isDarkTheme = true,
-          onOpenWhatsNew = { openedWhatsNew = true },
           onOpenLicenses = { openedLicenses = true },
           onBack = { showAbout.value = false }
         )
@@ -4497,11 +4493,10 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("about_contact_feedback").performScrollTo().assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag("about_whats_new_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("about_whats_new_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("about_licenses_row").performScrollTo().assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
 
-    assertTrue(openedWhatsNew)
     assertTrue(openedLicenses)
   }
 }

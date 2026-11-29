@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -599,7 +598,6 @@ private const val ABOUT_YEAR = "2026"
 fun AboutScreen(
     installedVersionName: String = BuildConfig.VERSION_NAME,
     isDarkTheme: Boolean,
-    onOpenWhatsNew: () -> Unit,
     onOpenLicenses: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -849,7 +847,7 @@ fun AboutScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "CONTACTO Y ENLACES RÁPIDOS",
+                        text = "CONTACTO Y LICENCIAS",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = InterFontFamily,
                             fontSize = 11.sp,
@@ -962,19 +960,6 @@ fun AboutScreen(
                             modifier = Modifier.testTag("about_contact_feedback")
                         )
                     }
-
-                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
-
-                    AboutQuickLinkRow(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = "Qué hay de nuevo",
-                        subtitle = "Novedades de la versión $installedVersionName",
-                        accentColor = accentBlue,
-                        textPrimary = textPrimary,
-                        textSecondary = textSecondary,
-                        testTag = "about_whats_new_row",
-                        onClick = onOpenWhatsNew
-                    )
 
                     HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
 
