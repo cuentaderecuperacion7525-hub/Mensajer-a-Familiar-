@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.74
+- Encabezado compacto y limpio al ver estados publicados:
+  - Nueva barra superior con degradado suave, flecha de regreso a la izquierda junto al avatar y menú de tres puntos (`⋮`) a la derecha, sin botón de silencio ni `X` en la barra superior.
+  - El tiempo y la canción se muestran integrados en una sola línea compacta debajo del nombre, y la opción «Silenciar / Activar sonido» queda organizada dentro del menú `⋮`.
+
 ## 2.8.73
 - Visor de estados publicados completamente limpio:
   - La barra de ondas y el selector de fragmento se muestran únicamente al crear el estado para elegir la parte de la canción.

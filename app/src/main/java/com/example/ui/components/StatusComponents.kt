@@ -58,17 +58,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -111,6 +111,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -387,6 +388,20 @@ internal fun resolveStatusTimeLabels(progress: Float, totalDurationMs: Long): Pa
     val elapsedSec = (progress.coerceIn(0f, 1f) * totalSec).roundToInt().coerceIn(0, totalSec)
     fun fmt(sec: Int): String = "${sec / 60}:%02d".format(java.util.Locale.US, sec % 60)
     return fmt(elapsedSec) to fmt(totalSec)
+}
+
+internal fun resolveCompactStatusTime(createdAt: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (createdAt <= 0L) return "Ahora"
+    val diffMs = (nowMs - createdAt).coerceAtLeast(0L)
+    if (diffMs < 60_000L) {
+        return "${(diffMs / 1000L).coerceAtLeast(1L)}s"
+    }
+    if (diffMs < 3_600_000L) {
+        return "${(diffMs / 60_000L).coerceAtLeast(1L)}m"
+    }
+    return TimeFormatters.formatLastSeen(createdAt, nowMs)
+        .removePrefix("Últ. vez ")
+        .replaceFirstChar { it.uppercase() }
 }
 
 @Composable
@@ -717,7 +732,7 @@ fun StatusViewerDialog(
     } else {
         parseHexColor(currentStatus.backgroundHex)
     }
-    val hasMenuActions = hasMedia || isMine
+    val hasMenuActions = hasMedia || isMine || attachedMusic != null
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -727,26 +742,44 @@ fun StatusViewerDialog(
             .zIndex(30f)
             .pointerInput(Unit) { detectTapGestures { } },
         topBar = {
-            // 1. COMPACT TOP HEADER BAR WITH 3-DOTS MENU (⋮)
+            // 1. MINIMAL TOP HEADER BAR (Progress + Back arrow + Avatar + Name + Compact Time/Music + 3-dots menu)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.56f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.36f),
+                                Color.Transparent
+                            )
+                        )
+                    )
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)
             ) {
                 StatusSegmentedProgressRow(
                     itemCount = items.size,
                     activeIndex = safeIdx,
                     activeProgress = activePlaybackProgress
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("status_viewer_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Cerrar",
+                            tint = Color.White
+                        )
+                    }
                     MemberAvatar(
                         emoji = group.member.avatarEmoji,
                         colorHex = group.member.avatarColorHex,
@@ -762,28 +795,47 @@ fun StatusViewerDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val typePrefix = if (currentStatus.isVideo) "🎬 Video · " else ""
-                        Text(
-                            text = typePrefix + TimeFormatters.formatLastSeen(currentStatus.createdAt)
-                                .replace("Últ. vez ", "Publicado "),
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (attachedMusic != null || currentStatus.isVideo) {
-                        IconButton(
-                            onClick = { isStatusAudioMuted = !isStatusAudioMuted },
-                            modifier = Modifier.testTag("status_viewer_mute_button")
+                        val compactTime = resolveCompactStatusTime(currentStatus.createdAt)
+                        val timeText = if (currentStatus.isVideo) "Video · $compactTime" else compactTime
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = if (isStatusAudioMuted) Icons.AutoMirrored.Filled.VolumeOff
-                                else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isStatusAudioMuted) "Activar sonido" else "Silenciar",
-                                tint = Color.White
+                            Text(
+                                text = timeText,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
                             )
+                            if (attachedMusic != null) {
+                                Text(
+                                    text = "•",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .testTag("status_viewer_music_badge")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.GraphicEq,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.90f),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "${attachedMusic.title} · ${attachedMusic.artist}",
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -824,6 +876,8 @@ fun StatusViewerDialog(
                                             }
                                         }
                                     )
+                                }
+                                if (attachedMusic != null || (currentStatus.isVideo && readyVideoFile != null)) {
                                     DropdownMenuItem(
                                         text = {
                                             Text(if (isStatusAudioMuted) "Activar sonido" else "Silenciar")
@@ -838,7 +892,8 @@ fun StatusViewerDialog(
                                         onClick = {
                                             showOptionsMenu = false
                                             isStatusAudioMuted = !isStatusAudioMuted
-                                        }
+                                        },
+                                        modifier = Modifier.testTag("status_viewer_mute_button")
                                     )
                                 }
                                 if (hasMedia) {
@@ -890,55 +945,6 @@ fun StatusViewerDialog(
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = Color.White)
-                    }
-                }
-
-                if (attachedMusic != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                        modifier = Modifier
-                            .align(Alignment.Start)
-                            .widthIn(max = 310.dp)
-                            .testTag("status_viewer_music_badge")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            if (attachedMusic.artworkUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = attachedMusic.artworkUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.MusicNote,
-                                    contentDescription = null,
-                                    tint = Color(0xFF4ADE80),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                            }
-                            Text(
-                                text = "${attachedMusic.title} · ${attachedMusic.artist}",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }

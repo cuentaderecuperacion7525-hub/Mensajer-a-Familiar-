@@ -3658,8 +3658,12 @@ class ExampleRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
+    composeTestRule.onNodeWithTag("status_viewer_back_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_music_badge").assertIsDisplayed()
     composeTestRule.onNodeWithText("Las Mañanitas · Mariachi Vargas").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("status_viewer_mute_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("status_more_options_button").performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("status_viewer_mute_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_mute_button").performClick()
     composeTestRule.waitForIdle()
