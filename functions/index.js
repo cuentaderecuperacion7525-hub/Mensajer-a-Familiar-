@@ -9,8 +9,15 @@ const DATABASE_ID = "famichat-prod";
 const REGION = "us-east1";
 const db = getFirestore(DATABASE_ID);
 
+function stripStatusReplyPrefix(raw) {
+  const str = String(raw || "");
+  if (!str.startsWith("fstatusreply:")) return str;
+  const nlIdx = str.indexOf("\n");
+  return nlIdx >= 0 ? str.slice(nlIdx + 1) : "";
+}
+
 function stripMarkdownPreview(raw) {
-  return String(raw || "")
+  return stripStatusReplyPrefix(raw)
     .replace(/```[\s\S]*?```/g, "")
     .replace(/[*_~`]/g, "")
     .trim();
@@ -39,8 +46,13 @@ function buildMessageBody(msg) {
       return `📄 ${msg.fileName || "Documento"}`;
     case "POLL":
       return `📊 ${msg.pollQuestion || "Encuesta"}`;
-    default:
-      return stripMarkdownPreview(msg.text || "Nuevo mensaje");
+    default: {
+      const cleaned = stripMarkdownPreview(msg.text || "");
+      if (cleaned) return cleaned;
+      return String(msg.text || "").startsWith("fstatusreply:")
+        ? "Respondió a tu estado"
+        : "Nuevo mensaje";
+    }
   }
 }
 

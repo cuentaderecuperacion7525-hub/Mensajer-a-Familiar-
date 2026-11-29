@@ -12,6 +12,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -69,7 +75,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -114,6 +119,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -122,6 +128,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -159,7 +166,9 @@ import com.example.util.VideoPreviewInfo
 import com.example.util.parseHexColor
 import kotlinx.coroutines.delay
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 val StatusBackgroundColors = listOf(
     "#128C7E",
@@ -846,11 +855,11 @@ fun StatusViewerDialog(
                                         .weight(1f, fill = false)
                                         .testTag("status_viewer_music_badge")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.GraphicEq,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.90f),
-                                        modifier = Modifier.size(13.dp)
+                                    AnimatedColorfulMusicWaves(
+                                        isAnimating = !isOverlayPaused && !isStatusAudioMuted,
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .testTag("status_viewer_music_waves")
                                     )
                                     Text(
                                         text = "${attachedMusic.title} · ${attachedMusic.artist}",
@@ -1615,6 +1624,82 @@ private fun StatusViewersBottomSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+private val MusicWaveColors = listOf(
+    Color(0xFF38BDF8),
+    Color(0xFF22C55E),
+    Color(0xFFF59E0B),
+    Color(0xFFEC4899),
+    Color(0xFFA855F7)
+)
+
+@Composable
+private fun AnimatedColorfulMusicWaves(
+    isAnimating: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val staticHeights = remember { listOf(0.34f, 0.66f, 0.92f, 0.56f, 0.36f) }
+    val motionPhase: Float
+    val colorShift: Float
+    if (isAnimating) {
+        val transition = rememberInfiniteTransition(label = "status_music_waves")
+        motionPhase = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_height_phase"
+        ).value
+        colorShift = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = MusicWaveColors.size.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_color_shift"
+        ).value
+    } else {
+        motionPhase = 0f
+        colorShift = 0f
+    }
+
+    Canvas(modifier = modifier) {
+        val barCount = staticHeights.size
+        val slotWidth = size.width / barCount
+        val barWidth = (slotWidth * 0.56f).coerceAtLeast(1.5f)
+        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val paletteSize = MusicWaveColors.size
+
+        for (index in 0 until barCount) {
+            val heightFraction = if (isAnimating) {
+                val wave = (sin(motionPhase + index * 1.15f) + 1f) * 0.5f
+                0.28f + 0.68f * wave
+            } else {
+                staticHeights[index]
+            }
+            val barHeight = (size.height * heightFraction).coerceAtLeast(barWidth)
+            val left = index * slotWidth + (slotWidth - barWidth) / 2f
+            val top = (size.height - barHeight) / 2f
+
+            val colorPos = (colorShift + index * 0.68f) % paletteSize
+            val baseIndex = colorPos.toInt() % paletteSize
+            val nextIndex = (baseIndex + 1) % paletteSize
+            val fraction = colorPos - colorPos.toInt()
+            val barColor = lerp(MusicWaveColors[baseIndex], MusicWaveColors[nextIndex], fraction)
+                .copy(alpha = if (isAnimating) 0.96f else 0.68f)
+
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = corner
+            )
         }
     }
 }

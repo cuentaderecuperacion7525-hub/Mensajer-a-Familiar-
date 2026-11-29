@@ -1,5 +1,14 @@
 # Novedades de FamiChat
 
+## 2.8.81
+- Mejoras de estabilidad y notificaciones en estados:
+  - Las notificaciones push al responder un estado ahora muestran únicamente el mensaje limpio sin texto técnico interno.
+  - Mayor protección al guardar estados de video con música y stickers para evitar pérdida de metadatos, además de limpieza técnica general y formato numérico regional consistente en descargas.
+
+## 2.8.80
+- Ondas de música animadas y de colores en el reproductor de estados:
+  - Las ondas que aparecen después de la hora junto a la canción en el visor de estados ahora tienen movimiento continuo y transición fluida de colores, conservando exactamente su tamaño original.
+
 ## 2.8.79
 - Hora de publicación en formato de 24 horas para estados:
   - Tanto en la pestaña Novedades como en el reproductor de estado, la hora de publicación se muestra en formato de 24 horas (ej. `16:51` o `Ayer 17:58`), sin incluir la palabra "hoy" ni "a. m." / "p. m.".

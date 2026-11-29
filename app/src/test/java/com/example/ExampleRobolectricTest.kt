@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -43,6 +44,7 @@ import com.example.util.AppUpdateUiState
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -3660,6 +3662,10 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("status_viewer_back_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_music_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("status_viewer_music_waves", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assertWidthIsEqualTo(13.dp)
+      .assertHeightIsEqualTo(13.dp)
     composeTestRule.onNodeWithText("Las Mañanitas · Mariachi Vargas").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_mute_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("status_more_options_button").performClick()
@@ -4410,6 +4416,36 @@ class ExampleRobolectricTest {
     val reDecoded = com.example.util.StatusReplyCodec.decode(edited)
     assertEquals("¿De cuándo es esa foto?", reDecoded?.replyText)
     assertEquals("Hermano Número Personal", reDecoded?.payload?.ownerName)
+  }
+
+  @Test
+  fun `status music codec preserves music and overlay metadata within 150k thumbnail budget`() {
+    val track = com.example.util.StatusMusicTrack(
+      trackId = "t_budget",
+      title = "Amor Eterno",
+      artist = "Rocío Dúrcal",
+      previewUrl = "https://example.com/amor.m4a",
+      durationSec = 30
+    )
+    val bundle = com.example.util.StatusOverlayBundle(
+      audienceMemberIds = listOf("m_mama", "m_papa"),
+      texts = listOf(com.example.util.StatusTextOverlay(id = "txt1", text = "Recuerdo"))
+    )
+    val hugeThumb = "data:image/jpeg;base64," + "A".repeat(149_950)
+    val (packedMedia, packedThumb) = com.example.util.StatusMusicCodec.packFullStatusFields(
+      mediaType = "VIDEO",
+      rawMediaData = "data:video/mp4;base64,AAAA",
+      rawVideoThumbnailData = hugeThumb,
+      musicTrack = track,
+      overlayBundle = bundle
+    )
+    assertNotNull(packedThumb)
+    assertTrue((packedThumb?.length ?: 0) <= 150_000)
+
+    val unpacked = com.example.util.StatusMusicCodec.unpackFullStatusFields(packedMedia, packedThumb)
+    assertEquals("Amor Eterno", unpacked.musicTrack?.title)
+    assertEquals(listOf("m_mama", "m_papa"), unpacked.overlayBundle?.audienceMemberIds)
+    assertEquals("Recuerdo", unpacked.overlayBundle?.texts?.firstOrNull()?.text)
   }
 }
 

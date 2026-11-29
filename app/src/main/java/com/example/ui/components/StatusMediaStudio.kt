@@ -266,7 +266,7 @@ fun StatusMediaStudioScreen(
                     }
                     var measuredW = opts.outWidth
                     var measuredH = opts.outHeight
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && measuredW > 0 && measuredH > 0) {
+                    if (measuredW > 0 && measuredH > 0) {
                         runCatching {
                             context.contentResolver.openInputStream(activeDraft.uri)?.use { exifStream ->
                                 val orient = android.media.ExifInterface(exifStream).getAttributeInt(

@@ -13,7 +13,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.ExifInterface
 import android.net.Uri
-import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -271,15 +270,10 @@ object StatusPhotoCanvasRenderer {
             StatusTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         }
 
-        val layout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            StaticLayout.Builder.obtain(item.text, 0, item.text.length, textPaint, maxLayoutW)
-                .setAlignment(alignment)
-                .setIncludePad(false)
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            StaticLayout(item.text, textPaint, maxLayoutW, alignment, 1.0f, 0f, false)
-        }
+        val layout = StaticLayout.Builder.obtain(item.text, 0, item.text.length, textPaint, maxLayoutW)
+            .setAlignment(alignment)
+            .setIncludePad(false)
+            .build()
 
         var maxLineW = 0f
         for (i in 0 until layout.lineCount) {
@@ -340,23 +334,21 @@ object StatusPhotoCanvasRenderer {
 
         var rotationDegrees = 0f
         var flipHorizontal = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { exifStream ->
-                    val exif = ExifInterface(exifStream)
-                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                        ExifInterface.ORIENTATION_ROTATE_90 -> rotationDegrees = 90f
-                        ExifInterface.ORIENTATION_ROTATE_180 -> rotationDegrees = 180f
-                        ExifInterface.ORIENTATION_ROTATE_270 -> rotationDegrees = 270f
-                        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> flipHorizontal = true
-                        ExifInterface.ORIENTATION_TRANSPOSE -> {
-                            rotationDegrees = 90f
-                            flipHorizontal = true
-                        }
-                        ExifInterface.ORIENTATION_TRANSVERSE -> {
-                            rotationDegrees = 270f
-                            flipHorizontal = true
-                        }
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                val exif = ExifInterface(exifStream)
+                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> rotationDegrees = 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> rotationDegrees = 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> rotationDegrees = 270f
+                    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> flipHorizontal = true
+                    ExifInterface.ORIENTATION_TRANSPOSE -> {
+                        rotationDegrees = 90f
+                        flipHorizontal = true
+                    }
+                    ExifInterface.ORIENTATION_TRANSVERSE -> {
+                        rotationDegrees = 270f
+                        flipHorizontal = true
                     }
                 }
             }

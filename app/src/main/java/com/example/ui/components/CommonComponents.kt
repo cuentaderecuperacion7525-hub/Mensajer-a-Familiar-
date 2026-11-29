@@ -113,6 +113,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.BuildConfig
+import java.util.Locale
 import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.MessageStatus
 import com.example.ui.theme.InterFontFamily
@@ -796,7 +797,7 @@ fun AppUpdateDialog(
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                                 )
                                 Text(
-                                    text = if (pct >= 0) "$pct%" else String.format("%.1f MB", downloadedMb),
+                                    text = if (pct >= 0) "$pct%" else String.format(Locale.getDefault(), "%.1f MB", downloadedMb),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.testTag("update_progress_percent")
@@ -821,9 +822,9 @@ fun AppUpdateDialog(
                                 )
                             }
                             val sizeLabel = if (updateState.totalBytes > 0L) {
-                                String.format("%.1f MB de %.1f MB", downloadedMb, totalMb)
+                                String.format(Locale.getDefault(), "%.1f MB de %.1f MB", downloadedMb, totalMb)
                             } else {
-                                String.format("%.1f MB descargados", downloadedMb)
+                                String.format(Locale.getDefault(), "%.1f MB descargados", downloadedMb)
                             }
                             val statusInfo = updateState.statusLabel.ifBlank {
                                 "Descarga gestionada por el sistema Android."

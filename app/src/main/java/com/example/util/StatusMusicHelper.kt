@@ -116,6 +116,8 @@ object StatusMusicCodec {
         overlayBundle = null
     )
 
+    private const val MAX_VIDEO_THUMB_CHARS = 150_000
+
     fun packFullStatusFields(
         mediaType: String,
         rawMediaData: String?,
@@ -127,45 +129,36 @@ object StatusMusicCodec {
             !it.isEmptyEdits() || it.audienceMemberIds != null
         }
         val layerJson = cleanBundle?.let { StatusEditorCodec.encodeBundle(it) }
+        val musicJson = musicTrack?.let { encodeTrack(it) }
+        val isVideo = mediaType.equals("VIDEO", ignoreCase = true)
 
-        var (packedMedia, packedThumb) = if (musicTrack == null) {
-            rawMediaData to rawVideoThumbnailData
+        var packedMedia = rawMediaData
+        var packedThumb: String? = null
+        val thumbBase = if (isVideo) rawVideoThumbnailData?.takeIf { it.isNotBlank() } else null
+
+        if (isVideo && packedMedia != null && packedMedia.startsWith("chunked:")) {
+            var header = packedMedia.substringBefore(SEP).substringBefore(LAYER_SEP)
+            if (!musicJson.isNullOrBlank()) header = "$header$SEP$musicJson"
+            if (!layerJson.isNullOrBlank()) header = "$header$LAYER_SEP$layerJson"
+            packedMedia = header
+            packedThumb = thumbBase?.take(MAX_VIDEO_THUMB_CHARS)
         } else {
-            val encoded = encodeTrack(musicTrack)
-            when (mediaType.uppercase()) {
-                "VIDEO" -> {
-                    if (rawMediaData != null && rawMediaData.startsWith("chunked:")) {
-                        "${rawMediaData.substringBefore(SEP)}$SEP$encoded" to rawVideoThumbnailData
-                    } else if (!rawVideoThumbnailData.isNullOrBlank()) {
-                        rawMediaData to "${rawVideoThumbnailData.substringBefore(SEP)}$SEP$encoded"
-                    } else {
-                        rawMediaData to "$PREFIX$encoded"
-                    }
-                }
-                else -> {
-                    rawMediaData to "$PREFIX$encoded"
-                }
+            val metaSuffix = buildString {
+                if (!musicJson.isNullOrBlank()) append("$SEP$musicJson")
+                if (!layerJson.isNullOrBlank()) append("$LAYER_SEP$layerJson")
             }
-        }
+            val metaStandalone = buildString {
+                if (!musicJson.isNullOrBlank()) append("$PREFIX$musicJson")
+                if (!layerJson.isNullOrBlank()) {
+                    if (isNotEmpty()) append("$LAYER_SEP$layerJson") else append("$LAYER_PREFIX$layerJson")
+                }
+            }.ifEmpty { null }
 
-        if (!layerJson.isNullOrBlank()) {
-            when (mediaType.uppercase()) {
-                "VIDEO" -> {
-                    if (packedMedia != null && packedMedia.startsWith("chunked:")) {
-                        packedMedia = "$packedMedia$LAYER_SEP$layerJson"
-                    } else if (!packedThumb.isNullOrBlank()) {
-                        packedThumb = "$packedThumb$LAYER_SEP$layerJson"
-                    } else {
-                        packedThumb = "$LAYER_PREFIX$layerJson"
-                    }
-                }
-                else -> {
-                    packedThumb = if (packedThumb.isNullOrBlank()) {
-                        "$LAYER_PREFIX$layerJson"
-                    } else {
-                        "$packedThumb$LAYER_SEP$layerJson"
-                    }
-                }
+            packedThumb = when {
+                thumbBase == null -> metaStandalone?.take(MAX_VIDEO_THUMB_CHARS)
+                metaSuffix.isEmpty() -> thumbBase.take(MAX_VIDEO_THUMB_CHARS)
+                thumbBase.length + metaSuffix.length <= MAX_VIDEO_THUMB_CHARS -> "$thumbBase$metaSuffix"
+                else -> metaStandalone?.take(MAX_VIDEO_THUMB_CHARS)
             }
         }
 

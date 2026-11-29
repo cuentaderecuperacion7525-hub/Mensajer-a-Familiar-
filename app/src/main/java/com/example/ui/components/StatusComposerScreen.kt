@@ -122,6 +122,7 @@ import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -358,7 +359,9 @@ fun StatusComposerScreen(
         } else {
             manualPermissionIsVideo = null
         }
-        galleryPermissionLauncher.launch(requiredGalleryPermissions())
+        runCatching {
+            galleryPermissionLauncher.launch(requiredGalleryPermissions())
+        }
     }
 
     LaunchedEffect(inlineWarningMsg, inlineWarningOpensSettings) {
@@ -379,6 +382,7 @@ fun StatusComposerScreen(
         when (currentMode) {
             StatusComposerMode.PHOTO -> {
                 val loadedPhotos = loadAppAccessiblePhotos(context)
+                if (!isActive) return@LaunchedEffect
                 mediaStorePhotos = loadedPhotos
                 val needsPrompt = !photoAccessGranted ||
                     (!hasFullPhotoAccess(context) && loadedPhotos.isEmpty())
@@ -389,6 +393,7 @@ fun StatusComposerScreen(
             }
             StatusComposerMode.VIDEO -> {
                 val loadedVideos = loadAppAccessibleVideos(context)
+                if (!isActive) return@LaunchedEffect
                 mediaStoreVideos = loadedVideos
                 val needsPrompt = !videoAccessGranted ||
                     (!hasFullVideoAccess(context) && loadedVideos.isEmpty())

@@ -65,27 +65,25 @@ object ImageCompressionHelper {
 
             var rotationDegrees = 0f
             var flipHorizontal = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { exifStream ->
-                        val exif = ExifInterface(exifStream)
-                        when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                            ExifInterface.ORIENTATION_ROTATE_90 -> rotationDegrees = 90f
-                            ExifInterface.ORIENTATION_ROTATE_180 -> rotationDegrees = 180f
-                            ExifInterface.ORIENTATION_ROTATE_270 -> rotationDegrees = 270f
-                            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> flipHorizontal = true
-                            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                                rotationDegrees = 90f
-                                flipHorizontal = true
-                            }
-                            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                                rotationDegrees = 270f
-                                flipHorizontal = true
-                            }
+            try {
+                context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                    val exif = ExifInterface(exifStream)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> rotationDegrees = 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> rotationDegrees = 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> rotationDegrees = 270f
+                        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> flipHorizontal = true
+                        ExifInterface.ORIENTATION_TRANSPOSE -> {
+                            rotationDegrees = 90f
+                            flipHorizontal = true
+                        }
+                        ExifInterface.ORIENTATION_TRANSVERSE -> {
+                            rotationDegrees = 270f
+                            flipHorizontal = true
                         }
                     }
-                } catch (_: Exception) {
                 }
+            } catch (_: Exception) {
             }
 
             var sampleSize = 1
@@ -279,13 +277,11 @@ class VoiceAudioHelper(private val context: Context) {
     fun setPlaybackSpeed(speed: Float) {
         currentSpeed = speed.coerceIn(0.75f, 2.0f)
         val mp = player ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                if (mp.isPlaying) {
-                    mp.playbackParams = mp.playbackParams.setSpeed(currentSpeed)
-                }
-            } catch (_: Exception) {
+        try {
+            if (mp.isPlaying) {
+                mp.playbackParams = mp.playbackParams.setSpeed(currentSpeed)
             }
+        } catch (_: Exception) {
         }
     }
 
@@ -418,7 +414,7 @@ class VoiceAudioHelper(private val context: Context) {
                     true
                 }
                 prepare()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && currentSpeed != 1.0f) {
+                if (currentSpeed != 1.0f) {
                     try {
                         playbackParams = playbackParams.setSpeed(currentSpeed)
                     } catch (_: Exception) {

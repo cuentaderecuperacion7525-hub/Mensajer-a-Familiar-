@@ -32,6 +32,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class AppReleaseInfo(
@@ -1322,8 +1323,8 @@ object AppUpdateChecker {
                 )
             }
             if (expectedTotalBytes > 0L && completedSize < expectedTotalBytes) {
-                val mbDown = String.format("%.1f", completedSize / (1024f * 1024f))
-                val mbTot = String.format("%.1f", expectedTotalBytes / (1024f * 1024f))
+                val mbDown = String.format(Locale.getDefault(), "%.1f", completedSize / (1024f * 1024f))
+                val mbTot = String.format(Locale.getDefault(), "%.1f", expectedTotalBytes / (1024f * 1024f))
                 throw IllegalStateException(
                     "Conexión interrumpida ($mbDown MB de $mbTot MB). Reintenta nuevamente."
                 )

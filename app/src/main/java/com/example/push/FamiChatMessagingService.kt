@@ -3,6 +3,7 @@ package com.example.push
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
 import com.example.util.FamiChatNotificationHelper
+import com.example.util.MessageFormatter
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -98,8 +99,10 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val senderName = data["senderName"].orEmpty()
             .ifBlank { message.notification?.title ?: "FamiChat" }
         val chatTitle = data["chatTitle"].orEmpty().ifBlank { senderName }
-        val body = data["body"].orEmpty()
+        val rawBody = data["body"].orEmpty()
             .ifBlank { message.notification?.body ?: "Nuevo mensaje en FamiChat" }
+        val body = MessageFormatter.stripMarkdownForPreview(rawBody)
+            .ifBlank { "Respondió a tu estado" }
         val isGroup = data["isGroup"] == "true"
         val msgTimestamp = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
 
