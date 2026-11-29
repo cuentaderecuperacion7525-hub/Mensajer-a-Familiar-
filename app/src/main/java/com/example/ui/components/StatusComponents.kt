@@ -18,7 +18,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -112,21 +111,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -159,9 +152,7 @@ import com.example.util.VideoPreviewInfo
 import com.example.util.parseHexColor
 import kotlinx.coroutines.delay
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 val StatusBackgroundColors = listOf(
     "#128C7E",
@@ -428,152 +419,6 @@ private fun StatusSegmentedProgressRow(
     }
 }
 
-@Composable
-private fun StatusPlaybackHud(
-    statusId: String,
-    progress: Float,
-    totalDurationMs: Long,
-    showWaveform: Boolean,
-    canSeek: Boolean,
-    onSeekFraction: (Float) -> Unit
-) {
-    if (!showWaveform) return
-    val clampedProgress = progress.coerceIn(0f, 1f)
-    val totalSec = ((totalDurationMs.coerceIn(1000L, MAX_STATUS_DISPLAY_DURATION_MS) + 500L) / 1000L)
-        .toInt()
-        .coerceIn(1, 30)
-    val accentGreen = Color(0xFF25D366)
-    var waveWidthPx by remember { mutableFloatStateOf(1f) }
-
-    val waveBars = remember(statusId) {
-        val seed = abs(statusId.hashCode()) % 97
-        List(46) { idx ->
-            if (idx % 2 == 1) {
-                0.20f
-            } else {
-                val harmonic = sin((idx + seed) * 0.45) * 0.28 + sin((idx * 1.3 + seed) * 0.22) * 0.22
-                (0.56f + harmonic.toFloat()).coerceIn(0.32f, 0.96f)
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 560.dp)
-            .padding(bottom = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = Color(0xFF161C24).copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            modifier = Modifier.padding(bottom = 6.dp)
-        ) {
-            Text(
-                text = "$totalSec s",
-                fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .onSizeChanged { waveWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .then(
-                    if (canSeek) {
-                        Modifier
-                            .pointerInput(statusId) {
-                                detectTapGestures { offset ->
-                                    val winLeft = waveWidthPx * 0.29f
-                                    val winW = (waveWidthPx * 0.42f).coerceAtLeast(1f)
-                                    val targetFrac = ((offset.x - winLeft) / winW).coerceIn(0f, 0.985f)
-                                    onSeekFraction(targetFrac)
-                                }
-                            }
-                            .pointerInput(statusId) {
-                                detectHorizontalDragGestures { change, _ ->
-                                    change.consume()
-                                    val winLeft = waveWidthPx * 0.29f
-                                    val winW = (waveWidthPx * 0.42f).coerceAtLeast(1f)
-                                    val targetFrac = ((change.position.x - winLeft) / winW).coerceIn(0f, 0.985f)
-                                    onSeekFraction(targetFrac)
-                                }
-                            }
-                    } else {
-                        Modifier
-                    }
-                )
-                .testTag("status_viewer_waveform_scrubber")
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val winLeft = w * 0.29f
-                val winRight = w * 0.71f
-                val winW = (winRight - winLeft).coerceAtLeast(12f)
-                val winRadius = 11.dp.toPx()
-
-                // Dark capsule background for center highlight frame
-                drawRoundRect(
-                    color = Color(0xFF06090D),
-                    topLeft = Offset(winLeft, 0f),
-                    size = Size(winW, h),
-                    cornerRadius = CornerRadius(winRadius, winRadius)
-                )
-
-                // Progressive green fill clipped cleanly inside the framed window
-                val windowPath = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(winLeft, 0f, winRight, h),
-                            cornerRadius = CornerRadius(winRadius, winRadius)
-                        )
-                    )
-                }
-                clipPath(windowPath) {
-                    drawRect(
-                        color = accentGreen,
-                        topLeft = Offset(winLeft, 0f),
-                        size = Size(winW * clampedProgress, h)
-                    )
-                }
-
-                // Waveform vertical tick bars and dots across full width
-                val count = waveBars.size
-                val slotW = w / count.toFloat()
-                val barW = (slotW * 0.42f).coerceIn(2.dp.toPx(), 4.dp.toPx())
-                waveBars.forEachIndexed { idx, amp ->
-                    val cx = (idx + 0.5f) * slotW
-                    val inWindow = cx in winLeft..winRight
-                    val barH = (h * 0.72f * amp).coerceAtLeast(4.dp.toPx())
-                    val topY = (h - barH) / 2f
-                    drawRoundRect(
-                        color = if (inWindow) Color.White else Color.White.copy(alpha = 0.28f),
-                        topLeft = Offset(cx - barW / 2f, topY),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
-                }
-
-                // Crisp white border around the center highlight capsule
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(winLeft, 0f),
-                    size = Size(winW, h),
-                    cornerRadius = CornerRadius(winRadius, winRadius),
-                    style = Stroke(width = 2.5.dp.toPx())
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StatusViewerDialog(
@@ -607,14 +452,12 @@ fun StatusViewerDialog(
     var showViewersSheet by remember(currentStatus.id) { mutableStateOf(false) }
     var showOptionsMenu by remember(currentStatus.id) { mutableStateOf(false) }
     var isTouchPaused by remember(currentStatus.id) { mutableStateOf(false) }
-    var isManuallyPaused by remember(currentStatus.id) { mutableStateOf(false) }
     var isStatusAudioMuted by remember(group.member.id) { mutableStateOf(false) }
 
     val attachedMusic = currentStatus.musicTrack
 
-    // Non-video status timer state (synced between top bars, bottom scrubber, and waveform)
+    // Non-video status timer state
     var nonVideoProgress by remember(currentStatus.id) { mutableFloatStateOf(0f) }
-    var nonVideoSeekNonce by remember(currentStatus.id) { mutableIntStateOf(0) }
 
     // Video status state
     var readyVideoFile by remember(currentStatus.id) { mutableStateOf<File?>(null) }
@@ -624,9 +467,6 @@ fun StatusViewerDialog(
     var mediaPlayerRef by remember(currentStatus.id) { mutableStateOf<MediaPlayer?>(null) }
     var isVideoPlaying by remember(currentStatus.id) { mutableStateOf(true) }
     var videoProgress by remember(currentStatus.id) { mutableFloatStateOf(0f) }
-    var videoDurationMs by remember(currentStatus.id) {
-        mutableIntStateOf((currentStatus.videoDurationSec.coerceIn(1, 30)) * 1000)
-    }
 
     // Background music player for online status tracks
     var statusMusicPlayer by remember(currentStatus.id) { mutableStateOf<MediaPlayer?>(null) }
@@ -676,7 +516,7 @@ fun StatusViewerDialog(
         }
     }
 
-    val isOverlayPaused = isManuallyPaused || isTouchPaused || replyInput.isNotEmpty() || showViewersSheet ||
+    val isOverlayPaused = isTouchPaused || replyInput.isNotEmpty() || showViewersSheet ||
         showOptionsMenu || photoScale > 1.05f || videoLoadError != null
 
     // Sync original video track audio volume (respects user mute button & track muteOriginalVideo flag)
@@ -806,20 +646,14 @@ fun StatusViewerDialog(
         attachedMusic = attachedMusic
     ).coerceIn(3000L, MAX_STATUS_DISPLAY_DURATION_MS)
 
-    val effectivePlaybackDurationMs = if (currentStatus.isVideo) {
-        videoDurationMs.toLong().coerceIn(1000L, MAX_STATUS_DISPLAY_DURATION_MS)
-    } else {
-        nonVideoDisplayDurationMs
-    }
     val activePlaybackProgress = if (currentStatus.isVideo) videoProgress else nonVideoProgress
 
-    // Advance timer for Text and Photo statuses (paused cleanly on manual pause, hold, or reply)
+    // Advance timer for Text and Photo statuses (paused cleanly on hold or reply)
     LaunchedEffect(
         currentStatus.id,
         currentStatus.isVideo,
         isOverlayPaused,
-        nonVideoDisplayDurationMs,
-        nonVideoSeekNonce
+        nonVideoDisplayDurationMs
     ) {
         if (currentStatus.isVideo || isOverlayPaused) return@LaunchedEffect
         val stepMs = 50L
@@ -853,10 +687,6 @@ fun StatusViewerDialog(
             if (activeVv != null) {
                 try {
                     val dur = activeVv.duration.coerceAtLeast(1)
-                    val cappedDur = dur.coerceAtMost(MAX_STATUS_DISPLAY_DURATION_MS.toInt())
-                    if (videoDurationMs != cappedDur) {
-                        videoDurationMs = cappedDur
-                    }
                     val pos = activeVv.currentPosition.coerceAtLeast(0)
                     if (pos >= MAX_STATUS_DISPLAY_DURATION_MS) {
                         videoProgress = 1f
@@ -869,29 +699,6 @@ fun StatusViewerDialog(
                 }
             }
             delay(60L)
-        }
-    }
-
-    fun seekActiveStatusToFraction(rawFraction: Float) {
-        val fraction = rawFraction.coerceIn(0f, 0.985f)
-        val totalMs = effectivePlaybackDurationMs
-        val targetOffsetMs = (fraction * totalMs).roundToInt().coerceIn(0, (totalMs - 50L).coerceAtLeast(0L).toInt())
-        if (currentStatus.isVideo) {
-            val vv = videoViewRef
-            if (vv != null && readyVideoFile != null) {
-                runCatching { vv.seekTo(targetOffsetMs) }
-                videoProgress = fraction
-            }
-        } else {
-            nonVideoProgress = fraction
-            nonVideoSeekNonce++
-        }
-        val mp = statusMusicPlayer
-        if (mp != null && isStatusMusicPrepared) {
-            val startMs = (attachedMusic?.trimStartSec ?: 0).coerceAtLeast(0) * 1000
-            val clipLenMs = (attachedMusic?.trimDurationSec ?: 30).coerceIn(5, 30) * 1000
-            val musicTargetMs = startMs + targetOffsetMs.coerceIn(0, (clipLenMs - 50).coerceAtLeast(0))
-            runCatching { mp.seekTo(musicTargetMs) }
         }
     }
 
@@ -1149,15 +956,6 @@ fun StatusViewerDialog(
                     .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                StatusPlaybackHud(
-                    statusId = currentStatus.id,
-                    progress = activePlaybackProgress,
-                    totalDurationMs = effectivePlaybackDurationMs,
-                    showWaveform = attachedMusic != null || currentStatus.isVideo,
-                    canSeek = !currentStatus.isVideo || readyVideoFile != null,
-                    onSeekFraction = ::seekActiveStatusToFraction
-                )
-
                 val showBottomComment = (hasMedia || currentStatus.overlayBundle?.texts?.isNotEmpty() == true) &&
                     currentStatus.text.isNotBlank()
                 if (showBottomComment) {
@@ -1308,9 +1106,6 @@ fun StatusViewerDialog(
                                                 setVideoPath(file.absolutePath)
                                                 setOnPreparedListener { mp ->
                                                     mediaPlayerRef = mp
-                                                    if (mp.duration > 0) {
-                                                        videoDurationMs = mp.duration.coerceIn(1, MAX_STATUS_DISPLAY_DURATION_MS.toInt())
-                                                    }
                                                     if (mp.videoWidth > 0 && mp.videoHeight > 0) {
                                                         videoAspectRatio = (mp.videoWidth.toFloat() / mp.videoHeight.toFloat())
                                                             .coerceIn(0.35f, 2.5f)

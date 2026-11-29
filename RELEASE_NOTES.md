@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.73
+- Visor de estados publicados completamente limpio:
+  - La barra de ondas y el selector de fragmento se muestran únicamente al crear el estado para elegir la parte de la canción.
+  - Una vez publicado el estado, al abrirlo ya no aparecen ondas, recuadros ni barras de reproducción en la parte inferior.
+
 ## 2.8.72
 - Selector deslizable por toda la barra de ondas al elegir música para un estado:
   - Ahora el recuadro blanco con las ondas y el relleno verde se desliza suavemente de extremo a extremo por toda la línea para elegir exactamente qué fragmento de la canción usar en tu estado (por defecto 15 s desplazables, con opción de cambiar entre 10 s, 15 s y 30 s).

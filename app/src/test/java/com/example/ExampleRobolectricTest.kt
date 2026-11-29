@@ -3663,7 +3663,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("status_viewer_mute_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_mute_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("status_viewer_waveform_scrubber").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("status_viewer_waveform_scrubber").assertDoesNotExist()
     composeTestRule.onNodeWithTag("status_viewer_play_pause_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("status_viewer_scrubber_track").assertDoesNotExist()
     composeTestRule.onNodeWithTag("status_viewer_time_label").assertDoesNotExist()
