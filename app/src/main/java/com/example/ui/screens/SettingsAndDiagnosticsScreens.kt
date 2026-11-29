@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Info
@@ -146,8 +146,8 @@ fun SettingsScreen(
     onOpenFontSize: () -> Unit = {},
     onOpenAdminPanel: () -> Unit = onOpenAdvanced,
     onOpenDiagnostics: () -> Unit = onOpenAdvanced,
-    onOpenLicenses: () -> Unit = {},
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onOpenHelp: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -555,18 +555,18 @@ fun SettingsScreen(
                 SettingsFlatRow(
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Description,
+                            imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
                             contentDescription = null,
                             tint = iconTint,
                             modifier = Modifier.size(22.dp)
                         )
                     },
-                    title = "Licencias",
+                    title = "Guía rápida para la familia",
                     titleColor = inkPrimary,
                     showChevron = true,
                     chevronTint = chevronTint,
-                    testTag = "settings_licenses_row",
-                    onClick = onOpenLicenses
+                    testTag = "settings_help_row",
+                    onClick = onOpenHelp
                 )
 
                 // Generous bottom breathing room so the last row never sticks to the bottom edge

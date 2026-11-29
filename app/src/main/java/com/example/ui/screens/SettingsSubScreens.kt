@@ -29,14 +29,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1109,5 +1117,200 @@ private fun AboutQuickLinkRow(
             tint = textSecondary,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+private data class FamilyHelpFaqItem(
+    val icon: ImageVector,
+    val question: String,
+    val answer: String
+)
+
+@Composable
+fun FamilyHelpScreen(
+    isDarkTheme: Boolean,
+    onBack: () -> Unit
+) {
+    val accentBlue = if (isDarkTheme) MaterialTheme.colorScheme.primary else SettingsAccentBlue
+    val textPrimary = if (isDarkTheme) MaterialTheme.colorScheme.onSurface else SettingsInkPrimary
+    val textSecondary = if (isDarkTheme) MaterialTheme.colorScheme.onSurfaceVariant else SettingsInkSecondary
+    val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f) else Color(0xFFF6F8FC)
+    val cardBorder = if (isDarkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.28f) else Color(0xFFE4E9F2)
+    val bannerBg = if (isDarkTheme) Color(0xFF15243A) else Color(0xFFEAF2FF)
+
+    val faqs = remember {
+        listOf(
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.Notifications,
+                question = "¿Cómo aseguro que lleguen las notificaciones?",
+                answer = "Entra a Ajustes → Notificaciones y verifica que estén activadas y con permiso del sistema. En teléfonos con ahorro de batería estricto, permite que FamiChat funcione sin restricciones en segundo plano para recibir mensajes y llamadas al instante."
+            ),
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.Group,
+                question = "¿Cómo me uno o cambio de perfil familiar?",
+                answer = "Al abrir la app por primera vez, ingresa el código de invitación que te compartió el administrador de tu familia y toca tu perfil. Para cambiar de perfil después, usa «Cambiar perfil» desde el menú superior (puede solicitar clave si el administrador la activó)."
+            ),
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.AutoAwesome,
+                question = "¿Cómo publico un estado con foto, video o música?",
+                answer = "Abre la pestaña Novedades y toca el botón para crear un estado. Puedes escribir un texto, elegir una foto o video de hasta 30 segundos, añadir stickers y seleccionar una canción antes de publicarlo. Tus estados se ven durante 24 horas."
+            ),
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.Call,
+                question = "¿Cómo hago llamadas o envío fotos y ubicación?",
+                answer = "Entra a cualquier chat familiar: en la barra superior encontrarás los botones de llamada y videollamada. Con el botón de adjuntar puedes enviar fotos, videos, documentos, notas de voz, encuestas o tu ubicación en tiempo real."
+            ),
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.SystemUpdate,
+                question = "¿Cómo actualizo FamiChat a la última versión?",
+                answer = "Ve a Ajustes → Actualizaciones y toca «Buscar actualizaciones». Si hay una versión nueva disponible, podrás descargarla e instalarla directamente desde la app, y ahí mismo consultar «Novedades de esta versión»."
+            ),
+            FamilyHelpFaqItem(
+                icon = Icons.Outlined.Email,
+                question = "¿Cómo contacto al desarrollador si tengo dudas?",
+                answer = "En Ajustes → Acerca de FamiChat encontrarás la opción «Escribir al desarrollador» para enviar comentarios por correo a José Manuel Martínez Ayala o copiar su dirección con un toque."
+            )
+        )
+    }
+
+    var expandedIndex by remember { mutableStateOf<Int?>(0) }
+
+    SettingsSubPageScaffold(
+        title = "Guía rápida para la familia",
+        isDarkTheme = isDarkTheme,
+        backTestTag = "help_back_button",
+        onBack = onBack
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .testTag("family_help_screen"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = bannerBg,
+                border = BorderStroke(1.dp, cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("help_intro_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accentBlue.copy(alpha = if (isDarkTheme) 0.24f else 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                            contentDescription = null,
+                            tint = accentBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Ayuda sencilla paso a paso",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            ),
+                            color = textPrimary
+                        )
+                        Text(
+                            text = "Toca cualquier pregunta para ver la respuesta completa.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            ),
+                            color = textSecondary
+                        )
+                    }
+                }
+            }
+
+            faqs.forEachIndexed { index, item ->
+                val isExpanded = expandedIndex == index
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cardBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isExpanded) accentBlue.copy(alpha = 0.45f) else cardBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("help_faq_item_$index")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                expandedIndex = if (isExpanded) null else index
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = accentBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = item.question,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    lineHeight = 19.sp
+                                ),
+                                color = textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (isExpanded) "Contraer respuesta" else "Ver respuesta",
+                                tint = textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = isExpanded) {
+                            Text(
+                                text = item.answer,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp
+                                ),
+                                color = textSecondary,
+                                modifier = Modifier
+                                    .padding(start = 32.dp, top = 6.dp, bottom = 2.dp)
+                                    .testTag("help_faq_answer_$index")
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.84
+- Nueva «Guía rápida para la familia» en Ajustes y menú sin duplicados:
+  - Se agregó una guía práctica con preguntas frecuentes sobre notificaciones, perfiles familiares, estados con música, llamadas y actualizaciones.
+  - Se dejó el apartado «Licencias de código abierto» únicamente dentro de **Acerca de FamiChat** para evitar opciones repetidas en Ajustes.
+
 ## 2.8.83
 - Menú de Ajustes y Acerca de FamiChat más limpio y sin duplicados:
   - Se eliminó la opción repetida «Novedades de esta versión» del menú principal de Ajustes y de «Acerca de FamiChat».

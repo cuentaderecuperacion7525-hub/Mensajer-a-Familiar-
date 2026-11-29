@@ -92,6 +92,7 @@ import com.example.ui.screens.AppUpdatesScreen
 import com.example.ui.screens.AppearanceSettingsScreen
 import com.example.ui.screens.CallOverlayScreen
 import com.example.ui.screens.ChatRoomScreen
+import com.example.ui.screens.FamilyHelpScreen
 import com.example.ui.screens.FamilySetupScreen
 import com.example.ui.screens.FontSizeSettingsScreen
 import com.example.ui.screens.IncomingCallOverlay
@@ -123,6 +124,7 @@ object Routes {
     const val SETTINGS_WHATS_NEW = "settings_whats_new"
     const val SETTINGS_LICENSES = "settings_licenses"
     const val SETTINGS_ABOUT = "settings_about"
+    const val SETTINGS_HELP = "settings_help"
     const val UPDATES = "updates"
     const val NOTIFICATIONS = "notifications"
     const val ADMIN_ADVANCED = "admin_advanced"
@@ -844,8 +846,8 @@ fun FamiChatApp(
                                 navigateSingleTop(Routes.ADMIN_DIAGNOSTICS)
                             }
                         },
-                        onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) },
-                        onOpenAbout = { navigateSingleTop(Routes.SETTINGS_ABOUT) }
+                        onOpenAbout = { navigateSingleTop(Routes.SETTINGS_ABOUT) },
+                        onOpenHelp = { navigateSingleTop(Routes.SETTINGS_HELP) }
                     )
                 }
             }
@@ -902,6 +904,13 @@ fun FamiChatApp(
                     isDarkTheme = isDarkTheme,
                     onOpenLicenses = { navigateSingleTop(Routes.SETTINGS_LICENSES) },
                     onBack = { safePopBack(Routes.SETTINGS_ABOUT) }
+                )
+            }
+
+            composable(Routes.SETTINGS_HELP) {
+                FamilyHelpScreen(
+                    isDarkTheme = isDarkTheme,
+                    onBack = { safePopBack(Routes.SETTINGS_HELP) }
                 )
             }
 

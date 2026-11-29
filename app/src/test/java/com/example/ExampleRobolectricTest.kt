@@ -1525,11 +1525,11 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
-  fun `settings screen shows Acerca de with Version and Licencias and LicensesScreen shows Noto Emoji credit`() {
-    val showLicenses = androidx.compose.runtime.mutableStateOf(false)
+  fun `settings screen shows Acerca de with Version and FamilyHelp and opens Licenses via AboutScreen`() {
+    val screenState = androidx.compose.runtime.mutableStateOf("settings")
     composeTestRule.setContent {
-      if (!showLicenses.value) {
-        SettingsScreen(
+      when (screenState.value) {
+        "settings" -> SettingsScreen(
           isAdmin = false,
           isDarkTheme = false,
           notificationsEnabled = true,
@@ -1543,12 +1543,22 @@ class ExampleRobolectricTest {
           onDownloadUpdate = {},
           onResetUpdateState = {},
           onOpenAdvanced = {},
-          onOpenLicenses = { showLicenses.value = true }
+          onOpenAbout = { screenState.value = "about" },
+          onOpenHelp = { screenState.value = "help" }
         )
-      } else {
-        com.example.ui.screens.LicensesScreen(
+        "about" -> com.example.ui.screens.AboutScreen(
+          installedVersionName = BuildConfig.VERSION_NAME,
           isDarkTheme = false,
-          onBack = { showLicenses.value = false }
+          onOpenLicenses = { screenState.value = "licenses" },
+          onBack = { screenState.value = "settings" }
+        )
+        "licenses" -> com.example.ui.screens.LicensesScreen(
+          isDarkTheme = false,
+          onBack = { screenState.value = "about" }
+        )
+        else -> com.example.ui.screens.FamilyHelpScreen(
+          isDarkTheme = false,
+          onBack = { screenState.value = "settings" }
         )
       }
     }
@@ -1557,7 +1567,21 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("ACERCA DE").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_version_row").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText(BuildConfig.VERSION_NAME, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("settings_licenses_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("settings_licenses_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_help_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("family_help_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("help_faq_answer_0", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("help_faq_item_2").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("help_faq_answer_2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("help_back_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("settings_about_row").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("about_licenses_row").performScrollTo().assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule
