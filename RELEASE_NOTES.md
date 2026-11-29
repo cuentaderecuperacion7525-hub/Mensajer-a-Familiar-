@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.8.85
+- Texto más limpio en chats y grupos sin conversaciones previas:
+  - Se reemplazó «Toca para saludar» por **«Sin mensajes aún»** tanto en grupos como en chats individuales al iniciar sesión por primera vez o tras limpiar datos.
+
 ## 2.8.84
 - Nueva «Guía rápida para la familia» en Ajustes y menú sin duplicados:
   - Se agregó una guía práctica con preguntas frecuentes sobre notificaciones, perfiles familiares, estados con música, llamadas y actualizaciones.

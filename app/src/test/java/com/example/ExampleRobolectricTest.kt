@@ -935,11 +935,19 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("chat_presence_virtual_direct_${hijo1.id}", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("Últ. vez 15 nov 14:30", useUnmergedTree = true).assertIsDisplayed()
-    // Never connected contact shows discrete label on right while keeping "Toca para saludar"
+    // Never connected contact shows discrete label on right while keeping "Sin mensajes aún"
     composeTestRule.onNodeWithTag("chats_lazy_column").performScrollToIndex(3)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("chat_presence_virtual_direct_${hijo2.id}", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("No se ha conectado", useUnmergedTree = true).assertIsDisplayed()
+    val emptyNodes = composeTestRule.onAllNodesWithText("Sin mensajes aún", useUnmergedTree = true)
+    val countAfterScroll = emptyNodes.fetchSemanticsNodes().size
+    assertTrue("Debe mostrarse 'Sin mensajes aún' en grupos y chats vacíos", countAfterScroll > 0)
+    emptyNodes[countAfterScroll - 1].assertIsDisplayed()
+    composeTestRule.onNodeWithTag("chats_lazy_column").performScrollToIndex(0)
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithText("Sin mensajes aún", useUnmergedTree = true)[0].assertIsDisplayed()
+    composeTestRule.onNodeWithText("Toca para saludar", useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test

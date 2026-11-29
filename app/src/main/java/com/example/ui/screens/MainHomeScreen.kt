@@ -1223,7 +1223,7 @@ private fun ChatRowItem(
     val secondaryLineText = when {
         isLiveChatTyping -> cleanStatus
         !isEmptyThread -> item.lastMessagePreview
-        else -> "Toca para saludar"
+        else -> "Sin mensajes aún"
     }
 
     val rightTimeText = if (isEmptyThread) "" else item.lastMessageTime
