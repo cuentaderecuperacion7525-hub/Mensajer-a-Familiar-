@@ -182,20 +182,26 @@ object TimeFormatters {
      */
     fun formatStatusTime(timestamp: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (timestamp <= 0L) return ""
-        val diffMs = (nowMs - timestamp).coerceAtLeast(0L)
-        if (diffMs < 60_000L) {
-            return "un momento"
-        }
-        val mins = diffMs / 60_000L
-        if (mins < 60L) {
-            return "$mins min"
-        }
-        val hours = mins / 60L
-        if (hours < 24L) {
-            return "$hours h"
-        }
-        val days = hours / 24L
-        return "$days d"
+        val spanish = Locale.forLanguageTag("es-ES")
+        val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val calThen = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val time24 = formatHourMinute(timestamp)
+
+        val sameDay = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR) &&
+            calNow.get(Calendar.DAY_OF_YEAR) == calThen.get(Calendar.DAY_OF_YEAR)
+        if (sameDay) return time24
+
+        calNow.add(Calendar.DAY_OF_YEAR, -1)
+        val isYesterday = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR) &&
+            calNow.get(Calendar.DAY_OF_YEAR) == calThen.get(Calendar.DAY_OF_YEAR)
+        if (isYesterday) return "Ayer $time24"
+
+        val monthShort = SimpleDateFormat("MMM", spanish).format(Date(timestamp))
+            .lowercase(spanish)
+            .replace(".", "")
+            .trim()
+        val day = calThen.get(Calendar.DAY_OF_MONTH)
+        return "$day $monthShort $time24"
     }
 
     fun formatCallDurationShort(seconds: Int): String {

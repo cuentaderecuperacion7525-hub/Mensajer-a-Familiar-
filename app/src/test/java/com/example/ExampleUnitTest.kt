@@ -415,8 +415,8 @@ class ExampleUnitTest {
       set(java.util.Calendar.MILLISECOND, 0)
     }
 
-    assertEquals("1 h", TimeFormatters.formatStatusTime(calTodayPm.timeInMillis, calNow.timeInMillis))
-    assertEquals("1 d", TimeFormatters.formatStatusTime(calYesterdayPm.timeInMillis, calNow.timeInMillis))
+    assertEquals("16:51", TimeFormatters.formatStatusTime(calTodayPm.timeInMillis, calNow.timeInMillis))
+    assertEquals("Ayer 17:58", TimeFormatters.formatStatusTime(calYesterdayPm.timeInMillis, calNow.timeInMillis))
   }
 
   @Test

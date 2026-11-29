@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.8.79
+- Hora de publicación en formato de 24 horas para estados:
+  - Tanto en la pestaña Novedades como en el reproductor de estado, la hora de publicación se muestra en formato de 24 horas (ej. `16:51` o `Ayer 17:58`), sin incluir la palabra "hoy" ni "a. m." / "p. m.".
+
 ## 2.8.78
 - Ajuste en formato de tiempos de estado:
   - Se eliminó el prefijo «hace» de los tiempos relativos en los estados publicados (ahora muestran directamente `30 min`, `3 h` o `1 d`).

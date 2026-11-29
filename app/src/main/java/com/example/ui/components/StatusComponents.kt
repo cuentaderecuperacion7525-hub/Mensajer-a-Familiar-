@@ -397,17 +397,7 @@ internal fun resolveStatusTimeLabels(progress: Float, totalDurationMs: Long): Pa
 }
 
 internal fun resolveCompactStatusTime(createdAt: Long, nowMs: Long = System.currentTimeMillis()): String {
-    if (createdAt <= 0L) return "Ahora"
-    val diffMs = (nowMs - createdAt).coerceAtLeast(0L)
-    if (diffMs < 60_000L) {
-        return "${(diffMs / 1000L).coerceAtLeast(1L)}s"
-    }
-    if (diffMs < 3_600_000L) {
-        return "${(diffMs / 60_000L).coerceAtLeast(1L)}m"
-    }
-    return TimeFormatters.formatLastSeen(createdAt, nowMs)
-        .removePrefix("Últ. vez ")
-        .replaceFirstChar { it.uppercase() }
+    return TimeFormatters.formatStatusTime(createdAt, nowMs)
 }
 
 @Composable
