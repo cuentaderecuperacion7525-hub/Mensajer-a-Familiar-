@@ -82,9 +82,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -488,7 +493,6 @@ fun StatusMusicTrimmerSheet(
     onConfirm: (StatusMusicTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val totalDurationSec = track.durationSec.coerceIn(10, 90)
     val maxWindowSec = totalDurationSec.coerceAtMost(30)
     var trimStartSec by remember(track.trackId) {
@@ -507,15 +511,19 @@ fun StatusMusicTrimmerSheet(
 
     var mediaPlayer by remember(track.previewUrl) { mutableStateOf<MediaPlayer?>(null) }
     var isPrepared by remember(track.previewUrl) { mutableStateOf(false) }
-    var isPlaying by remember(track.previewUrl) { mutableStateOf(false) }
     var currentPosSec by remember(track.trackId) { mutableFloatStateOf(trimStartSec.toFloat()) }
     var waveWidthPx by remember { mutableFloatStateOf(1f) }
+    var dragAccumPx by remember { mutableFloatStateOf(0f) }
 
     val barHeights = remember(track.trackId) {
-        val seed = abs(track.trackId.hashCode()) % 100
-        List(44) { idx ->
-            val v = sin((idx + seed) * 0.48) * 0.32 + sin((idx * 1.7 + seed) * 0.25) * 0.24
-            (0.46f + v.toFloat()).coerceIn(0.18f, 1.0f)
+        val seed = abs(track.trackId.hashCode()) % 97
+        List(46) { idx ->
+            if (idx % 2 == 1) {
+                0.20f
+            } else {
+                val v = sin((idx + seed) * 0.45) * 0.28 + sin((idx * 1.3 + seed) * 0.22) * 0.22
+                (0.56f + v.toFloat()).coerceIn(0.32f, 0.96f)
+            }
         }
     }
 
@@ -534,7 +542,10 @@ fun StatusMusicTrimmerSheet(
             mp.setOnPreparedListener { ready ->
                 if (mediaPlayer === ready) {
                     isPrepared = true
-                    runCatching { ready.seekTo(trimStartSec * 1000) }
+                    runCatching {
+                        ready.seekTo(trimStartSec * 1000)
+                        ready.start()
+                    }
                 }
             }
             mp.setOnErrorListener { _, _, _ -> true }
@@ -554,9 +565,9 @@ fun StatusMusicTrimmerSheet(
         }
     }
 
-    // Keep preview looping inside [trimStartSec, trimStartSec + trimLenSec]
-    LaunchedEffect(isPlaying, isPrepared, trimStartSec, trimLenSec) {
-        if (!isPlaying || !isPrepared) return@LaunchedEffect
+    // Auto-play preview in a seamless loop inside [trimStartSec, trimStartSec + trimLenSec]
+    LaunchedEffect(isPrepared, trimStartSec, trimLenSec) {
+        if (!isPrepared) return@LaunchedEffect
         val mp = mediaPlayer ?: return@LaunchedEffect
         val startMs = trimStartSec * 1000
         val endMs = (trimStartSec + trimLenSec).coerceAtMost(totalDurationSec) * 1000
@@ -566,7 +577,7 @@ fun StatusMusicTrimmerSheet(
             }
             if (!mp.isPlaying) mp.start()
         }
-        while (isPlaying) {
+        while (true) {
             runCatching {
                 val posMs = mp.currentPosition
                 if (posMs >= endMs) {
@@ -576,7 +587,7 @@ fun StatusMusicTrimmerSheet(
                     currentPosSec = posMs / 1000f
                 }
             }
-            delay(80L)
+            delay(60L)
         }
     }
 
@@ -590,7 +601,7 @@ fun StatusMusicTrimmerSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
+                .background(Color.Black.copy(alpha = 0.58f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -598,8 +609,8 @@ fun StatusMusicTrimmerSheet(
         )
 
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = StudioSheetDark,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = Color(0xFF0A0E14).copy(alpha = 0.96f),
             contentColor = Color.White,
             shadowElevation = 20.dp,
             modifier = Modifier
@@ -613,312 +624,160 @@ fun StatusMusicTrimmerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("music_trimmer_cancel")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Cancelar recorte",
-                            tint = Color.White
-                        )
-                    }
-                    Text(
-                        text = "Recortar fragmento",
-                        fontFamily = InterFontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                    Button(
-                        onClick = {
-                            onConfirm(
-                                track.copy(
-                                    trimStartSec = trimStartSec,
-                                    trimDurationSec = trimLenSec
-                                )
-                            )
-                        },
+                if (maxWindowSec > 15) {
+                    Surface(
                         shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = StudioBlue,
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        color = StudioSheetCard,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
-                            .testTag("music_trimmer_confirm")
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                val nextLen = if (trimLenSec <= 15) maxWindowSec else 15
+                                trimLenSec = nextLen
+                                val maxStart = (totalDurationSec - nextLen).coerceAtLeast(0)
+                                if (trimStartSec > maxStart) trimStartSec = maxStart
+                            }
+                            .testTag("music_trimmer_duration_toggle")
                     ) {
                         Text(
-                            text = "Listo",
+                            text = "$trimLenSec s",
                             fontFamily = InterFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Track header + preview Play button
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = StudioSheetCard,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1E293B)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (track.artworkUrl.isNotBlank()) {
-                                val req = remember(track.artworkUrl) {
-                                    ImageRequest.Builder(context)
-                                        .data(track.artworkUrl)
-                                        .crossfade(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = req,
-                                    contentDescription = "Portada",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.MusicNote,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                fontFamily = InterFontFamily,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = track.artist,
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val mp = mediaPlayer
-                                if (isPlaying) {
-                                    isPlaying = false
-                                    runCatching { if (mp?.isPlaying == true) mp.pause() }
-                                } else {
-                                    isPlaying = true
-                                    if (isPrepared && mp != null) {
-                                        runCatching {
-                                            mp.seekTo(trimStartSec * 1000)
-                                            mp.start()
-                                        }
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(StudioGreen)
-                                .testTag("music_trimmer_play_button")
-                        ) {
-                            if (!isPrepared && isPlaying) {
-                                CircularProgressIndicator(
-                                    color = StudioSheetDark,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pausar fragmento" else "Probar fragmento",
-                                    tint = StudioSheetDark,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Waveform & selectable window (drag horizontally to move fragment start)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Inicio: ${TimeFormatters.formatDuration(trimStartSec)}",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                        color = Color.White.copy(alpha = 0.80f)
-                    )
-                    Text(
-                        text = "Fragmento: ${trimLenSec} s (máx. 30 s)",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = StudioGreen
-                    )
-                    Text(
-                        text = "Fin: ${TimeFormatters.formatDuration((trimStartSec + trimLenSec).coerceAtMost(totalDurationSec))}",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                        color = Color.White.copy(alpha = 0.80f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
+                // Compact waveform bar matching reference proportions (drag horizontally to move fragment)
+                val windowProgress = ((currentPosSec - trimStartSec.toFloat()) / trimLenSec.coerceAtLeast(1).toFloat())
+                    .coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(78.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(StudioSheetCard)
+                        .height(54.dp)
                         .onSizeChanged { waveWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                         .pointerInput(totalDurationSec, trimLenSec) {
-                            detectHorizontalDragGestures { _, dragAmount ->
-                                val maxStart = (totalDurationSec - trimLenSec).coerceAtLeast(0)
-                                if (maxStart > 0) {
-                                    val deltaSec = (dragAmount / waveWidthPx) * totalDurationSec.toFloat()
-                                    val nextStart = (trimStartSec + deltaSec.roundToInt()).coerceIn(0, maxStart)
-                                    trimStartSec = nextStart
-                                    if (isPrepared) {
-                                        runCatching { mediaPlayer?.seekTo(nextStart * 1000) }
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragAccumPx = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val maxStart = (totalDurationSec - trimLenSec).coerceAtLeast(0)
+                                    if (maxStart > 0) {
+                                        dragAccumPx += dragAmount
+                                        val pxPerSec = (waveWidthPx / totalDurationSec.toFloat()).coerceAtLeast(8f)
+                                        val stepSec = (dragAccumPx / pxPerSec).toInt()
+                                        if (stepSec != 0) {
+                                            dragAccumPx -= stepSec * pxPerSec
+                                            val nextStart = (trimStartSec + stepSec).coerceIn(0, maxStart)
+                                            if (nextStart != trimStartSec) {
+                                                trimStartSec = nextStart
+                                                currentPosSec = nextStart.toFloat()
+                                                if (isPrepared) {
+                                                    runCatching { mediaPlayer?.seekTo(nextStart * 1000) }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            }
+                            )
                         }
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("music_trimmer_waveform")
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        val startFrac = trimStartSec.toFloat() / totalDurationSec.toFloat()
-                        val endFrac = (trimStartSec + trimLenSec).coerceAtMost(totalDurationSec).toFloat() / totalDurationSec.toFloat()
-                        val winLeft = startFrac * w
-                        val winRight = endFrac * w
+                        val winLeft = w * 0.29f
+                        val winRight = w * 0.71f
+                        val winW = (winRight - winLeft).coerceAtLeast(12f)
+                        val winRadius = 11.dp.toPx()
 
-                        // Highlight selected window
+                        // Dark center capsule base
                         drawRoundRect(
-                            color = StudioGreen.copy(alpha = 0.22f),
+                            color = Color(0xFF06090D),
                             topLeft = Offset(winLeft, 0f),
-                            size = Size((winRight - winLeft).coerceAtLeast(8f), h),
-                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                            size = Size(winW, h),
+                            cornerRadius = CornerRadius(winRadius, winRadius)
                         )
 
-                        // Waveform bars
+                        // Progressive green sweep inside center capsule
+                        val windowPath = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(winLeft, 0f, winRight, h),
+                                    cornerRadius = CornerRadius(winRadius, winRadius)
+                                )
+                            )
+                        }
+                        clipPath(windowPath) {
+                            drawRect(
+                                color = StudioGreen,
+                                topLeft = Offset(winLeft, 0f),
+                                size = Size(winW * windowProgress, h)
+                            )
+                        }
+
+                        // Alternating vertical bars and dots across full width
                         val count = barHeights.size
                         val slotW = w / count.toFloat()
-                        val barW = (slotW * 0.56f).coerceAtLeast(3f)
+                        val barW = (slotW * 0.42f).coerceIn(2.dp.toPx(), 4.dp.toPx())
                         barHeights.forEachIndexed { idx, amp ->
-                            val frac = (idx + 0.5f) / count.toFloat()
-                            val inSelection = frac in startFrac..endFrac
-                            val bh = (h * amp).coerceAtLeast(8f)
-                            val top = (h - bh) / 2f
+                            val cx = (idx + 0.5f) * slotW
+                            val inWindow = cx in winLeft..winRight
+                            val bh = (h * 0.72f * amp).coerceAtLeast(4.dp.toPx())
+                            val topY = (h - bh) / 2f
                             drawRoundRect(
-                                color = if (inSelection) StudioGreen else Color.White.copy(alpha = 0.26f),
-                                topLeft = Offset(idx * slotW + (slotW - barW) / 2f, top),
+                                color = if (inWindow) Color.White else Color.White.copy(alpha = 0.28f),
+                                topLeft = Offset(cx - barW / 2f, topY),
                                 size = Size(barW, bh),
                                 cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                             )
                         }
 
-                        // Playback cursor while previewing
-                        if (isPlaying) {
-                            val playFrac = (currentPosSec / totalDurationSec.toFloat()).coerceIn(0f, 1f)
-                            val px = playFrac * w
-                            drawLine(
-                                color = Color.White,
-                                start = Offset(px, 0f),
-                                end = Offset(px, h),
-                                strokeWidth = 2.dp.toPx()
-                            )
-                        }
+                        // Crisp white capsule border
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(winLeft, 0f),
+                            size = Size(winW, h),
+                            cornerRadius = CornerRadius(winRadius, winRadius),
+                            style = Stroke(width = 2.5.dp.toPx())
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Fine range controls: Start offset + Duration (5..30s)
-                if (totalDurationSec > trimLenSec) {
+                Button(
+                    onClick = {
+                        onConfirm(
+                            track.copy(
+                                trimStartSec = trimStartSec,
+                                trimDurationSec = trimLenSec
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioBlue,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 108.dp, minHeight = 44.dp)
+                        .testTag("music_trimmer_confirm")
+                ) {
                     Text(
-                        text = "Desplazar inicio",
+                        text = "OK",
                         fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Slider(
-                        value = trimStartSec.toFloat(),
-                        onValueChange = { next ->
-                            val clamped = next.roundToInt().coerceIn(0, (totalDurationSec - trimLenSec).coerceAtLeast(0))
-                            trimStartSec = clamped
-                            if (isPrepared) {
-                                runCatching { mediaPlayer?.seekTo(clamped * 1000) }
-                            }
-                        },
-                        valueRange = 0f..(totalDurationSec - trimLenSec).coerceAtLeast(1).toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = StudioBlue,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.20f)
-                        ),
-                        modifier = Modifier.testTag("music_trimmer_start_slider")
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                Text(
-                    text = "Duración del fragmento (${trimLenSec} s)",
-                    fontFamily = InterFontFamily,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-                Slider(
-                    value = trimLenSec.toFloat(),
-                    onValueChange = { next ->
-                        val nextLen = next.roundToInt().coerceIn(5, maxWindowSec)
-                        trimLenSec = nextLen
-                        val maxStart = (totalDurationSec - nextLen).coerceAtLeast(0)
-                        if (trimStartSec > maxStart) trimStartSec = maxStart
-                    },
-                    valueRange = 5f..maxWindowSec.toFloat().coerceAtLeast(6f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = StudioGreen,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.20f)
-                    ),
-                    modifier = Modifier.testTag("music_trimmer_duration_slider")
-                )
             }
         }
     }

@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.71
+- Diseño minimalista de barra de ondas al crear y reproducir estados:
+  - Al elegir música para un estado, el recortador ahora muestra únicamente la barra compacta de ondas (con reproducción automática en bucle y recuadro blanco animado en verde al deslizar) y un botón «OK» con el estilo de FamiChat, sin botones de reproductor ni controles extra.
+  - En el visor al reproducir estados con música o video se mantiene exclusivamente la barra de ondas animada, eliminando el botón de pausa/reproducir y el contador de tiempo.
+
 ## 2.8.70
 - Nuevo diseño interactivo de reproducción en el visor de estados:
   - Barra inferior de reproducción con botón de Pausa/Reproducir, pista verde deslizable con indicador de tiempo (`0:00 / 0:30`) y control táctil para adelantar o retroceder el estado en cualquier momento.

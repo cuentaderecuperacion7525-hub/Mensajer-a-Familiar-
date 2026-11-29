@@ -3578,6 +3578,9 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("music_select_t1").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("status_music_trimmer_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("music_trimmer_waveform").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("music_trimmer_confirm").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("music_trimmer_play_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("music_trimmer_confirm").performClick()
     composeTestRule.waitForIdle()
 
@@ -3654,12 +3657,10 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("status_viewer_mute_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_mute_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("status_viewer_play_pause_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("status_viewer_scrubber_track").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("status_viewer_time_label").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_viewer_waveform_scrubber").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("status_viewer_play_pause_button").performClick()
-    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("status_viewer_play_pause_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("status_viewer_scrubber_track").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("status_viewer_time_label").assertDoesNotExist()
   }
 
   @Test

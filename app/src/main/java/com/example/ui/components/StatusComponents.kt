@@ -433,26 +433,23 @@ private fun StatusPlaybackHud(
     statusId: String,
     progress: Float,
     totalDurationMs: Long,
-    isPaused: Boolean,
     showWaveform: Boolean,
     canSeek: Boolean,
-    onTogglePause: () -> Unit,
     onSeekFraction: (Float) -> Unit
 ) {
+    if (!showWaveform) return
     val clampedProgress = progress.coerceIn(0f, 1f)
-    val (elapsedLabel, totalLabel) = resolveStatusTimeLabels(clampedProgress, totalDurationMs)
     val totalSec = ((totalDurationMs.coerceIn(1000L, MAX_STATUS_DISPLAY_DURATION_MS) + 500L) / 1000L)
         .toInt()
         .coerceIn(1, 30)
     val accentGreen = Color(0xFF25D366)
-    var trackWidthPx by remember { mutableFloatStateOf(1f) }
     var waveWidthPx by remember { mutableFloatStateOf(1f) }
 
     val waveBars = remember(statusId) {
         val seed = abs(statusId.hashCode()) % 97
         List(46) { idx ->
             if (idx % 2 == 1) {
-                0.22f
+                0.20f
             } else {
                 val harmonic = sin((idx + seed) * 0.45) * 0.28 + sin((idx * 1.3 + seed) * 0.22) * 0.22
                 (0.56f + harmonic.toFloat()).coerceIn(0.32f, 0.96f)
@@ -467,219 +464,111 @@ private fun StatusPlaybackHud(
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Scrubber bar row: Pause/Play + interactive green track with anchor dots + time label
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = Color(0xFF161C24).copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            modifier = Modifier.padding(bottom = 6.dp)
         ) {
-            IconButton(
-                onClick = onTogglePause,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(44.dp)
-                    .testTag("status_viewer_play_pause_button")
-            ) {
-                Icon(
-                    imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                    contentDescription = if (isPaused) "Reanudar estado" else "Pausar estado",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .then(
-                        if (canSeek) {
-                            Modifier
-                                .pointerInput(statusId) {
-                                    detectTapGestures { offset ->
-                                        onSeekFraction((offset.x / trackWidthPx).coerceIn(0f, 0.985f))
-                                    }
-                                }
-                                .pointerInput(statusId) {
-                                    detectHorizontalDragGestures { change, _ ->
-                                        change.consume()
-                                        onSeekFraction((change.position.x / trackWidthPx).coerceIn(0f, 0.985f))
-                                    }
-                                }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .testTag("status_viewer_scrubber_track"),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cy = size.height / 2f
-                    val hPad = 6.dp.toPx()
-                    val usableW = (size.width - hPad * 2f).coerceAtLeast(1f)
-                    val activeX = hPad + usableW * clampedProgress
-                    val strokeW = 3.dp.toPx()
-
-                    // Base track
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.28f),
-                        start = Offset(hPad, cy),
-                        end = Offset(size.width - hPad, cy),
-                        strokeWidth = strokeW,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Active green fill
-                    drawLine(
-                        color = accentGreen,
-                        start = Offset(hPad, cy),
-                        end = Offset(activeX, cy),
-                        strokeWidth = strokeW,
-                        cap = StrokeCap.Round
-                    )
-
-                    // Start anchor dot + active playhead dot
-                    drawCircle(
-                        color = Color.White,
-                        radius = 4.dp.toPx(),
-                        center = Offset(hPad, cy)
-                    )
-                    drawCircle(
-                        color = accentGreen.copy(alpha = 0.36f),
-                        radius = 8.5.dp.toPx(),
-                        center = Offset(activeX, cy)
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 5.dp.toPx(),
-                        center = Offset(activeX, cy)
-                    )
-                }
-            }
-
             Text(
-                text = "$elapsedLabel / $totalLabel",
+                text = "$totalSec s",
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.labelMedium.merge(
-                    TextStyle(
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum"
-                    )
-                ),
-                maxLines = 1,
-                modifier = Modifier.testTag("status_viewer_time_label")
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
             )
         }
 
-        if (showWaveform) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xFF161C24).copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                modifier = Modifier.padding(bottom = 6.dp)
-            ) {
-                Text(
-                    text = "$totalSec s",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .onSizeChanged { waveWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .then(
+                    if (canSeek) {
+                        Modifier
+                            .pointerInput(statusId) {
+                                detectTapGestures { offset ->
+                                    val winLeft = waveWidthPx * 0.29f
+                                    val winW = (waveWidthPx * 0.42f).coerceAtLeast(1f)
+                                    val targetFrac = ((offset.x - winLeft) / winW).coerceIn(0f, 0.985f)
+                                    onSeekFraction(targetFrac)
+                                }
+                            }
+                            .pointerInput(statusId) {
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    val winLeft = waveWidthPx * 0.29f
+                                    val winW = (waveWidthPx * 0.42f).coerceAtLeast(1f)
+                                    val targetFrac = ((change.position.x - winLeft) / winW).coerceIn(0f, 0.985f)
+                                    onSeekFraction(targetFrac)
+                                }
+                            }
+                    } else {
+                        Modifier
+                    }
                 )
-            }
+                .testTag("status_viewer_waveform_scrubber")
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val winLeft = w * 0.29f
+                val winRight = w * 0.71f
+                val winW = (winRight - winLeft).coerceAtLeast(12f)
+                val winRadius = 11.dp.toPx()
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .onSizeChanged { waveWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .then(
-                        if (canSeek) {
-                            Modifier
-                                .pointerInput(statusId) {
-                                    detectTapGestures { offset ->
-                                        val winLeft = waveWidthPx * 0.27f
-                                        val winW = (waveWidthPx * 0.46f).coerceAtLeast(1f)
-                                        val targetFrac = ((offset.x - winLeft) / winW).coerceIn(0f, 0.985f)
-                                        onSeekFraction(targetFrac)
-                                    }
-                                }
-                                .pointerInput(statusId) {
-                                    detectHorizontalDragGestures { change, _ ->
-                                        change.consume()
-                                        val winLeft = waveWidthPx * 0.27f
-                                        val winW = (waveWidthPx * 0.46f).coerceAtLeast(1f)
-                                        val targetFrac = ((change.position.x - winLeft) / winW).coerceIn(0f, 0.985f)
-                                        onSeekFraction(targetFrac)
-                                    }
-                                }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .testTag("status_viewer_waveform_scrubber")
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    val winLeft = w * 0.27f
-                    val winRight = w * 0.73f
-                    val winW = (winRight - winLeft).coerceAtLeast(12f)
-                    val winRadius = 11.dp.toPx()
+                // Dark capsule background for center highlight frame
+                drawRoundRect(
+                    color = Color(0xFF06090D),
+                    topLeft = Offset(winLeft, 0f),
+                    size = Size(winW, h),
+                    cornerRadius = CornerRadius(winRadius, winRadius)
+                )
 
-                    // Dark capsule background for center highlight frame
-                    drawRoundRect(
-                        color = Color(0xFF0E1319).copy(alpha = 0.92f),
-                        topLeft = Offset(winLeft, 0f),
-                        size = Size(winW, h),
-                        cornerRadius = CornerRadius(winRadius, winRadius)
-                    )
-
-                    // Progressive green fill clipped cleanly inside the framed window
-                    val windowPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                rect = Rect(winLeft, 0f, winRight, h),
-                                cornerRadius = CornerRadius(winRadius, winRadius)
-                            )
+                // Progressive green fill clipped cleanly inside the framed window
+                val windowPath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            rect = Rect(winLeft, 0f, winRight, h),
+                            cornerRadius = CornerRadius(winRadius, winRadius)
                         )
-                    }
-                    clipPath(windowPath) {
-                        drawRect(
-                            color = accentGreen,
-                            topLeft = Offset(winLeft, 0f),
-                            size = Size(winW * clampedProgress, h)
-                        )
-                    }
-
-                    // Waveform vertical tick bars across full width
-                    val count = waveBars.size
-                    val slotW = w / count.toFloat()
-                    val barW = (slotW * 0.42f).coerceIn(2.dp.toPx(), 4.dp.toPx())
-                    waveBars.forEachIndexed { idx, amp ->
-                        val cx = (idx + 0.5f) * slotW
-                        val inWindow = cx in winLeft..winRight
-                        val barH = (h * 0.72f * amp).coerceAtLeast(4.dp.toPx())
-                        val topY = (h - barH) / 2f
-                        drawRoundRect(
-                            color = if (inWindow) Color.White else Color.White.copy(alpha = 0.28f),
-                            topLeft = Offset(cx - barW / 2f, topY),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                        )
-                    }
-
-                    // Crisp white border around the center highlight capsule
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(winLeft, 0f),
-                        size = Size(winW, h),
-                        cornerRadius = CornerRadius(winRadius, winRadius),
-                        style = Stroke(width = 2.dp.toPx())
                     )
                 }
+                clipPath(windowPath) {
+                    drawRect(
+                        color = accentGreen,
+                        topLeft = Offset(winLeft, 0f),
+                        size = Size(winW * clampedProgress, h)
+                    )
+                }
+
+                // Waveform vertical tick bars and dots across full width
+                val count = waveBars.size
+                val slotW = w / count.toFloat()
+                val barW = (slotW * 0.42f).coerceIn(2.dp.toPx(), 4.dp.toPx())
+                waveBars.forEachIndexed { idx, amp ->
+                    val cx = (idx + 0.5f) * slotW
+                    val inWindow = cx in winLeft..winRight
+                    val barH = (h * 0.72f * amp).coerceAtLeast(4.dp.toPx())
+                    val topY = (h - barH) / 2f
+                    drawRoundRect(
+                        color = if (inWindow) Color.White else Color.White.copy(alpha = 0.28f),
+                        topLeft = Offset(cx - barW / 2f, topY),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
+
+                // Crisp white border around the center highlight capsule
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(winLeft, 0f),
+                    size = Size(winW, h),
+                    cornerRadius = CornerRadius(winRadius, winRadius),
+                    style = Stroke(width = 2.5.dp.toPx())
+                )
             }
         }
     }
@@ -1264,16 +1153,8 @@ fun StatusViewerDialog(
                     statusId = currentStatus.id,
                     progress = activePlaybackProgress,
                     totalDurationMs = effectivePlaybackDurationMs,
-                    isPaused = isOverlayPaused || (currentStatus.isVideo && !isVideoPlaying),
                     showWaveform = attachedMusic != null || currentStatus.isVideo,
                     canSeek = !currentStatus.isVideo || readyVideoFile != null,
-                    onTogglePause = {
-                        val nextPaused = !(isManuallyPaused || (currentStatus.isVideo && !isVideoPlaying))
-                        isManuallyPaused = nextPaused
-                        if (currentStatus.isVideo) {
-                            isVideoPlaying = !nextPaused
-                        }
-                    },
                     onSeekFraction = ::seekActiveStatusToFraction
                 )
 
