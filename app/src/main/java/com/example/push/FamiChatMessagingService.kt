@@ -29,8 +29,9 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         serviceScope.launch {
             prefs.setFcmToken(token)
             val currentUid = Firebase.auth.currentUser?.uid ?: return@launch
-            val famId = prefs.activeFamilyIdFlow.first() ?: return@launch
-            val memberId = prefs.activeMemberIdFlow.first() ?: return@launch
+            val snapshot = prefs.readInitialSessionSnapshotSync()
+            val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first() ?: return@launch
+            val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return@launch
             if (currentUid.isNotBlank()) {
                 val repo = FamilyCloudRepository(appContext)
                 repo.registerMemberFcmToken(famId, memberId, token)
@@ -44,9 +45,10 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val appContext = applicationContext
         val prefs = PreferencesManager(appContext)
 
+        val snapshot = prefs.readInitialSessionSnapshotSync()
         val (notifEnabled, activeMemberId, mutedChatIds) = runBlocking {
             val enabled = prefs.notificationsEnabledFlow.first()
-            val memberId = prefs.activeMemberIdFlow.first()
+            val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
             val muted = prefs.mutedChatIdsFlow.first()
             Triple(enabled, memberId, muted)
         }

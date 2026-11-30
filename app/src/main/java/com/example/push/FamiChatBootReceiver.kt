@@ -28,10 +28,11 @@ class FamiChatBootReceiver : BroadcastReceiver() {
                 val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
                 if (uid.isNullOrBlank()) return@launch
                 val prefs = PreferencesManager(appContext)
+                val snapshot = prefs.readInitialSessionSnapshotSync()
                 val notifEnabled = prefs.notificationsEnabledFlow.first()
                 val keepRealtimeService = prefs.realtimeBackgroundServiceEnabledFlow.first()
-                val famId = prefs.activeFamilyIdFlow.first()
-                val memberId = prefs.activeMemberIdFlow.first()
+                val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first()
+                val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
                 if (notifEnabled && !famId.isNullOrBlank() && !memberId.isNullOrBlank()) {
                     PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
                     if (keepRealtimeService) {

@@ -336,7 +336,7 @@ class PreferencesManager(private val context: Context) {
     }
 
     val realtimeBackgroundServiceEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_REALTIME_BACKGROUND_SERVICE] ?: false
+        prefs[KEY_REALTIME_BACKGROUND_SERVICE] ?: true
     }
 
     val chatWallpapersFlow: Flow<Map<String, String>> = context.dataStore.data.map { prefs ->

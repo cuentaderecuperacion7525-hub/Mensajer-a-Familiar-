@@ -425,6 +425,7 @@ fun ChatRoomScreen(
         if (isImeVisible) {
             showEmojiDrawer = false
             if (visibleMessages.isNotEmpty() && !isSearchOpen) {
+                kotlinx.coroutines.delay(80L)
                 listState.animateScrollToItem(visibleMessages.lastIndex)
             }
         }

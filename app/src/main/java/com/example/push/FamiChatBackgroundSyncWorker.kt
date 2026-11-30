@@ -36,8 +36,9 @@ class FamiChatBackgroundSyncWorker(
             return Result.success()
         }
 
-        val famId = prefs.activeFamilyIdFlow.first() ?: return Result.success()
-        val meId = prefs.activeMemberIdFlow.first() ?: return Result.success()
+        val snapshot = prefs.readInitialSessionSnapshotSync()
+        val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first() ?: return Result.success()
+        val meId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return Result.success()
 
         val repo = FamilyCloudRepository(appContext)
         if (prefs.fcmTokenFlow.first().isNullOrBlank()) {
