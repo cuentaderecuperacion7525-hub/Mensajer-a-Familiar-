@@ -752,5 +752,51 @@ test("Member presence supports showLastSeen privacy toggle and server-stamped la
   );
 });
 
+test("Members support activeDeviceId and activeDeviceLabel binding and release while enforcing length limits", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const memberRef = aliceDb.collection("families").doc("fam_1").collection("members").doc("member_esposa");
+
+  await assertSucceeds(
+    memberRef.set({
+      memberUids: [ALICE_UID],
+      authorUid: ALICE_UID,
+      name: "Tila del Carmen",
+      roleLabel: "Esposa",
+      isAdmin: false,
+      avatarColorHex: "#6B4FD8",
+      avatarEmoji: "👩🏽",
+      isOnline: true,
+      showLastSeen: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      activeDeviceId: "dev_uuid_esposa_1",
+      activeDeviceLabel: "Samsung Galaxy A54",
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Admin releases the profile by clearing activeDeviceId & activeDeviceLabel
+  await assertSucceeds(
+    memberRef.update({
+      activeDeviceId: "",
+      activeDeviceLabel: "",
+      isOnline: false,
+      liveStatus: "LAST_SEEN",
+      fcmTokens: [],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Oversized activeDeviceId (>128 chars) must be rejected
+  await assertFails(
+    memberRef.update({
+      activeDeviceId: "d".repeat(129),
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+
 
 

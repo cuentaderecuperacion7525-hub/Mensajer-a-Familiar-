@@ -67,6 +67,8 @@ internal object FirestoreMappers {
             liveChatId = doc.getString("liveChatId"),
             liveStatusAt = effectiveLiveStatusAt,
             linkedAuthUid = doc.getString("linkedAuthUid") ?: "",
+            activeDeviceId = doc.getString("activeDeviceId") ?: "",
+            activeDeviceLabel = doc.getString("activeDeviceLabel") ?: "",
             fcmTokens = fcmTokens,
             authorUid = doc.getString("authorUid") ?: ""
         )
@@ -96,6 +98,8 @@ internal object FirestoreMappers {
             "liveChatId" to member.liveChatId?.take(128),
             "liveStatusAt" to member.liveStatusAt,
             "linkedAuthUid" to member.linkedAuthUid.take(128),
+            "activeDeviceId" to member.activeDeviceId.take(128),
+            "activeDeviceLabel" to member.activeDeviceLabel.take(80),
             "createdAtMs" to member.createdAt,
             "updatedAt" to FieldValue.serverTimestamp()
         )

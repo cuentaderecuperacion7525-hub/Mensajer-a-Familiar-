@@ -52,6 +52,8 @@ data class FamilyMemberEntity(
     val liveChatId: String? = null,
     val liveStatusAt: Long = 0L,
     val linkedAuthUid: String = "",
+    val activeDeviceId: String = "",
+    val activeDeviceLabel: String = "",
     val fcmTokens: List<String> = emptyList(),
     val authorUid: String = ""
 )

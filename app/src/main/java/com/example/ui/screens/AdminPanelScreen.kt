@@ -43,7 +43,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -123,7 +125,8 @@ fun AdminPanelScreen(
     onUpdateMasterPin: (String) -> Unit,
     onUpdateSwitchPin: (String) -> Unit,
     onUpdateRepoSlug: (String) -> Unit,
-    onChangeFamilySpace: () -> Unit
+    onChangeFamilySpace: () -> Unit,
+    onReleaseMemberDevice: (String) -> Unit = {}
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -233,7 +236,8 @@ fun AdminPanelScreen(
                             editingMember = it
                             showMemberDialog = true
                         },
-                        onDelete = onDeleteMember
+                        onDelete = onDeleteMember,
+                        onReleaseDevice = onReleaseMemberDevice
                     )
                     1 -> AdminGroupsList(
                         groups = groups,
@@ -289,70 +293,184 @@ private fun AdminMembersList(
     members: List<FamilyMemberEntity>,
     currentMemberId: String?,
     onEdit: (FamilyMemberEntity) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onReleaseDevice: (String) -> Unit
 ) {
+    var pendingReleaseMember by remember { mutableStateOf<FamilyMemberEntity?>(null) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(members, key = { it.id }) { member ->
+            val hasBoundDevice = member.activeDeviceId.isNotBlank()
+            val canRelease = hasBoundDevice && member.id != currentMemberId
+            val deviceStatusLabel = if (hasBoundDevice) {
+                "En uso en: ${member.activeDeviceLabel.ifBlank { "Teléfono vinculado" }}"
+            } else {
+                "Sin dispositivo vinculado"
+            }
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(14.dp)
                 ) {
-                    MemberAvatar(
-                        emoji = member.avatarEmoji,
-                        colorHex = member.avatarColorHex,
-                        photoData = member.avatarPhotoData,
-                        size = 48.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(member.name, style = MaterialTheme.typography.titleMedium)
-                            if (member.isAdmin) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MemberAvatar(
+                            emoji = member.avatarEmoji,
+                            colorHex = member.avatarColorHex,
+                            photoData = member.avatarPhotoData,
+                            size = 48.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(member.name, style = MaterialTheme.typography.titleMedium)
+                                if (member.isAdmin) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        Icons.Filled.Shield,
+                                        contentDescription = "Administrador",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                member.roleLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = { onEdit(member) },
+                            modifier = Modifier.testTag("edit_member_${member.id}")
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar miembro")
+                        }
+                        if (member.id != currentMemberId) {
+                            IconButton(
+                                onClick = { onDelete(member.id) },
+                                modifier = Modifier.testTag("delete_member_${member.id}")
+                            ) {
                                 Icon(
-                                    Icons.Filled.Shield,
-                                    contentDescription = "Administrador",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Eliminar miembro",
+                                    tint = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
-                        Text(
-                            member.roleLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    IconButton(
-                        onClick = { onEdit(member) },
-                        modifier = Modifier.testTag("edit_member_${member.id}")
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (hasBoundDevice) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Editar miembro")
-                    }
-                    if (member.id != currentMemberId) {
-                        IconButton(
-                            onClick = { onDelete(member.id) },
-                            modifier = Modifier.testTag("delete_member_${member.id}")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Eliminar miembro",
-                                tint = MaterialTheme.colorScheme.error
+                                imageVector = Icons.Filled.PhoneAndroid,
+                                contentDescription = null,
+                                tint = if (hasBoundDevice) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(16.dp)
                             )
+                            Text(
+                                text = deviceStatusLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasBoundDevice) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("member_device_status_${member.id}")
+                            )
+                            if (canRelease) {
+                                TextButton(
+                                    onClick = { pendingReleaseMember = member },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("release_member_device_${member.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LinkOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Liberar")
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingReleaseMember?.let { target ->
+        val deviceLabel = target.activeDeviceLabel.ifBlank { "su dispositivo actual" }
+        AlertDialog(
+            onDismissRequest = { pendingReleaseMember = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.LinkOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text("¿Liberar dispositivo de ${target.name}?")
+            },
+            text = {
+                Text(
+                    "Se cerrará la sesión en $deviceLabel y este perfil quedará libre para abrirse en otro teléfono."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReleaseDevice(target.id)
+                        pendingReleaseMember = null
+                    },
+                    modifier = Modifier.testTag("confirm_release_device_button")
+                ) {
+                    Text("Liberar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingReleaseMember = null },
+                    modifier = Modifier.testTag("cancel_release_device_button")
+                ) {
+                    Text("Cancelar")
+                }
+            },
+            modifier = Modifier.testTag("release_device_confirm_dialog")
+        )
     }
 }
 

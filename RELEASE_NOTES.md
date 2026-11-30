@@ -1,5 +1,11 @@
 # Novedades de FamiChat
 
+## 2.8.86
+- Protección de perfil por dispositivo único:
+  - Cada perfil familiar ahora queda vinculado al teléfono donde se abre para proteger la privacidad de sus chats y evita que otro integrante entre por error desde otro celular mostrando el aviso **"En uso"**.
+  - Si un familiar cambia de teléfono o reinstala la aplicación, el administrador puede liberar su perfil con el nuevo botón **Liberar** desde **Panel de Administración → Miembros**.
+  - El perfil de administrador sigue protegible con su PIN maestro para poder recuperarse desde cualquier dispositivo.
+
 ## 2.8.85
 - Texto más limpio en chats y grupos sin conversaciones previas:
   - Se reemplazó «Toca para saludar» por **«Sin mensajes aún»** tanto en grupos como en chats individuales al iniciar sesión por primera vez o tras limpiar datos.

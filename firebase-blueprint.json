@@ -68,6 +68,8 @@
         "liveStatusAt": { "type": "integer", "description": "Epoch millis of last live presence update." },
         "lastActiveAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last real presence heartbeat or disconnect." },
         "linkedAuthUid": { "type": "string", "description": "Optional Auth UID using this profile." },
+        "activeDeviceId": { "type": "string", "description": "Persistent device installation ID currently bound to this profile, or empty when released." },
+        "activeDeviceLabel": { "type": "string", "description": "Human-readable model label of the device currently bound to this profile." },
         "fcmTokens": { "type": "array", "description": "Bounded list of FCM push registration tokens for this member's devices." },
         "createdAtMs": { "type": "integer", "description": "Client creation epoch millis." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },

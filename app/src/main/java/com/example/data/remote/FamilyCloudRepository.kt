@@ -36,6 +36,14 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
+sealed class DeviceClaimResult {
+    data object Claimed : DeviceClaimResult()
+    data class Occupied(
+        val activeDeviceId: String,
+        val activeDeviceLabel: String
+    ) : DeviceClaimResult()
+}
+
 class FamilyCloudRepository(private val db: FirebaseFirestore) {
 
     constructor(context: Context) : this(
@@ -831,6 +839,124 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimMemberDevice(
+        familyId: String,
+        memberId: String,
+        deviceId: String,
+        deviceLabel: String,
+        forceRebind: Boolean = false,
+        callerUid: String? = null
+    ): Result<DeviceClaimResult> {
+        if (familyId.isBlank() || memberId.isBlank() || deviceId.isBlank()) {
+            return Result.success(DeviceClaimResult.Claimed)
+        }
+        val docRef = familyRef(familyId).collection("members").document(memberId)
+        val txOptions = TransactionOptions.Builder().setMaxAttempts(2).build()
+
+        suspend fun runClaimTx(): DeviceClaimResult {
+            val res = withTimeoutOrNull(8_000L) {
+                db.runTransaction(txOptions) { tx ->
+                    val snap = tx.get(docRef)
+                    if (!snap.exists()) return@runTransaction DeviceClaimResult.Claimed
+                    val existingDeviceId = (snap.getString("activeDeviceId") ?: "").trim()
+                    val existingLabel = (snap.getString("activeDeviceLabel") ?: "").trim()
+                    val isAdminMember = snap.getBoolean("isAdmin") ?: false
+                    if (!forceRebind && !isAdminMember && existingDeviceId.isNotBlank() && existingDeviceId != deviceId) {
+                        return@runTransaction DeviceClaimResult.Occupied(existingDeviceId, existingLabel)
+                    }
+                    val payload = mutableMapOf<String, Any>(
+                        "activeDeviceId" to deviceId.take(128),
+                        "activeDeviceLabel" to deviceLabel.take(80),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (!callerUid.isNullOrBlank()) {
+                        val existingUids = (snap.get("memberUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+                        if (callerUid !in existingUids) {
+                            payload["memberUids"] = FieldValue.arrayUnion(callerUid)
+                        }
+                        payload["linkedAuthUid"] = callerUid.take(128)
+                    }
+                    tx.update(docRef, payload)
+                    DeviceClaimResult.Claimed
+                }.await()
+            } ?: throw IllegalStateException("Tiempo de espera agotado al vincular este perfil.")
+            return res
+        }
+
+        return try {
+            Result.success(runClaimTx())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val fsErr = e.unwrapFirestoreException()
+            if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !callerUid.isNullOrBlank()) {
+                val healed = runCatching {
+                    docRef.update(
+                        mapOf(
+                            "memberUids" to FieldValue.arrayUnion(callerUid),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    runClaimTx()
+                }
+                if (healed.isSuccess) return Result.success(healed.getOrThrow())
+            }
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun releaseMemberDevice(
+        familyId: String,
+        memberId: String,
+        expectedDeviceId: String? = null
+    ): Result<Unit> {
+        if (familyId.isBlank() || memberId.isBlank()) return Result.success(Unit)
+        val docRef = familyRef(familyId).collection("members").document(memberId)
+        return try {
+            if (expectedDeviceId != null) {
+                val txOptions = TransactionOptions.Builder().setMaxAttempts(2).build()
+                withTimeoutOrNull(6_000L) {
+                    db.runTransaction(txOptions) { tx ->
+                        val snap = tx.get(docRef)
+                        if (!snap.exists()) return@runTransaction null
+                        val current = (snap.getString("activeDeviceId") ?: "").trim()
+                        if (current.isBlank() || current == expectedDeviceId) {
+                            tx.update(
+                                docRef,
+                                mapOf(
+                                    "activeDeviceId" to "",
+                                    "activeDeviceLabel" to "",
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        null
+                    }.await()
+                }
+            } else {
+                docRef.update(
+                    mapOf(
+                        "activeDeviceId" to "",
+                        "activeDeviceLabel" to "",
+                        "isOnline" to false,
+                        "lastSeenText" to "Dispositivo liberado",
+                        "liveStatus" to PresenceStatus.LAST_SEEN.name,
+                        "liveChatId" to FieldValue.delete(),
+                        "fcmTokens" to emptyList<String>(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -75,6 +75,10 @@ class PreferencesManager(private val context: Context) {
         private const val BOOT_SESSION_KEY_MEMBER_ID = "active_member_id"
         private const val BOOT_SESSION_KEY_CACHED_MEMBERS_JSON = "cached_members_json"
 
+        private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
+        private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
+        private const val DEVICE_KEY_BOUND_FAMILY_PREFIX = "bound_flag_"
+
         private val KEY_MASTER_PIN = stringPreferencesKey("master_pin")
         private val KEY_SWITCH_PIN = stringPreferencesKey("switch_pin")
         private val KEY_ACTIVE_MEMBER_ID = stringPreferencesKey("active_member_id")
@@ -157,6 +161,56 @@ class PreferencesManager(private val context: Context) {
 
     private fun bootSessionPrefs() =
         context.applicationContext.getSharedPreferences(BOOT_SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun devicePrefs() =
+        context.applicationContext.getSharedPreferences(DEVICE_PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun getOrCreateDeviceInstallationId(): String {
+        val sp = devicePrefs()
+        val existing = sp.getString(DEVICE_KEY_INSTALLATION_ID, null)?.trim()
+        if (!existing.isNullOrBlank()) return existing
+        val created = "dev_${java.util.UUID.randomUUID().toString().replace("-", "").take(24)}"
+        sp.edit().putString(DEVICE_KEY_INSTALLATION_ID, created).apply()
+        return created
+    }
+
+    fun currentDeviceLabel(): String {
+        val manufacturer = android.os.Build.MANUFACTURER.orEmpty().trim()
+        val model = android.os.Build.MODEL.orEmpty().trim()
+        val combined = when {
+            model.isBlank() && manufacturer.isBlank() -> "Teléfono Android"
+            model.isBlank() -> manufacturer
+            manufacturer.isBlank() -> model
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "$manufacturer $model"
+        }
+        return combined.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString()
+        }.take(80)
+    }
+
+    fun isDeviceBoundLocally(familyId: String, memberId: String): Boolean {
+        if (familyId.isBlank() || memberId.isBlank()) return false
+        return devicePrefs().getBoolean("${DEVICE_KEY_BOUND_FAMILY_PREFIX}${familyId}_$memberId", false)
+    }
+
+    fun setDeviceBoundLocally(familyId: String, memberId: String, bound: Boolean) {
+        if (familyId.isBlank() || memberId.isBlank()) return
+        val key = "${DEVICE_KEY_BOUND_FAMILY_PREFIX}${familyId}_$memberId"
+        devicePrefs().edit().apply {
+            if (bound) putBoolean(key, true) else remove(key)
+        }.apply()
+    }
+
+    fun clearDeviceBindingFlags() {
+        val sp = devicePrefs()
+        val keys = sp.all.keys.filter { it.startsWith(DEVICE_KEY_BOUND_FAMILY_PREFIX) }
+        if (keys.isEmpty()) return
+        sp.edit().apply {
+            keys.forEach { remove(it) }
+        }.apply()
+    }
 
     private fun mirrorBootDisplayPrefs(
         themeMode: AppThemeMode? = null,
@@ -788,6 +842,8 @@ class PreferencesManager(private val context: Context) {
             obj.put("lastSeenText", m.lastSeenText)
             obj.put("liveStatusAt", m.liveStatusAt)
             obj.put("linkedAuthUid", m.linkedAuthUid)
+            obj.put("activeDeviceId", m.activeDeviceId)
+            obj.put("activeDeviceLabel", m.activeDeviceLabel)
             obj.put("createdAt", m.createdAt)
             obj.put("authorUid", m.authorUid)
             arr.put(obj)
@@ -823,6 +879,8 @@ class PreferencesManager(private val context: Context) {
                             lastSeenText = obj.optString("lastSeenText", "No se ha conectado"),
                             liveStatusAt = obj.optLong("liveStatusAt", 0L),
                             linkedAuthUid = obj.optString("linkedAuthUid", ""),
+                            activeDeviceId = obj.optString("activeDeviceId", ""),
+                            activeDeviceLabel = obj.optString("activeDeviceLabel", ""),
                             createdAt = obj.optLong("createdAt", 0L),
                             authorUid = obj.optString("authorUid", "")
                         )

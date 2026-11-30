@@ -527,6 +527,7 @@ fun FamiChatApp(
     val turnUsername by vm.turnUsername.collectAsStateWithLifecycle()
     val turnCredential by vm.turnCredential.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val occupiedMemberPrompt by vm.occupiedProfilePrompt.collectAsStateWithLifecycle()
     val globalSnackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
@@ -614,6 +615,19 @@ fun FamiChatApp(
         }
     }
 
+    LaunchedEffect(activeMemberId, isSessionReady) {
+        if (isSessionReady && activeMemberId.isNullOrBlank()) {
+            val currentRoute = navController.currentBackStackEntry?.destination?.route
+            if (currentRoute != null && currentRoute != Routes.SELECTOR) {
+                vm.closeChat()
+                navController.navigate(Routes.SELECTOR) {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -679,15 +693,14 @@ fun FamiChatApp(
                             pendingProtectedMember = member
                         } else {
                             vm.selectProfile(member.id)
-                            navController.navigate(Routes.HOME) {
-                                popUpTo(Routes.SELECTOR) { inclusive = true }
-                                launchSingleTop = true
-                            }
                         }
                     },
                     onRetryLoad = vm::retryLoadProfiles,
                     errorMessage = profileLoadError,
-                    isDarkTheme = isDarkTheme
+                    isDarkTheme = isDarkTheme,
+                    currentDeviceId = vm.currentDeviceId,
+                    occupiedMemberPrompt = occupiedMemberPrompt,
+                    onDismissOccupiedPrompt = vm::dismissOccupiedProfilePrompt
                 )
             }
 
@@ -1121,7 +1134,8 @@ fun FamiChatApp(
                     onUpdateMasterPin = vm::updateMasterPin,
                     onUpdateSwitchPin = vm::updateSwitchPin,
                     onUpdateRepoSlug = { vm.saveUpdateRepoSlug(it, triggerCheck = false) },
-                    onChangeFamilySpace = vm::clearActiveFamilySpace
+                    onChangeFamilySpace = vm::clearActiveFamilySpace,
+                    onReleaseMemberDevice = vm::releaseMemberDevice
                 )
             }
         }
@@ -1134,7 +1148,7 @@ fun FamiChatApp(
                 onVerify = vm::verifyPin,
                 onSuccess = {
                     pendingProtectedMember = null
-                    vm.selectProfile(protectedMember.id)
+                    vm.selectProfile(protectedMember.id, forceRebind = true)
                     navController.navigate(Routes.HOME) {
                         popUpTo(Routes.SELECTOR) { inclusive = true }
                         launchSingleTop = true

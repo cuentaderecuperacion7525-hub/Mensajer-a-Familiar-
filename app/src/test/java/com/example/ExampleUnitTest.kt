@@ -753,5 +753,32 @@ class ExampleUnitTest {
     assertEquals("Nos vemos a las 6", com.example.util.StatusReplyCodec.formatQuoteSubtitle(textPayload))
     assertEquals("Mensaje normal", com.example.util.StatusReplyCodec.extractDisplayText("Mensaje normal"))
   }
+
+  @Test
+  fun `single device binding detects other phones for members while allowing own device and admin recovery`() {
+    val myDevice = "dev_phone_a"
+    val otherDevice = "dev_phone_b"
+
+    val freeMember = FamilyMemberEntity(
+      id = "m_esposa",
+      name = "Tila del Carmen",
+      roleLabel = "Esposa",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "👩🏽",
+      activeDeviceId = ""
+    )
+    assertFalse(com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(freeMember, myDevice))
+
+    val sameDeviceMember = freeMember.copy(activeDeviceId = myDevice, activeDeviceLabel = "Pixel")
+    assertFalse(com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(sameDeviceMember, myDevice))
+
+    val otherDeviceMember = freeMember.copy(activeDeviceId = otherDevice, activeDeviceLabel = "Galaxy A54")
+    assertTrue(com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(otherDeviceMember, myDevice))
+
+    // Admin profile can always recover via Master PIN regardless of bound device
+    val adminOtherDevice = otherDeviceMember.copy(id = "m_papa", isAdmin = true)
+    assertFalse(com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(adminOtherDevice, myDevice))
+  }
 }
 

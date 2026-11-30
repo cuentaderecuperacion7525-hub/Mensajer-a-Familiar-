@@ -4531,6 +4531,129 @@ class ExampleRobolectricTest {
 
     assertTrue(openedLicenses)
   }
+
+  @Test
+  fun `preferences manager creates stable device installation id and tracks per member binding flags`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PreferencesManager(context)
+    val id1 = prefs.getOrCreateDeviceInstallationId()
+    val id2 = prefs.getOrCreateDeviceInstallationId()
+    assertTrue(id1.startsWith("dev_"))
+    assertEquals(id1, id2)
+
+    assertFalse(prefs.isDeviceBoundLocally("fam_1", "m_esposa"))
+    prefs.setDeviceBoundLocally("fam_1", "m_esposa", true)
+    assertTrue(prefs.isDeviceBoundLocally("fam_1", "m_esposa"))
+    prefs.clearDeviceBindingFlags()
+    assertFalse(prefs.isDeviceBoundLocally("fam_1", "m_esposa"))
+    assertEquals(id1, prefs.getOrCreateDeviceInstallationId())
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `profile selector marks occupied profile and shows alert dialog without entering profile`() {
+    val admin = sampleMember(id = "m_papa", name = "José Manuel", isAdmin = true)
+      .copy(activeDeviceId = "dev_other", activeDeviceLabel = "Otro celular")
+    val occupiedWife = sampleMember(id = "m_esposa", name = "Tila del Carmen", roleLabel = "Esposa")
+      .copy(activeDeviceId = "dev_wife_phone", activeDeviceLabel = "Samsung Galaxy A54")
+    val freeSon = sampleMember(id = "m_hijo", name = "Cristopher", roleLabel = "Hijo")
+      .copy(activeDeviceId = "")
+
+    val occupiedPromptState = androidx.compose.runtime.mutableStateOf<FamilyMemberEntity?>(null)
+    val enteredIds = mutableListOf<String>()
+
+    composeTestRule.setContent {
+      ProfileSelectorScreen(
+        members = listOf(admin, occupiedWife, freeSon),
+        isMembersLoading = false,
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        currentDeviceId = "dev_son_phone",
+        occupiedMemberPrompt = occupiedPromptState.value,
+        onDismissOccupiedPrompt = { occupiedPromptState.value = null },
+        onSelectMember = { member ->
+          if (com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(member, "dev_son_phone")) {
+            occupiedPromptState.value = member
+          } else {
+            enteredIds.add(member.id)
+          }
+        },
+        onRetryLoad = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("profile_occupied_badge_m_esposa").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("profile_occupied_badge_m_papa").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("profile_occupied_badge_m_hijo").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("profile_card_m_esposa").performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(enteredIds.isEmpty())
+    composeTestRule.onNodeWithTag("profile_occupied_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Perfil en uso").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("profile_occupied_dismiss").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("profile_occupied_dialog").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("profile_card_m_hijo").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("m_hijo"), enteredIds)
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `admin panel displays bound devices and confirms before releasing a family member device`() {
+    val admin = sampleMember(id = "m_papa", name = "José Manuel", isAdmin = true)
+      .copy(activeDeviceId = "dev_admin", activeDeviceLabel = "Pixel 8")
+    val wife = sampleMember(id = "m_esposa", name = "Tila del Carmen", roleLabel = "Esposa")
+      .copy(activeDeviceId = "dev_wife", activeDeviceLabel = "Samsung Galaxy A54")
+    val son = sampleMember(id = "m_hijo", name = "Cristopher", roleLabel = "Hijo")
+      .copy(activeDeviceId = "")
+
+    val releasedIds = mutableListOf<String>()
+
+    composeTestRule.setContent {
+      com.example.ui.screens.AdminPanelScreen(
+        members = listOf(admin, wife, son),
+        chats = emptyList(),
+        currentMemberId = admin.id,
+        familyName = "Familia Martínez",
+        inviteCode = "FAM123",
+        currentMasterPin = "7525",
+        currentSwitchPin = "2580",
+        currentUpdateRepo = "",
+        onBack = {},
+        onSaveMember = { _, _, _, _, _, _, _, _, _, _ -> },
+        onDeleteMember = {},
+        onSaveGroup = { _, _, _, _, _ -> },
+        onDeleteGroup = {},
+        onUpdateMasterPin = {},
+        onUpdateSwitchPin = {},
+        onUpdateRepoSlug = {},
+        onChangeFamilySpace = {},
+        onReleaseMemberDevice = { releasedIds.add(it) }
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("member_device_status_m_esposa").assertIsDisplayed()
+    composeTestRule.onNodeWithText("En uso en: Samsung Galaxy A54").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Sin dispositivo vinculado").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("release_member_device_m_papa").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("release_member_device_m_hijo").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("release_member_device_m_esposa").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("release_device_confirm_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_release_device_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("m_esposa"), releasedIds)
+    composeTestRule.onNodeWithTag("release_device_confirm_dialog").assertDoesNotExist()
+  }
 }
 
 

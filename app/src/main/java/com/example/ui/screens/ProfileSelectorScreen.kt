@@ -29,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +42,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -144,7 +147,10 @@ fun ProfileSelectorScreen(
     onSelectMember: (FamilyMemberEntity) -> Unit,
     onRetryLoad: () -> Unit,
     errorMessage: String? = null,
-    isDarkTheme: Boolean = LocalDarkTheme.current
+    isDarkTheme: Boolean = LocalDarkTheme.current,
+    currentDeviceId: String = "",
+    occupiedMemberPrompt: FamilyMemberEntity? = null,
+    onDismissOccupiedPrompt: () -> Unit = {}
 ) {
     val screenBg = if (isDarkTheme) MaterialTheme.colorScheme.background else SelectorScreenBg
     val titleInk = if (isDarkTheme) MaterialTheme.colorScheme.onBackground else SelectorTitleInk
@@ -153,6 +159,8 @@ fun ProfileSelectorScreen(
     val cardBorder = if (isDarkTheme) MaterialTheme.colorScheme.outline else SelectorCardBorder
     val adminPillBg = if (isDarkTheme) MaterialTheme.colorScheme.primaryContainer else SelectorAdminPillBg
     val adminBlue = if (isDarkTheme) MaterialTheme.colorScheme.primary else SelectorAdminBlue
+    val occupiedPillBg = if (isDarkTheme) Color(0xFF423018) else Color(0xFFFFF1DF)
+    val occupiedPillInk = if (isDarkTheme) Color(0xFFF6C07A) else Color(0xFF9C5700)
     val retryContentColor = if (isDarkTheme) MaterialTheme.colorScheme.onPrimary else Color.White
 
     val view = LocalView.current
@@ -345,17 +353,24 @@ fun ProfileSelectorScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         rowMembers.forEach { member ->
+                                            val isOccupied = com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(
+                                                member = member,
+                                                currentDeviceId = currentDeviceId
+                                            )
                                             ProfileSelectionCard(
                                                 member = member,
                                                 resolvedColorHex = resolvedColors[member.id] ?: member.avatarColorHex,
                                                 cardWidth = cardWidth,
                                                 isDarkTheme = isDarkTheme,
+                                                isOccupiedByOther = isOccupied,
                                                 cardBg = cardBg,
                                                 cardBorder = cardBorder,
                                                 titleInk = titleInk,
                                                 subtitleInk = subtitleInk,
                                                 adminPillBg = adminPillBg,
                                                 adminBlue = adminBlue,
+                                                occupiedPillBg = occupiedPillBg,
+                                                occupiedPillInk = occupiedPillInk,
                                                 onClick = { onSelectMember(member) }
                                             )
                                         }
@@ -367,6 +382,48 @@ fun ProfileSelectorScreen(
                 }
             }
         }
+
+        occupiedMemberPrompt?.let { occupied ->
+            val deviceSuffix = if (occupied.activeDeviceLabel.isNotBlank()) {
+                " (${occupied.activeDeviceLabel})"
+            } else {
+                ""
+            }
+            AlertDialog(
+                onDismissRequest = onDismissOccupiedPrompt,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.PhoneAndroid,
+                        contentDescription = null,
+                        tint = adminBlue
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Perfil en uso",
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "El perfil de ${occupied.name} ya está activo en otro dispositivo$deviceSuffix.\n\nPor privacidad familiar, cada perfil solo puede abrirse en un teléfono a la vez. Si necesita cambiar de teléfono, pídele al administrador que lo libere en Panel de Administración → Miembros.",
+                        fontFamily = InterFontFamily,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onDismissOccupiedPrompt,
+                        modifier = Modifier.testTag("profile_occupied_dismiss")
+                    ) {
+                        Text("Entendido")
+                    }
+                },
+                modifier = Modifier.testTag("profile_occupied_dialog")
+            )
+        }
     }
 }
 
@@ -376,12 +433,15 @@ private fun ProfileSelectionCard(
     resolvedColorHex: String,
     cardWidth: androidx.compose.ui.unit.Dp,
     isDarkTheme: Boolean,
+    isOccupiedByOther: Boolean,
     cardBg: Color,
     cardBorder: Color,
     titleInk: Color,
     subtitleInk: Color,
     adminPillBg: Color,
     adminBlue: Color,
+    occupiedPillBg: Color,
+    occupiedPillInk: Color,
     onClick: () -> Unit
 ) {
     val cardShape = RoundedCornerShape(18.dp)
@@ -442,20 +502,24 @@ private fun ProfileSelectionCard(
                     }
                 }
 
-                if (member.isAdmin) {
+                if (member.isAdmin || isOccupiedByOther) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = 3.dp, y = 3.dp)
                             .size(20.dp)
                             .clip(CircleShape)
-                            .background(lockBadgeBg)
+                            .background(if (isOccupiedByOther) occupiedPillInk else lockBadgeBg)
                             .border(2.dp, cardBg, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = "Perfil de administrador con PIN",
+                            imageVector = if (isOccupiedByOther) Icons.Filled.PhoneAndroid else Icons.Filled.Lock,
+                            contentDescription = if (isOccupiedByOther) {
+                                "Perfil activo en otro dispositivo"
+                            } else {
+                                "Perfil de administrador con PIN"
+                            },
                             tint = Color.White,
                             modifier = Modifier.size(11.dp)
                         )
@@ -479,37 +543,61 @@ private fun ProfileSelectionCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            if (member.isAdmin) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = adminPillBg,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
-                ) {
+            when {
+                member.isAdmin -> {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = adminPillBg,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
+                    ) {
+                        Text(
+                            text = "Papá · con PIN",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = adminBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                isOccupiedByOther -> {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = occupiedPillBg,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.testTag("profile_occupied_badge_${member.id}")
+                    ) {
+                        Text(
+                            text = "En uso",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = occupiedPillInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                else -> {
                     Text(
-                        text = "Papá · con PIN",
+                        text = member.roleLabel,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Normal,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
-                        color = adminBlue,
+                        color = subtitleInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        textAlign = TextAlign.Center
                     )
                 }
-            } else {
-                Text(
-                    text = member.roleLabel,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    color = subtitleInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
             }
         }
     }
