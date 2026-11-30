@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.91
+- Indicador temporal de fecha al desplazarse por el chat:
+  - Al subir o bajar por conversaciones largas, aparece debajo del encabezado una píldora flotante con la fecha de los mensajes visibles en ese momento (**Hoy**, **Ayer**, **Viernes**, **24 nov**, etc.) que se actualiza automáticamente conforme cambias de día.
+  - Permanece visible solo un par de segundos al detener el desplazamiento y luego se desvanece suavemente para no tapar la lectura.
+
 ## 2.8.90
 - Renovación de la pestaña **Momentos** (antes Novedades):
   - Nuevo nombre **Momentos** tanto en la barra inferior como en el encabezado superior, junto con el nuevo ícono circular de destellos adaptado para estado activo e inactivo.

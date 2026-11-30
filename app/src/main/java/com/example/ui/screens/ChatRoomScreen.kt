@@ -19,6 +19,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuItemCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -134,6 +138,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -401,6 +406,14 @@ fun ChatRoomScreen(
     }
     var unseenWhileScrolledUp by remember { mutableIntStateOf(0) }
     var lastObservedMsgCount by remember { mutableIntStateOf(0) }
+    var initialChatScrollDone by remember(chatUi.chat.id) { mutableStateOf(false) }
+    var suppressDatePillForProgrammaticScroll by remember(chatUi.chat.id) { mutableStateOf(false) }
+    var showFloatingDatePill by remember(chatUi.chat.id) { mutableStateOf(false) }
+    var floatingDateLabel by remember(chatUi.chat.id) { mutableStateOf("") }
+    val currentVisibleMessages by rememberUpdatedState(visibleMessages)
+    val isListScrollable by remember {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
 
     LaunchedEffect(snackbarMessage) {
         if (snackbarMessage != null) {
@@ -417,14 +430,29 @@ fun ChatRoomScreen(
                     visibleMessages.indexOfFirst { it.id == unreadTargetId }
                 } else -1
                 val targetIndex = if (unreadIdx >= 0) unreadIdx else visibleMessages.lastIndex
-                listState.scrollToItem(targetIndex)
+                suppressDatePillForProgrammaticScroll = true
+                try {
+                    listState.scrollToItem(targetIndex)
+                } finally {
+                    androidx.compose.runtime.withFrameNanos { }
+                    suppressDatePillForProgrammaticScroll = false
+                    initialChatScrollDone = true
+                }
                 unseenWhileScrolledUp = 0
             } else if (isNearBottom) {
-                listState.animateScrollToItem(visibleMessages.lastIndex)
+                suppressDatePillForProgrammaticScroll = true
+                try {
+                    listState.animateScrollToItem(visibleMessages.lastIndex)
+                } finally {
+                    androidx.compose.runtime.withFrameNanos { }
+                    suppressDatePillForProgrammaticScroll = false
+                }
                 unseenWhileScrolledUp = 0
             } else if (visibleMessages.size > lastObservedMsgCount) {
                 unseenWhileScrolledUp += (visibleMessages.size - lastObservedMsgCount)
             }
+        } else if (visibleMessages.isEmpty()) {
+            initialChatScrollDone = true
         }
         lastObservedMsgCount = visibleMessages.size
     }
@@ -439,8 +467,49 @@ fun ChatRoomScreen(
         if (isImeVisible) {
             showEmojiDrawer = false
             if (visibleMessages.isNotEmpty() && !isSearchOpen) {
-                kotlinx.coroutines.delay(80L)
-                listState.animateScrollToItem(visibleMessages.lastIndex)
+                suppressDatePillForProgrammaticScroll = true
+                try {
+                    kotlinx.coroutines.delay(80L)
+                    listState.animateScrollToItem(visibleMessages.lastIndex)
+                } finally {
+                    androidx.compose.runtime.withFrameNanos { }
+                    suppressDatePillForProgrammaticScroll = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(chatUi.chat.id) {
+        var hideJob: kotlinx.coroutines.Job? = null
+        var lastSeenIndex = listState.firstVisibleItemIndex
+        var lastSeenOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
+        }.collect { (scrolling, firstIdx, firstOffset) ->
+            val moved = firstIdx != lastSeenIndex || firstOffset != lastSeenOffset
+            lastSeenIndex = firstIdx
+            lastSeenOffset = firstOffset
+            if (!initialChatScrollDone || !isListScrollable || suppressDatePillForProgrammaticScroll) {
+                return@collect
+            }
+            val topMsg = currentVisibleMessages.getOrNull(firstIdx)
+            val label = if (topMsg != null) {
+                TimeFormatters.formatChatDateSectionHeader(topMsg.timestamp)
+            } else ""
+            if (label.isNotBlank() && (scrolling || moved || showFloatingDatePill)) {
+                floatingDateLabel = label
+                showFloatingDatePill = true
+                hideJob?.cancel()
+                if (!scrolling) {
+                    hideJob = launch {
+                        kotlinx.coroutines.delay(1_800L)
+                        showFloatingDatePill = false
+                    }
+                }
             }
         }
     }
@@ -940,6 +1009,42 @@ fun ChatRoomScreen(
                                     onDocumentClick = onOpenDocument
                                 )
                             }
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFloatingDatePill && floatingDateLabel.isNotBlank() && visibleMessages.isNotEmpty(),
+                        enter = fadeIn(animationSpec = tween(180)) +
+                            slideInVertically(animationSpec = tween(180)) { -it / 3 },
+                        exit = fadeOut(animationSpec = tween(250)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f)
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+                            },
+                            tonalElevation = 3.dp,
+                            shadowElevation = 4.dp,
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.50f else 0.40f)
+                            ),
+                            modifier = Modifier.testTag("chat_floating_scroll_date_pill")
+                        ) {
+                            Text(
+                                text = floatingDateLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.92f else 0.84f),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            )
                         }
                     }
 

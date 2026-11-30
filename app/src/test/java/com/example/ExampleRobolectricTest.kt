@@ -4894,6 +4894,9 @@ class ExampleRobolectricTest {
     // Scroll to the top of the conversation to verify older date headers and exact chronological order
     composeTestRule.onNodeWithTag("chat_messages_list").performScrollToIndex(0)
     composeTestRule.waitForIdle()
+    // Let the temporary floating scroll date pill auto-hide so onNodeWithText uniquely matches inline headers
+    composeTestRule.mainClock.advanceTimeBy(2_200L)
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("chat_date_header_$expectedOldKey").assertIsDisplayed()
     composeTestRule.onNodeWithText(expectedOldHeader).assertIsDisplayed()
@@ -4916,5 +4919,151 @@ class ExampleRobolectricTest {
     val unreadBounds = composeTestRule.onNodeWithTag("unread_messages_divider").fetchSemanticsNode().boundsInRoot
     assertTrue(yesterdayBounds.bottom <= todayBounds.top + 2f || todayBounds.top >= 0f)
     assertTrue(todayBounds.bottom <= unreadBounds.top + 2f)
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `floating scroll date pill updates across days while scrolling and auto hides after timeout`() {
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    val mama = sampleMember(id = "m_mama", name = "Tila del Carmen")
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "direct_mama",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = mama.name,
+        avatarColorHex = mama.avatarColorHex,
+        avatarEmoji = mama.avatarEmoji,
+        participantIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      ),
+      displayTitle = mama.name,
+      displayEmoji = mama.avatarEmoji,
+      displayColorHex = mama.avatarColorHex,
+      isOnline = true,
+      subtitleStatus = "En línea",
+      lastMessagePreview = "último hoy",
+      lastMessageTime = "10:00",
+      unreadCount = 0,
+      lastMessageStatus = null,
+      isLastMessageFromMe = true,
+      participants = listOf(me, mama)
+    )
+
+    val calNow = java.util.Calendar.getInstance()
+    fun daysAgoMillis(daysAgo: Int, idx: Int): Long {
+      return (calNow.clone() as java.util.Calendar).apply {
+        add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        set(java.util.Calendar.HOUR_OF_DAY, 10)
+        set(java.util.Calendar.MINUTE, idx)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    }
+
+    val tsOldBase = daysAgoMillis(daysAgo = 12, idx = 0)
+    val expectedOldHeader = com.example.util.TimeFormatters.formatChatDateSectionHeader(tsOldBase)
+
+    val longHistory = buildList {
+      repeat(10) { i ->
+        add(
+          com.example.data.model.ChatMessageEntity(
+            id = "old_$i",
+            chatId = "direct_mama",
+            senderId = if (i % 2 == 0) me.id else mama.id,
+            text = "Mensaje antiguo $i con varias palabras para ocupar espacio vertical",
+            timestamp = daysAgoMillis(daysAgo = 12, idx = i),
+            readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+          )
+        )
+      }
+      repeat(10) { i ->
+        add(
+          com.example.data.model.ChatMessageEntity(
+            id = "yest_$i",
+            chatId = "direct_mama",
+            senderId = if (i % 2 == 0) mama.id else me.id,
+            text = "Mensaje de ayer $i con varias palabras para ocupar espacio vertical",
+            timestamp = daysAgoMillis(daysAgo = 1, idx = i),
+            readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+          )
+        )
+      }
+      repeat(10) { i ->
+        add(
+          com.example.data.model.ChatMessageEntity(
+            id = "today_$i",
+            chatId = "direct_mama",
+            senderId = if (i % 2 == 0) me.id else mama.id,
+            text = "Mensaje de hoy $i con varias palabras para ocupar espacio vertical",
+            timestamp = daysAgoMillis(daysAgo = 0, idx = i),
+            readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+          )
+        )
+      }
+    }
+
+    composeTestRule.setContent {
+      com.example.ui.screens.ChatRoomScreen(
+        chatUi = chatUi,
+        activeMember = me,
+        allMembers = listOf(me, mama),
+        messages = longHistory,
+        voiceRecording = com.example.ui.viewmodel.VoiceRecordingState(),
+        playingVoiceMessageId = null,
+        playingVoiceProgress = 0f,
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onBack = {},
+        onSendText = { _, _ -> },
+        onSendImage = { _, _, _ -> },
+        onSendLocation = { _, _, _, _, _, _ -> },
+        onSendPoll = { _, _ -> },
+        onVotePoll = { _, _ -> },
+        onEditMessage = { _, _ -> },
+        onToggleReaction = { _, _ -> },
+        onTogglePin = {},
+        onDeleteForMe = {},
+        onDeleteForEveryone = {},
+        onStartVoiceRecording = {},
+        onCancelVoiceRecording = {},
+        onSendVoiceRecording = {},
+        onToggleVoicePlay = {},
+        onStartCall = {},
+        onTypingChange = {},
+        onToggleTheme = {},
+        onGoToHomePanel = {},
+        onSwitchProfile = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    // Initial open at bottom should NOT show the floating scroll date pill
+    composeTestRule.onNodeWithTag("chat_floating_scroll_date_pill").assertDoesNotExist()
+
+    // Scroll up into yesterday's messages -> floating pill shows "Ayer"
+    composeTestRule.onNodeWithTag("chat_messages_list").performScrollToIndex(12)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chat_floating_scroll_date_pill").assertIsDisplayed()
+    val pillYesterdayText = composeTestRule.onNode(
+      androidx.compose.ui.test.hasParent(androidx.compose.ui.test.hasTestTag("chat_floating_scroll_date_pill")),
+      useUnmergedTree = true
+    ).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+      .joinToString("") { it.text }
+    assertEquals("Ayer", pillYesterdayText)
+
+    // Scroll further up into older messages -> floating pill updates to older date
+    composeTestRule.onNodeWithTag("chat_messages_list").performScrollToIndex(1)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chat_floating_scroll_date_pill").assertIsDisplayed()
+    val pillOldText = composeTestRule.onNode(
+      androidx.compose.ui.test.hasParent(androidx.compose.ui.test.hasTestTag("chat_floating_scroll_date_pill")),
+      useUnmergedTree = true
+    ).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+      .joinToString("") { it.text }
+    assertEquals(expectedOldHeader, pillOldText)
+
+    // After ~2 seconds without scrolling, floating pill automatically hides
+    composeTestRule.mainClock.advanceTimeBy(2_200L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chat_floating_scroll_date_pill").assertDoesNotExist()
   }
 }
