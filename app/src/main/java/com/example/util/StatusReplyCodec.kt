@@ -109,9 +109,9 @@ object StatusReplyCodec {
 
     fun formatQuoteHeaderTitle(payload: StatusReplyPayload, activeMemberId: String): String {
         return if (activeMemberId.isNotBlank() && payload.ownerMemberId == activeMemberId) {
-            "Tú • Estado"
+            "Tú • Momento"
         } else {
-            "${payload.ownerName.ifBlank { "Familiar" }} • Estado"
+            "${payload.ownerName.ifBlank { "Familiar" }} • Momento"
         }
     }
 
@@ -136,7 +136,7 @@ object StatusReplyCodec {
                 if (payload.snippet.isNotBlank()) "Foto · ${payload.snippet}" else "Foto"
             }
             StatusReplyKind.TEXT -> {
-                payload.snippet.ifBlank { "Estado de texto" }
+                payload.snippet.ifBlank { "Momento de texto" }
             }
         }
     }

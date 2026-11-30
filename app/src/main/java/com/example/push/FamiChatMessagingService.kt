@@ -121,7 +121,7 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val rawBody = data["body"].orEmpty()
             .ifBlank { message.notification?.body ?: "Nuevo mensaje en FamiChat" }
         val body = MessageFormatter.stripMarkdownForPreview(rawBody)
-            .ifBlank { "Respondió a tu estado" }
+            .ifBlank { "Respondió a tu momento" }
         val isGroup = data["isGroup"] == "true"
         val msgTimestamp = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
 

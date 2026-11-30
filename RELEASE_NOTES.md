@@ -1,5 +1,15 @@
 # Novedades de FamiChat
 
+## 2.8.90
+- Renovación de la pestaña **Momentos** (antes Novedades):
+  - Nuevo nombre **Momentos** tanto en la barra inferior como en el encabezado superior, junto con el nuevo ícono circular de destellos adaptado para estado activo e inactivo.
+  - Tus publicaciones ahora muestran **Mi momento**, los subtítulos se organizan en **Recientes**, **Sin ver** y **Vistos**, y las respuestas o avisos relacionados usan **Momento** de forma uniforme.
+
+## 2.8.89
+- Encabezados de fecha y agrupación cronológica en los chats:
+  - Los mensajes ahora se ordenan cronológicamente y se agrupan por día con encabezados claros y legibles sobre las conversaciones (**Hoy**, **Ayer**, día de la semana durante los últimos días como **Viernes**, y fecha corta como **24 nov** o **24 nov 2025** para mensajes anteriores).
+  - Diseño discreto y adaptable al tema claro, oscuro y fondos de chat personalizados, respetando el aviso de mensajes sin leer y las transiciones del teclado.
+
 ## 2.8.88
 - Refuerzo de Firebase Cloud Messaging y configuración del sistema para notificaciones con la app cerrada o en segundo plano:
   - Inicialización automática de los canales de notificaciones al arrancar cualquier proceso de la aplicación y configuración completa de iconos, color y canal predeterminado de FCM.

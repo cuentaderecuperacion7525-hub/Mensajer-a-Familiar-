@@ -1696,23 +1696,26 @@ class ExampleRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Bottom bar has Chats, Grupos, Llamadas, Novedades — no Avisos; Chats stories strip preserved
+    // Bottom bar has Chats, Grupos, Llamadas, Momentos — no Avisos; Chats stories strip preserved
     composeTestRule.onNodeWithTag("nav_chats").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_groups").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_calls").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_updates").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_moments_icon", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Momentos").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Mi momento").assertIsDisplayed()
     composeTestRule.onNodeWithText("Avisos").assertDoesNotExist()
     composeTestRule.onNodeWithTag("family_status_strip").assertIsDisplayed()
 
-    // Red dot appears on Novedades icon while mama's status is unseen
+    // Red dot appears on Momentos icon while mama's status is unseen
     composeTestRule.onNodeWithTag("nav_updates_unread_dot", useUnmergedTree = true).assertIsDisplayed()
 
-    // Switch to Novedades tab
+    // Switch to Momentos tab
     composeTestRule.onNodeWithTag("nav_updates").performClick()
     composeTestRule.waitForIdle()
     assertEquals(MainTab.UPDATES, tabState.value)
 
-    // Header is "Novedades" with no overflow icon; camera FAB is shown
+    // Header is "Momentos" with no overflow icon; camera FAB is shown
     composeTestRule.onNodeWithTag("updates_top_title").assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_more_menu_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("fab_new_status").assertIsDisplayed()
@@ -1722,13 +1725,14 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Avisos de la familia").assertIsDisplayed()
     composeTestRule.onNodeWithText("Cena familiar").assertIsDisplayed()
 
-    // Estados section with "Añadir estado" / "Tu día en una foto"
-    composeTestRule.onNodeWithText("Estados").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Añadir estado").assertIsDisplayed()
+    // Recientes section with "Añadir momento" / "Tu día en una foto"
+    composeTestRule.onNodeWithText("Recientes").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Añadir momento").assertIsDisplayed()
     composeTestRule.onNodeWithText("Tu día en una foto").assertIsDisplayed()
 
-    // Recientes (mama with video badge) and Vistos (hijo)
+    // Sin ver (mama with video badge) and Vistos (hijo)
     composeTestRule.onNodeWithTag("updates_section_recent").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Sin ver").assertIsDisplayed()
     composeTestRule.onNodeWithTag("updates_recent_row_${mama.id}").assertIsDisplayed()
     composeTestRule.onNodeWithTag("updates_video_play_badge_st_mama_1", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithTag("updates_section_viewed").assertIsDisplayed()
@@ -1786,9 +1790,9 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("updates_family_notices_card").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Mi estado").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Mi momento").assertIsDisplayed()
     composeTestRule.onNodeWithTag("updates_empty_message").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Aún no hay estados. Toca la cámara para compartir tu día.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Aún no hay momentos. Toca la cámara para compartir tu día.").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("updates_my_status_row").performClick()
     assertTrue(openedMine)
@@ -3401,7 +3405,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("status_close_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("status_discard_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithText("¿Descartar el estado?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("¿Descartar el momento?").assertIsDisplayed()
     composeTestRule.onNodeWithText("Se perderán los cambios sin publicar.").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_discard_keep_editing").performClick()
     composeTestRule.waitForIdle()
@@ -4044,7 +4048,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("status_music_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("studio_tool_draw").assertIsDisplayed()
     composeTestRule.onNodeWithTag("studio_audience_pill").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Estados (Familia)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Momentos (Familia)").assertIsDisplayed()
     composeTestRule.onNodeWithText("Publicar").assertDoesNotExist() // Only icon Send button has contentDescription "Publicar"
 
     // 1. Texto tool: opens toolbar + Listo, hides bottom bar, saves text on Listo
@@ -4106,7 +4110,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("audience_apply_button").performClick()
     composeTestRule.waitForIdle()
     assertEquals(listOf("m_papa"), activeDraftState.value.overlays.audienceMemberIds)
-    composeTestRule.onNodeWithText("Estados (1 pers.)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Momentos (1 pers.)").assertIsDisplayed()
 
     // 7. Send button -> Publishing disables button -> Error shows exact retry message and re-enables button
     composeTestRule.onNodeWithTag("publish_status_button").assertIsEnabled()
@@ -4405,17 +4409,17 @@ class ExampleRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Responder sees outgoing bubble with "<Owner> • Estado"
+    // Responder sees outgoing bubble with "<Owner> • Momento"
     composeTestRule.onNodeWithTag("status_reply_quote_card", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Hermano • Estado").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Hermano • Momento").assertIsDisplayed()
     composeTestRule.onNodeWithText("Video (0:15)").assertIsDisplayed()
     composeTestRule.onNodeWithText("Y esa foto ?").assertIsDisplayed()
 
-    // Owner sees incoming bubble with "Tú • Estado"
+    // Owner sees incoming bubble with "Tú • Momento"
     viewAsOwner.value = true
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("status_reply_quote_card", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Tú • Estado").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Tú • Momento").assertIsDisplayed()
     composeTestRule.onNodeWithText("Video (0:15)").assertIsDisplayed()
     composeTestRule.onNodeWithText("Y esa foto ?").assertIsDisplayed()
   }
@@ -4765,5 +4769,152 @@ class ExampleRobolectricTest {
     assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_MESSAGES))
     assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_CALLS))
     assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_REALTIME_SYNC))
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `chat room groups messages chronologically with Hoy, Ayer, weekday, and short date section headers`() {
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    val mama = sampleMember(id = "m_mama", name = "Tila del Carmen")
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "direct_mama",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = mama.name,
+        avatarColorHex = mama.avatarColorHex,
+        avatarEmoji = mama.avatarEmoji,
+        participantIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      ),
+      displayTitle = mama.name,
+      displayEmoji = mama.avatarEmoji,
+      displayColorHex = mama.avatarColorHex,
+      isOnline = true,
+      subtitleStatus = "En línea",
+      lastMessagePreview = "ahorita me voy volando",
+      lastMessageTime = "06:44",
+      unreadCount = 1,
+      lastMessageStatus = null,
+      isLastMessageFromMe = false,
+      participants = listOf(me, mama)
+    )
+
+    val calNow = java.util.Calendar.getInstance()
+    fun daysAgoMillis(daysAgo: Int, hour: Int, minute: Int): Long {
+      return (calNow.clone() as java.util.Calendar).apply {
+        add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    }
+
+    val tsOld = daysAgoMillis(daysAgo = 10, hour = 11, minute = 15)
+    val tsWeekday = daysAgoMillis(daysAgo = 3, hour = 14, minute = 20)
+    val tsYesterday = daysAgoMillis(daysAgo = 1, hour = 19, minute = 26)
+    val tsToday1 = daysAgoMillis(daysAgo = 0, hour = 6, minute = 6)
+    val tsToday2 = daysAgoMillis(daysAgo = 0, hour = 6, minute = 44)
+
+    val expectedOldHeader = com.example.util.TimeFormatters.formatChatDateSectionHeader(tsOld)
+    val expectedWeekdayHeader = com.example.util.TimeFormatters.formatChatDateSectionHeader(tsWeekday)
+    val expectedOldKey = com.example.util.TimeFormatters.chatDayKey(tsOld)
+    val expectedWeekdayKey = com.example.util.TimeFormatters.chatDayKey(tsWeekday)
+    val expectedYesterdayKey = com.example.util.TimeFormatters.chatDayKey(tsYesterday)
+    val expectedTodayKey = com.example.util.TimeFormatters.chatDayKey(tsToday1)
+
+    // Intentionally supply messages out of order to verify chronological sorting
+    val unsortedMessages = listOf(
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_today_unread", chatId = "direct_mama", senderId = mama.id,
+        text = "ahorita me voy volando", timestamp = tsToday2,
+        readByMemberIdsJson = "[\"${mama.id}\"]"
+      ),
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_yesterday", chatId = "direct_mama", senderId = mama.id,
+        text = "mensaje de ayer", timestamp = tsYesterday,
+        readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      ),
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_old", chatId = "direct_mama", senderId = me.id,
+        text = "mensaje antiguo", timestamp = tsOld,
+        readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      ),
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_today_read", chatId = "direct_mama", senderId = me.id,
+        text = "buen dia", timestamp = tsToday1,
+        readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      ),
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_weekday", chatId = "direct_mama", senderId = mama.id,
+        text = "mensaje de la semana", timestamp = tsWeekday,
+        readByMemberIdsJson = "[\"${me.id}\",\"${mama.id}\"]"
+      )
+    )
+
+    composeTestRule.setContent {
+      com.example.ui.screens.ChatRoomScreen(
+        chatUi = chatUi,
+        activeMember = me,
+        allMembers = listOf(me, mama),
+        messages = unsortedMessages,
+        voiceRecording = com.example.ui.viewmodel.VoiceRecordingState(),
+        playingVoiceMessageId = null,
+        playingVoiceProgress = 0f,
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onBack = {},
+        onSendText = { _, _ -> },
+        onSendImage = { _, _, _ -> },
+        onSendLocation = { _, _, _, _, _, _ -> },
+        onSendPoll = { _, _ -> },
+        onVotePoll = { _, _ -> },
+        onEditMessage = { _, _ -> },
+        onToggleReaction = { _, _ -> },
+        onTogglePin = {},
+        onDeleteForMe = {},
+        onDeleteForEveryone = {},
+        onStartVoiceRecording = {},
+        onCancelVoiceRecording = {},
+        onSendVoiceRecording = {},
+        onToggleVoicePlay = {},
+        onStartCall = {},
+        onTypingChange = {},
+        onToggleTheme = {},
+        onGoToHomePanel = {},
+        onSwitchProfile = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    // Initially ChatRoomScreen scrolls to the unread message; unread divider and "Hoy" should be visible
+    composeTestRule.onNodeWithTag("unread_messages_divider").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("chat_date_header_$expectedTodayKey").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Hoy").assertIsDisplayed()
+
+    // Scroll to the top of the conversation to verify older date headers and exact chronological order
+    composeTestRule.onNodeWithTag("chat_messages_list").performScrollToIndex(0)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("chat_date_header_$expectedOldKey").assertIsDisplayed()
+    composeTestRule.onNodeWithText(expectedOldHeader).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("chat_date_header_$expectedWeekdayKey").assertIsDisplayed()
+    composeTestRule.onNodeWithText(expectedWeekdayHeader).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("chat_date_header_$expectedYesterdayKey").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Ayer").assertIsDisplayed()
+
+    val oldBounds = composeTestRule.onNodeWithTag("chat_date_header_$expectedOldKey").fetchSemanticsNode().boundsInRoot
+    val weekdayBounds = composeTestRule.onNodeWithTag("chat_date_header_$expectedWeekdayKey").fetchSemanticsNode().boundsInRoot
+    val yesterdayBounds = composeTestRule.onNodeWithTag("chat_date_header_$expectedYesterdayKey").fetchSemanticsNode().boundsInRoot
+
+    assertTrue(oldBounds.bottom <= weekdayBounds.top + 2f)
+    assertTrue(weekdayBounds.bottom <= yesterdayBounds.top + 2f)
+
+    // Scroll back to Today section and verify "Hoy" appears above "1 mensaje sin leer"
+    composeTestRule.onNodeWithTag("chat_messages_list").performScrollToIndex(4)
+    composeTestRule.waitForIdle()
+    val todayBounds = composeTestRule.onNodeWithTag("chat_date_header_$expectedTodayKey").fetchSemanticsNode().boundsInRoot
+    val unreadBounds = composeTestRule.onNodeWithTag("unread_messages_divider").fetchSemanticsNode().boundsInRoot
+    assertTrue(yesterdayBounds.bottom <= todayBounds.top + 2f || todayBounds.top >= 0f)
+    assertTrue(todayBounds.bottom <= unreadBounds.top + 2f)
   }
 }

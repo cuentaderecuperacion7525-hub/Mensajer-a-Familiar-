@@ -41,6 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -85,39 +87,75 @@ fun hasUnviewedFamilyStatuses(
 }
 
 /**
- * Custom bottom navigation icon for "Novedades": a circle with a dotted/dashed ring
- * and a crisp central dot.
+ * Custom bottom navigation icon for "Momentos": a circle with 4-point sparkles and accent dots.
+ * - Unselected: crisp outlined circle with sparkles inside (matches Material Outlined icons).
+ * - Selected: solid filled circle with transparent cutout sparkles (matches Material Filled icons).
  */
 @Composable
-fun UpdatesDottedRingIcon(
+fun MomentsSparklesIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
     selected: Boolean = false
 ) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val strokePx = (if (selected) 2.2.dp else 1.9.dp).toPx()
-        val inset = strokePx / 2f + 2.dp.toPx()
-        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-        val topLeft = Offset(inset, inset)
-        val segments = 8
-        val step = 360f / segments
-        val sweep = step * 0.56f
-        for (i in 0 until segments) {
-            drawArc(
-                color = tint,
-                startAngle = -90f + i * step + (step - sweep) / 2f,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+    Canvas(
+        modifier = modifier
+            .size(24.dp)
+            .testTag("nav_moments_icon")
+    ) {
+        val w = size.width
+        val h = size.height
+        val radius = w * 0.42f
+
+        fun addFourPointSparkle(target: Path, cx: Float, cy: Float, r: Float) {
+            val ctrl = r * 0.14f
+            target.moveTo(cx, cy - r)
+            target.quadraticTo(cx + ctrl, cy - ctrl, cx + r, cy)
+            target.quadraticTo(cx + ctrl, cy + ctrl, cx, cy + r)
+            target.quadraticTo(cx - ctrl, cy + ctrl, cx - r, cy)
+            target.quadraticTo(cx - ctrl, cy - ctrl, cx, cy - r)
+            target.close()
+        }
+
+        fun addCircleDot(target: Path, cx: Float, cy: Float, r: Float) {
+            target.addOval(
+                androidx.compose.ui.geometry.Rect(
+                    left = cx - r,
+                    top = cy - r,
+                    right = cx + r,
+                    bottom = cy + r
+                )
             )
         }
-        drawCircle(
-            color = tint,
-            radius = (if (selected) 3.1.dp else 2.6.dp).toPx(),
-            center = center
-        )
+
+        val sparklesPath = Path().apply {
+            addFourPointSparkle(this, cx = w * 0.39f, cy = h * 0.48f, r = w * 0.185f)
+            addFourPointSparkle(this, cx = w * 0.65f, cy = h * 0.61f, r = w * 0.16f)
+            addFourPointSparkle(this, cx = w * 0.58f, cy = h * 0.30f, r = w * 0.115f)
+            addCircleDot(this, cx = w * 0.44f, cy = h * 0.28f, r = w * 0.036f)
+            addCircleDot(this, cx = w * 0.73f, cy = h * 0.42f, r = w * 0.032f)
+            addCircleDot(this, cx = w * 0.42f, cy = h * 0.71f, r = w * 0.036f)
+        }
+
+        if (selected) {
+            val outerCirclePath = Path().apply {
+                addCircleDot(this, cx = center.x, cy = center.y, r = radius)
+            }
+            val cutoutCircle = Path.combine(
+                operation = PathOperation.Difference,
+                path1 = outerCirclePath,
+                path2 = sparklesPath
+            )
+            drawPath(path = cutoutCircle, color = tint)
+        } else {
+            val strokePx = 1.75.dp.toPx()
+            drawCircle(
+                color = tint,
+                radius = radius - strokePx * 0.35f,
+                center = center,
+                style = Stroke(width = strokePx)
+            )
+            drawPath(path = sparklesPath, color = tint)
+        }
     }
 }
 
@@ -212,7 +250,7 @@ fun UpdatesTabScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "🎬 Subiendo estado en video...",
+                            text = "🎬 Subiendo momento en video...",
                             style = MaterialTheme.typography.labelSmall,
                             color = brandBlue
                         )
@@ -236,10 +274,10 @@ fun UpdatesTabScreen(
             }
         }
 
-        // Section: Estados
+        // Section: Recientes
         item(key = "section_estados_header") {
             Text(
-                text = "Estados",
+                text = "Recientes",
                 fontFamily = InterFontFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -281,7 +319,7 @@ fun UpdatesTabScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
-                                contentDescription = "Añadir estado",
+                                contentDescription = "Añadir momento",
                                 tint = UpdatesBrandBlue,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -290,7 +328,7 @@ fun UpdatesTabScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Añadir estado",
+                            text = "Añadir momento",
                             fontFamily = InterFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -334,7 +372,7 @@ fun UpdatesTabScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Mi estado",
+                            text = "Mi momento",
                             fontFamily = InterFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -367,7 +405,7 @@ fun UpdatesTabScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
-                                contentDescription = "Añadir otro estado",
+                                contentDescription = "Añadir otro momento",
                                 tint = brandBlue,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -381,7 +419,7 @@ fun UpdatesTabScreen(
         if (recentGroups.isEmpty() && viewedGroups.isEmpty()) {
             item(key = "updates_empty_state") {
                 Text(
-                    text = "Aún no hay estados. Toca la cámara para compartir tu día.",
+                    text = "Aún no hay momentos. Toca la cámara para compartir tu día.",
                     fontFamily = InterFontFamily,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
@@ -395,11 +433,11 @@ fun UpdatesTabScreen(
             }
         }
 
-        // Section: Recientes (unseen statuses, newest to oldest)
+        // Section: Sin ver (unseen moments, newest to oldest)
         if (recentGroups.isNotEmpty()) {
             item(key = "section_recientes_header") {
                 Text(
-                    text = "Recientes",
+                    text = "Sin ver",
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -674,7 +712,7 @@ private fun StatusRingThumbnail(
                     if (thumbModel != null) {
                         AsyncImage(
                             model = thumbModel,
-                            contentDescription = "Miniatura de estado en video",
+                            contentDescription = "Miniatura de momento en video",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -699,7 +737,7 @@ private fun StatusRingThumbnail(
                 !status.mediaUri.isNullOrBlank() -> {
                     AsyncImage(
                         model = ImageCompressionHelper.resolveCoilModel(status.mediaUri),
-                        contentDescription = "Miniatura de estado",
+                        contentDescription = "Miniatura de momento",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )

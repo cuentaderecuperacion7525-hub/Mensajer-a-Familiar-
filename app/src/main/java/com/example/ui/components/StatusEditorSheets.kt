@@ -976,7 +976,7 @@ fun StatusAudiencePickerSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "¿Quién puede ver este estado?",
+                        text = "¿Quién puede ver este momento?",
                         fontFamily = InterFontFamily,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1091,7 +1091,7 @@ fun StatusAudiencePickerSheet(
                                 color = Color.White
                             )
                             Text(
-                                text = "Elige exactamente quién verá este estado",
+                                text = "Elige exactamente quién verá este momento",
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
                                 color = Color.White.copy(alpha = 0.65f)

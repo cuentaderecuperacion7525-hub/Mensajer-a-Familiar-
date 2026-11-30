@@ -7,10 +7,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import com.example.data.model.ChatMessageEntity
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object MessageFormatter {
     private val tokenRegex = Regex("""(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)""")
@@ -218,6 +220,141 @@ object TimeFormatters {
         val mins = seconds / 60
         val secs = seconds % 60
         return String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
+    }
+
+    /**
+     * Returns a stable local calendar day key (YYYYMMDD) for grouping chat messages by day,
+     * or 0L if [timestamp] is invalid.
+     */
+    fun chatDayKey(timestamp: Long, timeZone: TimeZone = TimeZone.getDefault()): Long {
+        if (timestamp <= 0L) return 0L
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = timestamp }
+        val year = cal.get(Calendar.YEAR).toLong()
+        val month = cal.get(Calendar.MONTH).toLong() + 1L
+        val day = cal.get(Calendar.DAY_OF_MONTH).toLong()
+        return year * 10_000L + month * 100L + day
+    }
+
+    /**
+     * Formats chat date section headers in Spanish:
+     * - Today: "Hoy"
+     * - Yesterday: "Ayer"
+     * - Within last 2..6 days: capitalized weekday (e.g. "Viernes")
+     * - 7+ days ago in same year: "24 nov"
+     * - Different year: "24 nov 2025"
+     */
+    fun formatChatDateSectionHeader(
+        timestamp: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        if (timestamp <= 0L) return ""
+        val spanish = Locale.forLanguageTag("es-ES")
+        val calNow = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
+        val calThen = Calendar.getInstance(timeZone).apply { timeInMillis = timestamp }
+
+        val nowDays = daysFromCivil(
+            year = calNow.get(Calendar.YEAR),
+            month = calNow.get(Calendar.MONTH) + 1,
+            day = calNow.get(Calendar.DAY_OF_MONTH)
+        )
+        val thenDays = daysFromCivil(
+            year = calThen.get(Calendar.YEAR),
+            month = calThen.get(Calendar.MONTH) + 1,
+            day = calThen.get(Calendar.DAY_OF_MONTH)
+        )
+        val daysAgo = nowDays - thenDays
+
+        return when {
+            daysAgo == 0L -> "Hoy"
+            daysAgo == 1L -> "Ayer"
+            daysAgo in 2L..6L -> when (calThen.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.SUNDAY -> "Domingo"
+                Calendar.MONDAY -> "Lunes"
+                Calendar.TUESDAY -> "Martes"
+                Calendar.WEDNESDAY -> "Miércoles"
+                Calendar.THURSDAY -> "Jueves"
+                Calendar.FRIDAY -> "Viernes"
+                Calendar.SATURDAY -> "Sábado"
+                else -> SimpleDateFormat("EEEE", spanish).format(Date(timestamp))
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(spanish) else it.toString() }
+            }
+            else -> {
+                val monthShort = SimpleDateFormat("MMM", spanish).format(Date(timestamp))
+                    .lowercase(spanish)
+                    .replace(".", "")
+                    .trim()
+                val day = calThen.get(Calendar.DAY_OF_MONTH)
+                val thenYear = calThen.get(Calendar.YEAR)
+                if (calNow.get(Calendar.YEAR) == thenYear) {
+                    "$day $monthShort"
+                } else {
+                    "$day $monthShort $thenYear"
+                }
+            }
+        }
+    }
+
+    private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
+        val y = if (month <= 2) year - 1L else year.toLong()
+        val era = (if (y >= 0) y else y - 399) / 400
+        val yoe = y - era * 400
+        val doy = (153 * (month + (if (month > 2) -3 else 9)) + 2) / 5 + day - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+}
+
+data class ChatDateSection(
+    val dayKey: Long,
+    val headerLabel: String,
+    val messages: List<ChatMessageEntity>
+)
+
+object ChatDateGrouper {
+    fun groupByDate(
+        messages: List<ChatMessageEntity>,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<ChatDateSection> {
+        if (messages.isEmpty()) return emptyList()
+        val sorted = messages.sortedWith(
+            compareBy<ChatMessageEntity> { it.timestamp }.thenBy { it.id }
+        )
+        val sections = mutableListOf<ChatDateSection>()
+        var currentKey: Long? = null
+        var currentLabel = ""
+        var currentBucket = mutableListOf<ChatMessageEntity>()
+
+        for (msg in sorted) {
+            val key = TimeFormatters.chatDayKey(msg.timestamp, timeZone)
+            if (currentKey == null || key != currentKey) {
+                if (currentBucket.isNotEmpty() && currentKey != null) {
+                    sections += ChatDateSection(
+                        dayKey = currentKey,
+                        headerLabel = currentLabel,
+                        messages = currentBucket
+                    )
+                }
+                currentKey = key
+                currentLabel = TimeFormatters.formatChatDateSectionHeader(
+                    timestamp = msg.timestamp,
+                    nowMs = nowMs,
+                    timeZone = timeZone
+                )
+                currentBucket = mutableListOf(msg)
+            } else {
+                currentBucket += msg
+            }
+        }
+        if (currentBucket.isNotEmpty() && currentKey != null) {
+            sections += ChatDateSection(
+                dayKey = currentKey,
+                headerLabel = currentLabel,
+                messages = currentBucket
+            )
+        }
+        return sections
     }
 }
 

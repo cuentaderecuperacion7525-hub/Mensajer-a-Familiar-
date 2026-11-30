@@ -733,11 +733,11 @@ class ExampleUnitTest {
       videoDurationSec = 15
     )
     assertEquals(
-      "Tú • Estado",
+      "Tú • Momento",
       com.example.util.StatusReplyCodec.formatQuoteHeaderTitle(videoPayload, activeMemberId = "m_hermano")
     )
     assertEquals(
-      "Hermano Número Personal • Estado",
+      "Hermano Número Personal • Momento",
       com.example.util.StatusReplyCodec.formatQuoteHeaderTitle(videoPayload, activeMemberId = "m_yo")
     )
     assertEquals("Video (0:15)", com.example.util.StatusReplyCodec.formatQuoteSubtitle(videoPayload))
@@ -779,6 +779,64 @@ class ExampleUnitTest {
     // Admin profile can always recover via Master PIN regardless of bound device
     val adminOtherDevice = otherDeviceMember.copy(id = "m_papa", isAdmin = true)
     assertFalse(com.example.ui.viewmodel.isMemberOccupiedByOtherDevice(adminOtherDevice, myDevice))
+  }
+
+  @Test
+  fun `chat date header formatter and chronological grouper format Hoy, Ayer, weekday, and short dates`() {
+    val tz = java.util.TimeZone.getTimeZone("America/Mexico_City")
+    fun calAt(year: Int, month: Int, day: Int, hour: Int = 12, min: Int = 0): Long {
+      return java.util.Calendar.getInstance(tz).apply {
+        set(year, month, day, hour, min, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    }
+
+    // Monday 2026-11-30
+    val nowMs = calAt(2026, java.util.Calendar.NOVEMBER, 30, 8, 55)
+    val todayMorning = calAt(2026, java.util.Calendar.NOVEMBER, 30, 6, 44)
+    val yesterdayNight = calAt(2026, java.util.Calendar.NOVEMBER, 29, 19, 26)
+    val fridayLastWeek = calAt(2026, java.util.Calendar.NOVEMBER, 27, 15, 0) // 3 days ago -> Viernes
+    val tuesdaySixDaysAgo = calAt(2026, java.util.Calendar.NOVEMBER, 24, 11, 20) // 6 days ago -> Martes
+    val mondaySevenDaysAgo = calAt(2026, java.util.Calendar.NOVEMBER, 23, 9, 10) // 7 days ago -> 23 nov
+    val octPrevYear = calAt(2025, java.util.Calendar.OCTOBER, 14, 18, 0) // prev year -> 14 oct 2025
+
+    assertEquals("Hoy", TimeFormatters.formatChatDateSectionHeader(todayMorning, nowMs, tz))
+    assertEquals("Ayer", TimeFormatters.formatChatDateSectionHeader(yesterdayNight, nowMs, tz))
+    assertEquals("Viernes", TimeFormatters.formatChatDateSectionHeader(fridayLastWeek, nowMs, tz))
+    assertEquals("Martes", TimeFormatters.formatChatDateSectionHeader(tuesdaySixDaysAgo, nowMs, tz))
+    assertEquals("23 nov", TimeFormatters.formatChatDateSectionHeader(mondaySevenDaysAgo, nowMs, tz))
+    assertEquals("14 oct 2025", TimeFormatters.formatChatDateSectionHeader(octPrevYear, nowMs, tz))
+    assertEquals("", TimeFormatters.formatChatDateSectionHeader(0L, nowMs, tz))
+
+    // Unsorted messages across days must be sorted chronologically and grouped into sections
+    val mToday2 = com.example.data.model.ChatMessageEntity(
+      id = "m4", chatId = "c1", senderId = "u1", text = "buen dia", timestamp = todayMorning
+    )
+    val mToday1 = com.example.data.model.ChatMessageEntity(
+      id = "m3", chatId = "c1", senderId = "u1", text = "en el trabajo", timestamp = calAt(2026, java.util.Calendar.NOVEMBER, 30, 6, 6)
+    )
+    val mYesterday = com.example.data.model.ChatMessageEntity(
+      id = "m2", chatId = "c1", senderId = "u2", text = "ayer noche", timestamp = yesterdayNight
+    )
+    val mFriday = com.example.data.model.ChatMessageEntity(
+      id = "m1", chatId = "c1", senderId = "u1", text = "viernes", timestamp = fridayLastWeek
+    )
+    val mOld = com.example.data.model.ChatMessageEntity(
+      id = "m0", chatId = "c1", senderId = "u2", text = "noviembre", timestamp = mondaySevenDaysAgo
+    )
+
+    val sections = com.example.util.ChatDateGrouper.groupByDate(
+      messages = listOf(mToday2, mYesterday, mOld, mToday1, mFriday),
+      nowMs = nowMs,
+      timeZone = tz
+    )
+
+    assertEquals(4, sections.size)
+    assertEquals(listOf("23 nov", "Viernes", "Ayer", "Hoy"), sections.map { it.headerLabel })
+    assertEquals(listOf("m0"), sections[0].messages.map { it.id })
+    assertEquals(listOf("m1"), sections[1].messages.map { it.id })
+    assertEquals(listOf("m2"), sections[2].messages.map { it.id })
+    assertEquals(listOf("m3", "m4"), sections[3].messages.map { it.id })
   }
 }
 

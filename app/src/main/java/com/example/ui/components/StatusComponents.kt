@@ -290,7 +290,7 @@ fun FamilyStatusStrip(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Nuevo estado",
+                            contentDescription = "Nuevo momento",
                             tint = Color.White,
                             modifier = Modifier.size(13.dp)
                         )
@@ -298,7 +298,7 @@ fun FamilyStatusStrip(
                 }
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
-                    text = "Mi estado",
+                    text = "Mi momento",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = InterFontFamily,
                         fontSize = 12.sp
@@ -823,7 +823,7 @@ fun StatusViewerDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isMine) "Mi estado" else group.member.name,
+                            text = if (isMine) "Mi momento" else group.member.name,
                             color = Color.White,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
@@ -881,7 +881,7 @@ fun StatusViewerDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = "Más opciones del estado",
+                                    contentDescription = "Más opciones del momento",
                                     tint = Color.White
                                 )
                             }
@@ -957,7 +957,7 @@ fun StatusViewerDialog(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = "Eliminar estado",
+                                                text = "Eliminar momento",
                                                 color = MaterialTheme.colorScheme.error
                                             )
                                         },
@@ -1056,7 +1056,7 @@ fun StatusViewerDialog(
                             ) {
                                 if (replyInput.isEmpty()) {
                                     Text(
-                                        text = "Responder al estado...",
+                                        text = "Responder al momento...",
                                         color = Color.White.copy(alpha = 0.72f),
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
@@ -1197,7 +1197,7 @@ fun StatusViewerDialog(
                         if (thumbBitmap != null) {
                             Image(
                                 bitmap = thumbBitmap,
-                                contentDescription = "Miniatura de video de estado",
+                                contentDescription = "Miniatura de video de momento",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -1248,7 +1248,7 @@ fun StatusViewerDialog(
                         if (decodedBitmap != null) {
                             Image(
                                 bitmap = decodedBitmap,
-                                contentDescription = "Foto de estado",
+                                contentDescription = "Foto de momento",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1268,7 +1268,7 @@ fun StatusViewerDialog(
                             }
                             AsyncImage(
                                 model = fallbackRequest,
-                                contentDescription = "Foto de estado",
+                                contentDescription = "Foto de momento",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1523,7 +1523,7 @@ private fun StatusViewersBottomSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Delete,
-                                contentDescription = "Eliminar estado",
+                                contentDescription = "Eliminar momento",
                                 tint = Color.White
                             )
                         }
@@ -1565,7 +1565,7 @@ private fun StatusViewersBottomSheet(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Nadie más ha visto este estado todavía.",
+                            text = "Nadie más ha visto este momento todavía.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.70f)
                         )

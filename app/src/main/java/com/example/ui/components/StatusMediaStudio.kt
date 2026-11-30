@@ -673,7 +673,7 @@ fun StatusMediaStudioScreen(
                     }
                     AsyncImage(
                         model = req,
-                        contentDescription = "Imagen del estado",
+                        contentDescription = "Imagen del momento",
                         contentScale = if (useContainWithBlur) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1435,11 +1435,11 @@ fun StatusMediaStudioScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Left: 44.dp pill "Estados (Familia)"
+                        // Left: 44.dp pill "Momentos (Familia)"
                         val audienceLabel = if (currentAudienceIds == null) {
-                            "Estados (Familia)"
+                            "Momentos (Familia)"
                         } else {
-                            "Estados (${currentAudienceIds.size} pers.)"
+                            "Momentos (${currentAudienceIds.size} pers.)"
                         }
                         Surface(
                             shape = RoundedCornerShape(50),

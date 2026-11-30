@@ -351,7 +351,7 @@ fun MainHomeScreen(
                     TopAppBar(
                         title = {
                             Text(
-                                text = "Novedades",
+                                text = "Momentos",
                                 fontFamily = InterFontFamily,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium,
@@ -882,7 +882,7 @@ private fun MainNavRailItems(
         MainTab.CHATS to "Chats",
         MainTab.GROUPS to "Grupos",
         MainTab.CALLS to "Llamadas",
-        MainTab.UPDATES to "Novedades"
+        MainTab.UPDATES to "Momentos"
     )
 
     tabs.forEach { (tab, label) ->
@@ -905,7 +905,7 @@ private fun MainNavRailItems(
                             imageVector = if (selected) Icons.Filled.Call else Icons.Outlined.Call,
                             contentDescription = label
                         )
-                        MainTab.UPDATES -> UpdatesDottedRingIcon(selected = selected)
+                        MainTab.UPDATES -> MomentsSparklesIcon(selected = selected)
                     }
                     if (tab == MainTab.CHATS && unreadCount > 0) {
                         Badge(modifier = Modifier.align(Alignment.TopEnd)) {
@@ -942,7 +942,7 @@ private fun androidx.compose.foundation.layout.RowScope.MainNavBarItems(
         MainTab.CHATS to "Chats",
         MainTab.GROUPS to "Grupos",
         MainTab.CALLS to "Llamadas",
-        MainTab.UPDATES to "Novedades"
+        MainTab.UPDATES to "Momentos"
     )
 
     tabs.forEach { (tab, label) ->
@@ -964,7 +964,7 @@ private fun androidx.compose.foundation.layout.RowScope.MainNavBarItems(
                         imageVector = if (selected) Icons.Filled.Call else Icons.Outlined.Call,
                         contentDescription = label
                     )
-                    MainTab.UPDATES -> UpdatesDottedRingIcon(selected = selected)
+                    MainTab.UPDATES -> MomentsSparklesIcon(selected = selected)
                 }
             },
             badgeCount = if (tab == MainTab.CHATS) unreadCount else 0,

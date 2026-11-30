@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuItemCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +150,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -186,6 +189,7 @@ import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ChatThreadUi
 import com.example.ui.viewmodel.VoiceRecordingState
 import com.example.util.CameraCaptureHelper
+import com.example.util.ChatDateGrouper
 import com.example.util.MessageFormatter
 import com.example.util.StatusReplyCodec
 import com.example.util.TimeFormatters
@@ -255,8 +259,18 @@ fun ChatRoomScreen(
     val isImeVisible = WindowInsets.isImeVisible
 
     val membersMap = remember(allMembers) { allMembers.associateBy { it.id } }
-    val visibleMessages = remember(messages, activeMember.id) {
-        messages.filter { !JsonHelpers.decodeStringList(it.hiddenForMemberIdsJson).contains(activeMember.id) }
+    val currentDayKey = TimeFormatters.chatDayKey(System.currentTimeMillis())
+    val dateSections = remember(messages, activeMember.id, currentDayKey) {
+        val filtered = messages.filter {
+            !JsonHelpers.decodeStringList(it.hiddenForMemberIdsJson).contains(activeMember.id)
+        }
+        ChatDateGrouper.groupByDate(filtered)
+    }
+    val visibleMessages = remember(dateSections) {
+        dateSections.flatMap { it.messages }
+    }
+    val sectionByFirstMessageId = remember(dateSections) {
+        dateSections.associateBy { it.messages.first().id }
     }
     val messageMap = remember(visibleMessages) { visibleMessages.associateBy { it.id } }
 
@@ -843,10 +857,20 @@ fun ChatRoomScreen(
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("chat_messages_list"),
                             contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             items(visibleMessages, key = { it.id }) { msg ->
+                                val dateSection = sectionByFirstMessageId[msg.id]
+                                if (dateSection != null && dateSection.headerLabel.isNotBlank()) {
+                                    ChatDateSectionHeader(
+                                        label = dateSection.headerLabel,
+                                        dayKey = dateSection.dayKey,
+                                        isDark = isDark
+                                    )
+                                }
                                 if (initialUnreadMessageId == msg.id && initialUnreadCount > 0) {
                                     Box(
                                         modifier = Modifier
@@ -2162,3 +2186,46 @@ private fun insertTextAtSelection(current: TextFieldValue, insertion: String): T
     val nextCursor = start + insertion.length
     return TextFieldValue(text = nextText, selection = TextRange(nextCursor))
 }
+
+@Composable
+private fun ChatDateSectionHeader(
+    label: String,
+    dayKey: Long,
+    isDark: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isDark) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f)
+            } else {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+            },
+            tonalElevation = 1.dp,
+            shadowElevation = 1.dp,
+            border = BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.45f else 0.35f)
+            ),
+            modifier = Modifier
+                .semantics { heading() }
+                .testTag("chat_date_header_$dayKey")
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.88f else 0.78f),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+            )
+        }
+    }
+}
+

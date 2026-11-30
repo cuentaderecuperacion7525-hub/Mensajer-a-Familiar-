@@ -931,7 +931,7 @@ fun StatusComposerScreen(
         if (showDiscardDialog) {
             BackHandler(enabled = true) { showDiscardDialog = false }
             StatusDiscardDialog(
-                title = "¿Descartar el estado?",
+                title = "¿Descartar el momento?",
                 subtitle = "Se perderán los cambios sin publicar.",
                 onKeepEditing = { showDiscardDialog = false },
                 onDiscard = {
@@ -1525,7 +1525,7 @@ internal fun StatusComposerModePill(
 
 @Composable
 private fun StatusDiscardDialog(
-    title: String = "¿Descartar este estado?",
+    title: String = "¿Descartar este momento?",
     subtitle: String,
     onKeepEditing: () -> Unit,
     onDiscard: () -> Unit

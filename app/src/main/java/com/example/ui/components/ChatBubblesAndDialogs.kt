@@ -1267,7 +1267,7 @@ fun StatusReplyQuoteCard(
                     thumbBitmap != null -> {
                         Image(
                             bitmap = thumbBitmap,
-                            contentDescription = "Vista previa del estado",
+                            contentDescription = "Vista previa del momento",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1275,14 +1275,14 @@ fun StatusReplyQuoteCard(
                     !decoded.thumbnailData.isNullOrBlank() -> {
                         AsyncImage(
                             model = ImageCompressionHelper.resolveCoilModel(decoded.thumbnailData),
-                            contentDescription = "Vista previa del estado",
+                            contentDescription = "Vista previa del momento",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     payload.kind == StatusReplyKind.TEXT -> {
                         Text(
-                            text = payload.snippet.ifBlank { "Estado" },
+                            text = payload.snippet.ifBlank { "Momento" },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 8.sp,
                                 lineHeight = 10.sp,

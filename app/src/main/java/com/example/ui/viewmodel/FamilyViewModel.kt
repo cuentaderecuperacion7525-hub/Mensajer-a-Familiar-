@@ -4266,23 +4266,23 @@ class FamilyViewModel(
 
     private fun friendlyPublishError(err: Throwable?, isTimeout: Boolean): String {
         if (isTimeout || !isNetworkConnected()) {
-            return "Sin conexión. Tu estado no se perdió."
+            return "Sin conexión. Tu momento no se perdió."
         }
         val fsCode = err?.unwrapFirestoreException()?.code
         if (fsCode == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE ||
             fsCode == com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
         ) {
-            return "Sin conexión. Tu estado no se perdió."
+            return "Sin conexión. Tu momento no se perdió."
         }
         val raw = err?.localizedMessage?.trim().orEmpty()
         return if (raw.contains("network", ignoreCase = true) ||
             raw.contains("offline", ignoreCase = true) ||
             raw.contains("unable to resolve", ignoreCase = true)
         ) {
-            "Sin conexión. Tu estado no se perdió."
+            "Sin conexión. Tu momento no se perdió."
         } else {
             raw.takeIf { it.isNotBlank() && it.length <= 120 }
-                ?: "No se pudo subir. Tu estado no se perdió."
+                ?: "No se pudo subir. Tu momento no se perdió."
         }
     }
 
@@ -4330,7 +4330,7 @@ class FamilyViewModel(
         if (pendingRequests.isEmpty()) {
             publishedDraftIdsInSession.clear()
             _statusPublishState.value = StatusPublishUiState.Idle
-            showMessage("Estado publicado")
+            showMessage("Momento publicado")
             onSuccess()
             return
         }
@@ -4352,7 +4352,7 @@ class FamilyViewModel(
                 }
                 publishedDraftIdsInSession.clear()
                 _statusPublishState.value = StatusPublishUiState.Idle
-                showMessage("Estado publicado")
+                showMessage("Momento publicado")
                 onSuccess()
             } catch (e: CancellationException) {
                 _statusPublishState.value = StatusPublishUiState.Idle
@@ -4382,7 +4382,7 @@ class FamilyViewModel(
                     }
                     _statusPublishState.value = StatusPublishUiState.Publishing(StatusComposerMode.TEXT, 0f)
                     if (!isNetworkConnected()) {
-                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu estado no se perdió.")
+                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu momento no se perdió.")
                         return false
                     }
                     val now = System.currentTimeMillis()
@@ -4435,7 +4435,7 @@ class FamilyViewModel(
                     }
                     _statusPublishState.value = StatusPublishUiState.Publishing(StatusComposerMode.PHOTO, 0.48f)
                     if (!isNetworkConnected()) {
-                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu estado no se perdió.")
+                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu momento no se perdió.")
                         return false
                     }
                     val now = System.currentTimeMillis()
@@ -4486,7 +4486,7 @@ class FamilyViewModel(
                         _mediaTransferProgress.value = _mediaTransferProgress.value - statusId
                         _statusPublishState.value = StatusPublishUiState.Error(
                             err.localizedMessage?.takeIf { it.isNotBlank() }
-                                ?: "No se pudo procesar el video del estado."
+                                ?: "No se pudo procesar el video del momento."
                         )
                         return false
                     }
@@ -4502,7 +4502,7 @@ class FamilyViewModel(
                     _mediaTransferProgress.value = _mediaTransferProgress.value + (statusId to 0.14f)
                     if (!isNetworkConnected()) {
                         _mediaTransferProgress.value = _mediaTransferProgress.value - statusId
-                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu estado no se perdió.")
+                        _statusPublishState.value = StatusPublishUiState.Error("Sin conexión. Tu momento no se perdió.")
                         return false
                     }
 
@@ -4658,14 +4658,14 @@ class FamilyViewModel(
                     )
                     _mediaTransferProgress.value = _mediaTransferProgress.value - status.id
                     writeRes.onSuccess(onReady).onFailure {
-                        val msg = "No se pudo preparar el video del estado."
+                        val msg = "No se pudo preparar el video del momento."
                         showMessage(msg)
                         onError(msg)
                     }
                 }.onFailure { err ->
                     _mediaTransferProgress.value = _mediaTransferProgress.value - status.id
                     val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "No se pudo descargar el video del estado."
+                        ?: "No se pudo descargar el video del momento."
                     showMessage(msg)
                     onError(msg)
                 }
@@ -4679,7 +4679,7 @@ class FamilyViewModel(
                 )
                 _mediaTransferProgress.value = _mediaTransferProgress.value - status.id
                 writeRes.onSuccess(onReady).onFailure {
-                    val msg = "No se pudo reproducir el video del estado."
+                    val msg = "No se pudo reproducir el video del momento."
                     showMessage(msg)
                     onError(msg)
                 }

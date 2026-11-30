@@ -1152,8 +1152,8 @@ fun FamilyHelpScreen(
             ),
             FamilyHelpFaqItem(
                 icon = Icons.Outlined.AutoAwesome,
-                question = "¿Cómo publico un estado con foto, video o música?",
-                answer = "Abre la pestaña Novedades y toca el botón para crear un estado. Puedes escribir un texto, elegir una foto o video de hasta 30 segundos, añadir stickers y seleccionar una canción antes de publicarlo. Tus estados se ven durante 24 horas."
+                question = "¿Cómo publico un momento con foto, video o música?",
+                answer = "Abre la pestaña Momentos y toca el botón para crear un momento. Puedes escribir un texto, elegir una foto o video de hasta 30 segundos, añadir stickers y seleccionar una canción antes de publicarlo. Tus momentos se ven durante 24 horas."
             ),
             FamilyHelpFaqItem(
                 icon = Icons.Outlined.Call,
