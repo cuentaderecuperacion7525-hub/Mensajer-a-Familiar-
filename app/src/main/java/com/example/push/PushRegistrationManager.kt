@@ -24,6 +24,10 @@ object PushRegistrationManager {
     @Volatile
     private var lastRegisteredSignature: String? = null
 
+    fun resetRegistrationCache() {
+        lastRegisteredSignature = null
+    }
+
     fun topicForFamily(familyId: String): String {
         val sanitized = familyId.replace(Regex("[^a-zA-Z0-9_\\-%.~]"), "_")
         return "famichat_$sanitized"
@@ -35,7 +39,9 @@ object PushRegistrationManager {
         cloudRepo: FamilyCloudRepository,
         prefs: PreferencesManager,
         familyId: String,
-        memberId: String
+        memberId: String,
+        callerUid: String? = null,
+        forceServerCheck: Boolean = false
     ): String? {
         val cachedToken = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
         val token = runCatching { Firebase.messaging.token.await() }
@@ -48,9 +54,14 @@ object PushRegistrationManager {
                 prefs.setFcmToken(token)
             }
             val signature = "$familyId::$memberId::$token"
-            if (lastRegisteredSignature != signature) {
+            if (forceServerCheck || lastRegisteredSignature != signature) {
                 val registered = runCatching {
-                    cloudRepo.registerMemberFcmToken(familyId, memberId, token).isSuccess
+                    cloudRepo.registerMemberFcmToken(
+                        familyId = familyId,
+                        memberId = memberId,
+                        token = token,
+                        callerUid = callerUid
+                    ).isSuccess
                 }.getOrDefault(false)
                 if (registered) {
                     lastRegisteredSignature = signature
@@ -70,6 +81,7 @@ object PushRegistrationManager {
         familyId: String,
         memberId: String
     ) {
+        resetRegistrationCache()
         val token = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
             ?: runCatching { Firebase.messaging.token.await() }.getOrNull()
         if (!token.isNullOrBlank()) {
@@ -90,7 +102,7 @@ object PushRegistrationManager {
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = PeriodicWorkRequestBuilder<FamiChatBackgroundSyncWorker>(
-            30,
+            15,
             TimeUnit.MINUTES
         )
             .setConstraints(constraints)
@@ -135,6 +147,7 @@ object PushRegistrationManager {
     }
 
     fun cancelBackgroundSync(context: Context) {
+        resetRegistrationCache()
         stopRealtimeService(context)
         runCatching {
             val wm = WorkManager.getInstance(context.applicationContext)

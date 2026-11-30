@@ -1,5 +1,17 @@
 # Novedades de FamiChat
 
+## 2.8.88
+- Refuerzo de Firebase Cloud Messaging y configuración del sistema para notificaciones con la app cerrada o en segundo plano:
+  - Inicialización automática de los canales de notificaciones al arrancar cualquier proceso de la aplicación y configuración completa de iconos, color y canal predeterminado de FCM.
+  - Declaración explícita de permisos de activación en segundo plano (`WAKE_LOCK` y `VIBRATE`) y continuidad del servicio de mensajería en el manifiesto.
+  - Actualización en vivo del estado del permiso de notificaciones al regresar desde Ajustes del teléfono.
+
+## 2.8.87
+- Corrección en notificaciones al tener la aplicación cerrada o minimizada:
+  - Las alertas push ahora muestran la notificación de inmediato en pantalla antes de confirmar la entrega en segundo plano, evitando retrasos o bloqueos cuando el teléfono está en ahorro de batería.
+  - Se corrigió el registro del dispositivo en la nube para validar y reparar automáticamente el token de avisos tras liberar perfiles, reiniciar el teléfono o instalar una actualización.
+  - Se reforzó la verificación automática en segundo plano al minimizar la aplicación para que no se pierda ningún mensaje ni llamada familiar.
+
 ## 2.8.86
 - Protección de perfil por dispositivo único:
   - Cada perfil familiar ahora queda vinculado al teléfono donde se abre para proteger la privacidad de sus chats y evita que otro integrante entre por error desde otro celular mostrando el aviso **"En uso"**.

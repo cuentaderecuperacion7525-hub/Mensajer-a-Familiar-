@@ -1015,6 +1015,7 @@ class FamilyViewModel(
                                     serverMembers,
                                     preserveMemberId = savedMemberId
                                 )
+                                syncPushAndBackgroundWork(savedFamilyId, savedMemberId, forceServerCheck = true)
                             }
                         }
                     } else {
@@ -1027,6 +1028,7 @@ class FamilyViewModel(
                         cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
                         cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
                         cloudRepo.syncJoiningChats(targetFamId, currentUserId)
+                        syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
                     }
                     return@launch
                 }
@@ -1112,6 +1114,7 @@ class FamilyViewModel(
                                             serverMembers,
                                             preserveMemberId = savedMemberId
                                         )
+                                        syncPushAndBackgroundWork(savedFamilyId, savedMemberId, forceServerCheck = true)
                                     }
                                 }
                             } else {
@@ -1125,6 +1128,7 @@ class FamilyViewModel(
                                 cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
                                 cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
                                 cloudRepo.syncJoiningChats(targetFamId, currentUserId)
+                                syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
                             }
                         }
                         return@launch
@@ -1229,7 +1233,7 @@ class FamilyViewModel(
                             withTimeoutOrNull(2_000L) {
                                 activeMember.first { it?.id == savedMemberId }
                             }
-                            syncPushAndBackgroundWork(resolvedFamilyId, savedMemberId)
+                            syncPushAndBackgroundWork(resolvedFamilyId, savedMemberId, forceServerCheck = true)
                             if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId)) {
                                 startPresenceHeartbeat()
                             }
@@ -1806,12 +1810,13 @@ class FamilyViewModel(
         _isAppForeground.value = inForeground
         com.example.push.FamiChatAppRuntimeState.isAppForeground = inForeground
         if (inForeground) {
+            val famId = _activeFamilyId.value
             val memberId = _activeMemberId.value
             if (memberId != null && isShowLastSeenEnabledFor(memberId)) {
                 startPresenceHeartbeat()
             }
-            if (_activeFamilyId.value != null && memberId != null && notificationsEnabled.value && realtimeBackgroundServiceEnabled.value) {
-                PushRegistrationManager.startRealtimeService(appContext)
+            if (famId != null && memberId != null && notificationsEnabled.value) {
+                syncPushAndBackgroundWork(famId, memberId, forceServerCheck = false)
             } else {
                 PushRegistrationManager.stopRealtimeService(appContext)
             }
@@ -1823,16 +1828,27 @@ class FamilyViewModel(
             if (notificationsEnabled.value) {
                 if (realtimeBackgroundServiceEnabled.value) {
                     PushRegistrationManager.startRealtimeService(appContext)
-                    PushRegistrationManager.scheduleBackgroundCheckOnStop(appContext)
                 } else {
                     PushRegistrationManager.stopRealtimeService(appContext)
                 }
+                PushRegistrationManager.scheduleBackgroundCheckOnStop(appContext)
                 PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
             }
             val raw = rawMembers.value.find { it.id == memberId }
             val awayLabel = offlineStatusLabelFor(raw?.lastSeenText.orEmpty())
             viewModelScope.launch {
                 withContext(NonCancellable) {
+                    if (notificationsEnabled.value) {
+                        PushRegistrationManager.syncFcmTokenAndTopic(
+                            context = appContext,
+                            cloudRepo = cloudRepo,
+                            prefs = prefs,
+                            familyId = famId,
+                            memberId = memberId,
+                            callerUid = currentUserId,
+                            forceServerCheck = false
+                        )
+                    }
                     cloudRepo.updateMemberPresence(
                         familyId = famId,
                         memberId = memberId,
@@ -1848,7 +1864,11 @@ class FamilyViewModel(
         }
     }
 
-    private fun syncPushAndBackgroundWork(familyId: String, memberId: String) {
+    private fun syncPushAndBackgroundWork(
+        familyId: String,
+        memberId: String,
+        forceServerCheck: Boolean = false
+    ) {
         viewModelScope.launch {
             if (notificationsEnabled.value) {
                 if (realtimeBackgroundServiceEnabled.value) {
@@ -1856,7 +1876,15 @@ class FamilyViewModel(
                 } else {
                     PushRegistrationManager.stopRealtimeService(appContext)
                 }
-                PushRegistrationManager.syncFcmTokenAndTopic(appContext, cloudRepo, prefs, familyId, memberId)
+                PushRegistrationManager.syncFcmTokenAndTopic(
+                    context = appContext,
+                    cloudRepo = cloudRepo,
+                    prefs = prefs,
+                    familyId = familyId,
+                    memberId = memberId,
+                    callerUid = currentUserId,
+                    forceServerCheck = forceServerCheck
+                )
                 PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
             }
         }
@@ -2008,7 +2036,7 @@ class FamilyViewModel(
             if (_isAppForeground.value && allowPresence) {
                 startPresenceHeartbeat()
             }
-            syncPushAndBackgroundWork(famId, memberId)
+            syncPushAndBackgroundWork(famId, memberId, forceServerCheck = true)
         }
     }
 
@@ -2131,7 +2159,15 @@ class FamilyViewModel(
                     } else {
                         PushRegistrationManager.stopRealtimeService(appContext)
                     }
-                    PushRegistrationManager.syncFcmTokenAndTopic(appContext, cloudRepo, prefs, famId, memberId)
+                    PushRegistrationManager.syncFcmTokenAndTopic(
+                        context = appContext,
+                        cloudRepo = cloudRepo,
+                        prefs = prefs,
+                        familyId = famId,
+                        memberId = memberId,
+                        callerUid = currentUserId,
+                        forceServerCheck = true
+                    )
                     PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
                 }
             } else {
@@ -3740,7 +3776,7 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value
         val memberId = _activeMemberId.value
         if (famId != null && memberId != null) {
-            syncPushAndBackgroundWork(famId, memberId)
+            syncPushAndBackgroundWork(famId, memberId, forceServerCheck = true)
         }
         FamiChatNotificationHelper.notifyNewMessage(
             context = appContext,

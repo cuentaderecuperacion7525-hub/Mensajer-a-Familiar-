@@ -106,6 +106,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -151,6 +152,9 @@ import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.StatusComposerMode
 import com.example.ui.viewmodel.StatusPublishRequest
 import com.example.ui.viewmodel.StatusPublishUiState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.util.AppReleaseInfo
 import com.example.util.AppUpdateUiState
 import com.example.util.FamiChatNotificationHelper
@@ -224,6 +228,7 @@ fun MainHomeScreen(
     onToggleFavoriteMusicTrack: (StatusMusicTrack) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val isImeVisible = WindowInsets.isImeVisible
@@ -294,12 +299,21 @@ fun MainHomeScreen(
     var hasNotifPermission by remember {
         mutableStateOf(FamiChatNotificationHelper.canPostNotifications(context))
     }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPermission = FamiChatNotificationHelper.canPostNotifications(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var notifBannerDismissed by rememberSaveable { mutableStateOf(false) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { granted ->
-            hasNotifPermission = granted
-            if (granted) onToggleNotifications(true)
+            hasNotifPermission = granted || FamiChatNotificationHelper.canPostNotifications(context)
+            if (hasNotifPermission) onToggleNotifications(true)
         }
     )
 

@@ -794,13 +794,17 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
     suspend fun registerMemberFcmToken(
         familyId: String,
         memberId: String,
-        token: String
+        token: String,
+        callerUid: String? = null
     ): Result<Unit> {
         val cleanToken = token.trim()
         if (cleanToken.isBlank()) return Result.success(Unit)
         val docRef = familyRef(familyId).collection("members").document(memberId)
-        return try {
-            val snap = docRef.get().await()
+
+        suspend fun attemptRegister(): Result<Unit> {
+            val snap = runCatching {
+                withTimeoutOrNull(5_000L) { docRef.get(Source.SERVER).await() }
+            }.getOrNull() ?: docRef.get().await()
             if (!snap.exists()) return Result.success(Unit)
             val existingTokens = (snap.get("fcmTokens") as? List<*>)
                 ?.mapNotNull { it as? String }
@@ -815,10 +819,27 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Result.success(Unit)
+            return Result.success(Unit)
+        }
+
+        return try {
+            attemptRegister()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsErr = e.unwrapFirestoreException()
+            if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !callerUid.isNullOrBlank()) {
+                val healed = runCatching {
+                    docRef.update(
+                        mapOf(
+                            "memberUids" to FieldValue.arrayUnion(callerUid),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    attemptRegister().getOrThrow()
+                }
+                if (healed.isSuccess) return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }
@@ -980,14 +1001,21 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun fetchMembersOnce(familyId: String, uid: String): List<FamilyMemberEntity> {
+    suspend fun fetchMembersOnce(
+        familyId: String,
+        uid: String,
+        fromServer: Boolean = false
+    ): List<FamilyMemberEntity> {
         return try {
-            familyRef(familyId).collection("members")
+            val query = familyRef(familyId).collection("members")
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
-                .documents
-                .mapNotNull(FirestoreMappers::toMember)
+            val snap = if (fromServer) {
+                runCatching { withTimeoutOrNull(6_000L) { query.get(Source.SERVER).await() } }.getOrNull()
+                    ?: query.get().await()
+            } else {
+                query.get().await()
+            }
+            snap.documents.mapNotNull(FirestoreMappers::toMember)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -995,14 +1023,21 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun fetchChatsOnce(familyId: String, uid: String): List<ChatThreadEntity> {
+    suspend fun fetchChatsOnce(
+        familyId: String,
+        uid: String,
+        fromServer: Boolean = false
+    ): List<ChatThreadEntity> {
         return try {
-            familyRef(familyId).collection("chats")
+            val query = familyRef(familyId).collection("chats")
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
-                .documents
-                .mapNotNull(FirestoreMappers::toChatThread)
+            val snap = if (fromServer) {
+                runCatching { withTimeoutOrNull(6_000L) { query.get(Source.SERVER).await() } }.getOrNull()
+                    ?: query.get().await()
+            } else {
+                query.get().await()
+            }
+            snap.documents.mapNotNull(FirestoreMappers::toChatThread)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1010,13 +1045,21 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun fetchMessagesOnce(familyId: String, uid: String): List<ChatMessageEntity> {
+    suspend fun fetchMessagesOnce(
+        familyId: String,
+        uid: String,
+        fromServer: Boolean = false
+    ): List<ChatMessageEntity> {
         return try {
-            familyRef(familyId).collection("messages")
+            val query = familyRef(familyId).collection("messages")
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
-                .documents
+            val snap = if (fromServer) {
+                runCatching { withTimeoutOrNull(6_000L) { query.get(Source.SERVER).await() } }.getOrNull()
+                    ?: query.get().await()
+            } else {
+                query.get().await()
+            }
+            snap.documents
                 .mapNotNull(FirestoreMappers::toChatMessage)
                 .sortedBy { it.timestamp }
         } catch (e: CancellationException) {
@@ -1026,13 +1069,21 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun fetchCallsOnce(familyId: String, uid: String): List<CallRecordEntity> {
+    suspend fun fetchCallsOnce(
+        familyId: String,
+        uid: String,
+        fromServer: Boolean = false
+    ): List<CallRecordEntity> {
         return try {
-            familyRef(familyId).collection("calls")
+            val query = familyRef(familyId).collection("calls")
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
-                .documents
+            val snap = if (fromServer) {
+                runCatching { withTimeoutOrNull(6_000L) { query.get(Source.SERVER).await() } }.getOrNull()
+                    ?: query.get().await()
+            } else {
+                query.get().await()
+            }
+            snap.documents
                 .mapNotNull(FirestoreMappers::toCallRecord)
                 .sortedByDescending { it.timestamp }
         } catch (e: CancellationException) {

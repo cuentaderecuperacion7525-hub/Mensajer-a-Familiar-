@@ -41,17 +41,23 @@ class FamiChatBackgroundSyncWorker(
         val meId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return Result.success()
 
         val repo = FamilyCloudRepository(appContext)
-        if (prefs.fcmTokenFlow.first().isNullOrBlank()) {
-            PushRegistrationManager.syncFcmTokenAndTopic(appContext, repo, prefs, famId, meId)
-        }
-
         val isImmediateCheck = inputData.getBoolean(KEY_IS_IMMEDIATE_CHECK, false)
+        PushRegistrationManager.syncFcmTokenAndTopic(
+            context = appContext,
+            cloudRepo = repo,
+            prefs = prefs,
+            familyId = famId,
+            memberId = meId,
+            callerUid = uid,
+            forceServerCheck = !isImmediateCheck
+        )
+
         val now = System.currentTimeMillis()
         val savedLastTs = prefs.lastNotifiedTimestampFlow.first()
         val mutedChatIds = prefs.mutedChatIdsFlow.first()
         val cutoffTs = if (savedLastTs > 0L) savedLastTs else (now - 120_000L)
 
-        val chats = repo.fetchChatsOnce(famId, uid)
+        val chats = repo.fetchChatsOnce(famId, uid, fromServer = true)
         val chatMap = chats.associateBy { it.id }
 
         val hasNewChatActivity = chats.any { chat ->
@@ -61,8 +67,8 @@ class FamiChatBackgroundSyncWorker(
                 chat.updatedAt > cutoffTs
         }
 
-        val messages = if (hasNewChatActivity) repo.fetchMessagesOnce(famId, uid) else emptyList()
-        val calls = if (isImmediateCheck) repo.fetchCallsOnce(famId, uid) else emptyList()
+        val messages = if (hasNewChatActivity) repo.fetchMessagesOnce(famId, uid, fromServer = true) else emptyList()
+        val calls = if (isImmediateCheck) repo.fetchCallsOnce(famId, uid, fromServer = true) else emptyList()
 
         val activeRingingCall = calls.firstOrNull { call ->
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
@@ -85,7 +91,7 @@ class FamiChatBackgroundSyncWorker(
         }
 
         val memberMap = if (unreadNewMessages.isNotEmpty() || activeRingingCall != null) {
-            repo.fetchMembersOnce(famId, uid).associateBy { it.id }
+            repo.fetchMembersOnce(famId, uid, fromServer = true).associateBy { it.id }
         } else {
             emptyMap()
         }
@@ -101,6 +107,10 @@ class FamiChatBackgroundSyncWorker(
             ) {
                 repo.markMessageDeliveredToRecipient(famId, msg.id)
             }
+        }
+
+        if (FamiChatAppRuntimeState.isAppForeground) {
+            return Result.success()
         }
 
         var maxNotifiedTs = savedLastTs

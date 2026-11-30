@@ -83,7 +83,8 @@ object FamiChatNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, CHANNEL_REALTIME_SYNC)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle("FamiChat activo")
             .setContentText("Recibiendo mensajes en tiempo real")
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -122,7 +123,8 @@ object FamiChatNotificationHelper {
 
         val title = if (isGroup) "$senderName en $chatTitle" else senderName
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -163,7 +165,8 @@ object FamiChatNotificationHelper {
         val title = if (isVideo) "Videollamada entrante" else "Llamada entrante"
         val body = "$callerName te está llamando en FamiChat"
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_MAX)

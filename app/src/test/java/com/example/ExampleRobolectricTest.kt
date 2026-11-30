@@ -4680,10 +4680,90 @@ class ExampleRobolectricTest {
     assertEquals(listOf("m_esposa"), releasedIds)
     composeTestRule.onNodeWithTag("release_device_confirm_dialog").assertDoesNotExist()
   }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `fcm messaging service posts background message notification immediately even without foreground service`() = kotlinx.coroutines.test.runTest {
+    val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val prefs = com.example.data.local.PreferencesManager(context)
+    prefs.setNotificationsEnabled(true)
+    prefs.saveSelectedSession(
+      familyId = "fam_test",
+      memberId = "m_mama",
+      members = listOf(
+        sampleMember(id = "m_papa", name = "José Manuel", isAdmin = true),
+        sampleMember(id = "m_mama", name = "Tila del Carmen", isAdmin = false)
+      )
+    )
+    com.example.push.FamiChatAppRuntimeState.isAppForeground = false
+
+    val service = org.robolectric.Robolectric.setupService(com.example.push.FamiChatMessagingService::class.java)
+    val remoteMessage = com.google.firebase.messaging.RemoteMessage.Builder("123456@fcm.googleapis.com")
+      .setMessageId("rm_1")
+      .setData(
+        mapOf(
+          "type" to "message",
+          "messageId" to "msg_bg_1",
+          "chatId" to "chat_direct_1",
+          "chatTitle" to "José Manuel",
+          "senderId" to "m_papa",
+          "senderName" to "José Manuel",
+          "body" to "Hola, ¿ya viste esto?",
+          "isGroup" to "false",
+          "targetMemberIds" to "m_mama",
+          "timestamp" to "1764490000000"
+        )
+      )
+      .build()
+
+    service.onMessageReceived(remoteMessage)
+
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val shadowNm = org.robolectric.Shadows.shadowOf(nm)
+    val posted = shadowNm.allNotifications
+    assertTrue("Expected FCM notification to be posted immediately in background", posted.isNotEmpty())
+    val contentTitle = posted.first().extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()
+    val contentText = posted.first().extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+    assertEquals("José Manuel", contentTitle)
+    assertEquals("Hola, ¿ya viste esto?", contentText)
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `fcm manifest services permissions metadata and notification channels are properly configured`() {
+    val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+    assertTrue(context is com.example.FamiChatApplication)
+
+    val pm = context.packageManager
+    val pkgInfo = pm.getPackageInfo(
+      context.packageName,
+      android.content.pm.PackageManager.GET_PERMISSIONS or
+        android.content.pm.PackageManager.GET_SERVICES or
+        android.content.pm.PackageManager.GET_RECEIVERS or
+        android.content.pm.PackageManager.GET_META_DATA
+    )
+    val permissions = pkgInfo.requestedPermissions?.toSet().orEmpty()
+    assertTrue(permissions.contains(android.Manifest.permission.POST_NOTIFICATIONS))
+    assertTrue(permissions.contains(android.Manifest.permission.WAKE_LOCK))
+    assertTrue(permissions.contains(android.Manifest.permission.VIBRATE))
+    assertTrue(permissions.contains(android.Manifest.permission.RECEIVE_BOOT_COMPLETED))
+    assertTrue(permissions.contains(android.Manifest.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING))
+
+    val appInfo = pm.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA)
+    val meta = appInfo.metaData
+    assertNotNull(meta)
+    assertEquals("famichat_messages", meta.getString("com.google.firebase.messaging.default_notification_channel_id"))
+    assertEquals(R.drawable.ic_stat_famichat, meta.getInt("com.google.firebase.messaging.default_notification_icon"))
+    assertTrue(meta.getBoolean("firebase_messaging_auto_init_enabled"))
+
+    val messagingIntent = android.content.Intent("com.google.firebase.MESSAGING_EVENT").setPackage(context.packageName)
+    val resolvedServices = pm.queryIntentServices(messagingIntent, 0)
+    assertTrue(resolvedServices.any { it.serviceInfo.name == com.example.push.FamiChatMessagingService::class.java.name })
+
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_MESSAGES))
+    assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_CALLS))
+    assertNotNull(nm.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_REALTIME_SYNC))
+  }
 }
-
-
-
-
-
-

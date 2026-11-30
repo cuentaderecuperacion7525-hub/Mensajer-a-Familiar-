@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">FamiChat</string>
+    <string name="default_notification_channel_id" translatable="false">famichat_messages</string>
 </resources>

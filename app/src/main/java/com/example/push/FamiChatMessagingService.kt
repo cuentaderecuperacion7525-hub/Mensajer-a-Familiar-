@@ -2,6 +2,7 @@ package com.example.push
 
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
+import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
 import com.example.util.MessageFormatter
 import com.google.firebase.Firebase
@@ -15,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class FamiChatMessagingService : FirebaseMessagingService() {
 
@@ -26,16 +28,29 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         if (token.isBlank()) return
         val appContext = applicationContext
         val prefs = PreferencesManager(appContext)
+        PushRegistrationManager.resetRegistrationCache()
         serviceScope.launch {
             prefs.setFcmToken(token)
-            val currentUid = Firebase.auth.currentUser?.uid ?: return@launch
+            val currentUid = Firebase.auth.currentUser?.uid
+                ?: withTimeoutOrNull(2_000L) {
+                    Firebase.auth.authStateFlow().first { it != null }?.uid
+                }
+                ?: return@launch
             val snapshot = prefs.readInitialSessionSnapshotSync()
             val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first() ?: return@launch
             val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return@launch
             if (currentUid.isNotBlank()) {
                 val repo = FamilyCloudRepository(appContext)
-                repo.registerMemberFcmToken(famId, memberId, token)
-                PushRegistrationManager.syncFcmTokenAndTopic(appContext, repo, prefs, famId, memberId)
+                repo.registerMemberFcmToken(famId, memberId, token, callerUid = currentUid)
+                PushRegistrationManager.syncFcmTokenAndTopic(
+                    context = appContext,
+                    cloudRepo = repo,
+                    prefs = prefs,
+                    familyId = famId,
+                    memberId = memberId,
+                    callerUid = currentUid,
+                    forceServerCheck = true
+                )
             }
         }
     }
@@ -47,10 +62,12 @@ class FamiChatMessagingService : FirebaseMessagingService() {
 
         val snapshot = prefs.readInitialSessionSnapshotSync()
         val (notifEnabled, activeMemberId, mutedChatIds) = runBlocking {
-            val enabled = prefs.notificationsEnabledFlow.first()
-            val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
-            val muted = prefs.mutedChatIdsFlow.first()
-            Triple(enabled, memberId, muted)
+            withTimeoutOrNull(2_000L) {
+                val enabled = prefs.notificationsEnabledFlow.first()
+                val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
+                val muted = prefs.mutedChatIdsFlow.first()
+                Triple(enabled, memberId, muted)
+            } ?: Triple(true, snapshot?.activeMemberId, emptySet())
         }
         if (!notifEnabled) return
 
@@ -108,26 +125,36 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val isGroup = data["isGroup"] == "true"
         val msgTimestamp = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
 
-        runBlocking {
-            prefs.updateLastNotifiedTimestampIfNewer(msgTimestamp)
-            val famId = prefs.activeFamilyIdFlow.first()
-            if (!famId.isNullOrBlank() && messageId.isNotBlank()) {
-                val repo = FamilyCloudRepository(appContext)
-                repo.markMessageDeliveredToRecipient(famId, messageId)
-            }
+        val shouldNotify = !mutedChatIds.contains(chatId) && !FamiChatAppRuntimeState.isAppForeground
+        if (shouldNotify) {
+            FamiChatNotificationHelper.notifyNewMessage(
+                context = appContext,
+                chatId = chatId,
+                chatTitle = chatTitle,
+                senderName = senderName,
+                body = body,
+                isGroup = isGroup
+            )
         }
 
-        if (mutedChatIds.contains(chatId)) return
-        if (FamiChatAppRuntimeState.isAppForeground) return
-
-        FamiChatNotificationHelper.notifyNewMessage(
-            context = appContext,
-            chatId = chatId,
-            chatTitle = chatTitle,
-            senderName = senderName,
-            body = body,
-            isGroup = isGroup
-        )
+        runBlocking {
+            runCatching {
+                withTimeoutOrNull(800L) {
+                    prefs.updateLastNotifiedTimestampIfNewer(msgTimestamp)
+                }
+            }
+            val famId = snapshot?.activeFamilyId ?: withTimeoutOrNull(800L) {
+                prefs.activeFamilyIdFlow.first()
+            }
+            if (!famId.isNullOrBlank() && messageId.isNotBlank()) {
+                runCatching {
+                    withTimeoutOrNull(3_000L) {
+                        val repo = FamilyCloudRepository(appContext)
+                        repo.markMessageDeliveredToRecipient(famId, messageId)
+                    }
+                }
+            }
+        }
     }
 
     override fun onDestroy() {

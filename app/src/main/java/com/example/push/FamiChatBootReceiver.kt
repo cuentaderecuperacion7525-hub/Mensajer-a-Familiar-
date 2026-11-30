@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.data.local.PreferencesManager
+import com.example.data.remote.FamilyCloudRepository
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +35,18 @@ class FamiChatBootReceiver : BroadcastReceiver() {
                 val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first()
                 val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
                 if (notifEnabled && !famId.isNullOrBlank() && !memberId.isNullOrBlank()) {
+                    val repo = FamilyCloudRepository(appContext)
+                    PushRegistrationManager.syncFcmTokenAndTopic(
+                        context = appContext,
+                        cloudRepo = repo,
+                        prefs = prefs,
+                        familyId = famId,
+                        memberId = memberId,
+                        callerUid = uid,
+                        forceServerCheck = true
+                    )
                     PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
+                    PushRegistrationManager.scheduleBackgroundCheckOnStop(appContext)
                     if (keepRealtimeService) {
                         FamiChatRealtimeService.start(appContext)
                     } else {
