@@ -51,6 +51,10 @@ class WebRtcCallManager(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    private var proximityWakeLock: android.os.PowerManager.WakeLock? = null
+
     private var eglBase: EglBase? = null
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
@@ -67,6 +71,9 @@ class WebRtcCallManager(
 
     private var boundLocalRenderer: SurfaceViewRenderer? = null
     private var boundRemoteRenderer: SurfaceViewRenderer? = null
+    private val initializedRenderers = java.util.Collections.newSetFromMap(
+        java.util.WeakHashMap<SurfaceViewRenderer, Boolean>()
+    )
 
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
     private var remoteDescriptionSet = false
@@ -75,6 +82,7 @@ class WebRtcCallManager(
 
     private var isCallerRole: Boolean = false
     private var currentIsVideoCall: Boolean = false
+    private var currentIsSpeakerOn: Boolean = false
     private var onOfferCreatedCallback: ((String) -> Unit)? = null
     private var iceRestartCount: Int = 0
     private var lastIceRestartAtMs: Long = 0L
@@ -89,6 +97,9 @@ class WebRtcCallManager(
     private val _isFrontCamera = MutableStateFlow(true)
     val isFrontCamera: StateFlow<Boolean> = _isFrontCamera.asStateFlow()
 
+    private val _isCameraStreaming = MutableStateFlow(false)
+    val isCameraStreaming: StateFlow<Boolean> = _isCameraStreaming.asStateFlow()
+
     companion object {
         @Volatile
         private var factoryInitialized = false
@@ -100,14 +111,16 @@ class WebRtcCallManager(
         const val VIDEO_MIN_BITRATE_BPS = 250_000
         const val AUDIO_MAX_BITRATE_BPS = 48_000
 
-        private const val MAX_ICE_RESTARTS = 3
-        private const val ICE_RESTART_COOLDOWN_MS = 8_000L
-        private const val DISCONNECT_RECOVERY_DELAY_MS = 3_500L
+        private const val MAX_ICE_RESTARTS = 12
+        private const val ICE_RESTART_COOLDOWN_MS = 6_000L
+        private const val DISCONNECT_RECOVERY_DELAY_MS = 2_500L
 
         private val STUN_SERVERS = listOf(
             "stun:stun.l.google.com:19302",
             "stun:stun1.l.google.com:19302",
             "stun:stun2.l.google.com:19302",
+            "stun:stun3.l.google.com:19302",
+            "stun:stun4.l.google.com:19302",
             "stun:openrelay.metered.ca:80"
         )
 
@@ -214,7 +227,7 @@ class WebRtcCallManager(
         customTurnCredential = credential.trim().ifBlank { PreferencesManager.DEFAULT_TURN_CREDENTIAL }
     }
 
-    private fun ensureFactoryReady(): Boolean {
+    fun ensureFactoryReady(): Boolean {
         if (peerConnectionFactory != null && eglBase != null) return true
         return try {
             synchronized(WebRtcCallManager::class.java) {
@@ -247,24 +260,102 @@ class WebRtcCallManager(
         }
     }
 
+    private fun acquireLocks(isVideoCall: Boolean) {
+        try {
+            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            if (pm != null && wakeLock == null) {
+                wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FamiChat::CallWakeLock").apply {
+                    setReferenceCounted(false)
+                    acquire(4 * 60 * 60 * 1000L) // 4 hours safeguard
+                }
+            }
+            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            if (wm != null && wifiLock == null) {
+                wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "FamiChat::CallWifiLock").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+            if (!isVideoCall && pm != null && proximityWakeLock == null) {
+                if (pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                    proximityWakeLock = pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "FamiChat::ProximityWakeLock").apply {
+                        setReferenceCounted(false)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseLocks() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+        } catch (_: Throwable) {}
+        try {
+            wifiLock?.let { if (it.isHeld) it.release() }
+            wifiLock = null
+        } catch (_: Throwable) {}
+        try {
+            proximityWakeLock?.let { if (it.isHeld) it.release() }
+            proximityWakeLock = null
+        } catch (_: Throwable) {}
+    }
+
+    private fun initRenderer(renderer: SurfaceViewRenderer, egl: EglBase, isLocal: Boolean) {
+        if (!initializedRenderers.contains(renderer)) {
+            try {
+                renderer.init(egl.eglBaseContext, null)
+                renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                renderer.setEnableHardwareScaler(true)
+                if (isLocal) {
+                    renderer.setZOrderMediaOverlay(true)
+                    renderer.setMirror(_isFrontCamera.value)
+                }
+                initializedRenderers.add(renderer)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun configureAudioRouting(enableSpeaker: Boolean) {
         try {
+            currentIsSpeakerOn = enableSpeaker
             val am = audioManager ?: return
             am.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
+                    .setOnAudioFocusChangeListener { focusChange ->
+                        if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            try {
+                                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                                setSpeakerphone(currentIsSpeakerOn)
+                            } catch (_: Throwable) {}
+                        }
+                    }
                     .build()
                 audioFocusRequest = req
                 am.requestAudioFocus(req)
             } else {
                 @Suppress("DEPRECATION")
-                am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                am.requestAudioFocus(
+                    { focusChange ->
+                        if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            try {
+                                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                                setSpeakerphone(currentIsSpeakerOn)
+                            } catch (_: Throwable) {}
+                        }
+                    },
+                    AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
             }
             setSpeakerphone(enableSpeaker)
         } catch (_: Throwable) {
@@ -273,6 +364,7 @@ class WebRtcCallManager(
 
     @Suppress("DEPRECATION")
     fun setSpeakerphone(enabled: Boolean) {
+        currentIsSpeakerOn = enabled
         try {
             val am = audioManager ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -306,6 +398,19 @@ class WebRtcCallManager(
                 }
                 am.isSpeakerphoneOn = enabled
             }
+
+            // Proximity sensor management for handset voice calls
+            try {
+                if (enabled || currentIsVideoCall) {
+                    if (proximityWakeLock?.isHeld == true) {
+                        proximityWakeLock?.release()
+                    }
+                } else {
+                    if (proximityWakeLock?.isHeld == false) {
+                        proximityWakeLock?.acquire()
+                    }
+                }
+            } catch (_: Throwable) {}
         } catch (_: Throwable) {
         }
     }
@@ -411,6 +516,7 @@ class WebRtcCallManager(
 
         currentIsVideoCall = isVideoCall
         configureAudioRouting(enableSpeaker = isVideoCall)
+        acquireLocks(isVideoCall = isVideoCall)
 
         val iceServers = buildList {
             STUN_SERVERS.forEach { stun ->
@@ -505,6 +611,7 @@ class WebRtcCallManager(
                         _hasRemoteVideo.value = true
                         mainHandler.post {
                             boundRemoteRenderer?.let { renderer ->
+                                eglBase?.let { egl -> initRenderer(renderer, egl, isLocal = false) }
                                 runCatching { track.addSink(renderer) }
                             }
                         }
@@ -568,8 +675,12 @@ class WebRtcCallManager(
 
                         runCatching {
                             capturer.startCapture(profile.width, profile.height, maxSupportedFps)
+                            _isCameraStreaming.value = true
                         }.onFailure {
-                            runCatching { capturer.startCapture(640, 480, 24) }
+                            runCatching {
+                                capturer.startCapture(640, 480, 24)
+                                _isCameraStreaming.value = true
+                            }
                         }
 
                         val vTrack = factory.createVideoTrack("FAMICHAT_VIDEO_0", vSource)
@@ -579,6 +690,7 @@ class WebRtcCallManager(
 
                         mainHandler.post {
                             boundLocalRenderer?.let { renderer ->
+                                initRenderer(renderer, egl, isLocal = true)
                                 runCatching { vTrack.addSink(renderer) }
                             }
                         }
@@ -818,48 +930,45 @@ class WebRtcCallManager(
     }
 
     fun bindLocalVideoRenderer(renderer: SurfaceViewRenderer) {
+        boundLocalRenderer = renderer
         mainHandler.post {
             try {
-                val egl = eglBase ?: return@post
-                if (boundLocalRenderer !== renderer) {
-                    boundLocalRenderer?.let { old -> runCatching { localVideoTrack?.removeSink(old) } }
-                    runCatching { renderer.release() }
-                    runCatching { renderer.init(egl.eglBaseContext, null) }
-                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                    renderer.setMirror(_isFrontCamera.value)
-                    renderer.setEnableHardwareScaler(true)
-                    renderer.setZOrderMediaOverlay(true)
-                    boundLocalRenderer = renderer
+                val egl = eglBase
+                if (egl != null) {
+                    initRenderer(renderer, egl, isLocal = true)
+                    localVideoTrack?.let { track ->
+                        runCatching { track.removeSink(renderer) }
+                        runCatching { track.addSink(renderer) }
+                    }
                 }
-                localVideoTrack?.addSink(renderer)
             } catch (_: Throwable) {
             }
         }
     }
 
     fun bindRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
+        boundRemoteRenderer = renderer
         mainHandler.post {
             try {
-                val egl = eglBase ?: return@post
-                if (boundRemoteRenderer !== renderer) {
-                    boundRemoteRenderer?.let { old -> runCatching { remoteVideoTrack?.removeSink(old) } }
-                    runCatching { renderer.release() }
-                    runCatching { renderer.init(egl.eglBaseContext, null) }
-                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                    renderer.setMirror(false)
-                    renderer.setEnableHardwareScaler(true)
-                    boundRemoteRenderer = renderer
+                val egl = eglBase
+                if (egl != null) {
+                    initRenderer(renderer, egl, isLocal = false)
+                    remoteVideoTrack?.let { track ->
+                        runCatching { track.removeSink(renderer) }
+                        runCatching { track.addSink(renderer) }
+                    }
                 }
-                remoteVideoTrack?.addSink(renderer)
             } catch (_: Throwable) {
             }
         }
     }
 
     private fun closeSessionInternal() {
+        releaseLocks()
         cancelPendingDisconnectRecovery()
         isCallerRole = false
         currentIsVideoCall = false
+        _isCameraStreaming.value = false
         onOfferCreatedCallback = null
         iceRestartCount = 0
         lastIceRestartAtMs = 0L
@@ -875,6 +984,9 @@ class WebRtcCallManager(
         try {
             boundLocalRenderer?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
             boundRemoteRenderer?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
+            boundLocalRenderer = null
+            boundRemoteRenderer = null
+            initializedRenderers.clear()
         } catch (_: Throwable) {
         }
 

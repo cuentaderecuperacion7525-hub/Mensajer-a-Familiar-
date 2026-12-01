@@ -140,7 +140,8 @@ data class ActiveCallUiState(
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
     val isCameraOn: Boolean = true,
-    val targetPhoneNumber: String = ""
+    val targetPhoneNumber: String = "",
+    val isMinimized: Boolean = false
 )
 
 data class VoiceRecordingState(
@@ -3827,6 +3828,7 @@ class FamilyViewModel(
             authorUid = currentUserId
         )
 
+        webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         _activeCall.value = ActiveCallUiState(
             callId = callId,
@@ -3883,6 +3885,7 @@ class FamilyViewModel(
         val meId = _activeMemberId.value ?: return
         voiceAudio.stopRingtone()
         val caller = members.value.find { it.id == call.callerId }
+        webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         _activeCall.value = ActiveCallUiState(
             callId = call.id,
@@ -4089,6 +4092,20 @@ class FamilyViewModel(
 
     fun switchCallCamera() {
         webRtcCallManager.switchCamera()
+    }
+
+    fun minimizeCall() {
+        val current = _activeCall.value ?: return
+        if (!current.isMinimized) {
+            _activeCall.value = current.copy(isMinimized = true)
+        }
+    }
+
+    fun maximizeCall() {
+        val current = _activeCall.value ?: return
+        if (current.isMinimized) {
+            _activeCall.value = current.copy(isMinimized = false)
+        }
     }
 
     fun endActiveCall() {

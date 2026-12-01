@@ -33,6 +33,7 @@ import com.example.data.model.CallType
 import com.example.data.model.FamilyMemberEntity
 import com.example.ui.screens.AdminDiagnosticsScreen
 import com.example.ui.screens.CallOverlayScreen
+import com.example.ui.screens.InAppFloatingCallOverlay
 import com.example.ui.screens.MainHomeScreen
 import com.example.ui.screens.NotificationSettingsScreen
 import com.example.ui.screens.ProfileSelectorScreen
@@ -480,8 +481,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `back navigation during active call asks confirmation and does not hang up without confirm`() {
+  fun `back navigation during active call minimizes call without hanging up and floating overlay allows maximize and end call`() {
     var ended = false
+    var minimized = false
     composeTestRule.setContent {
       CallOverlayScreen(
         callState = ActiveCallUiState(
@@ -498,25 +500,62 @@ class ExampleRobolectricTest {
         onToggleMute = {},
         onToggleSpeaker = {},
         onToggleCamera = {},
+        onMinimizeCall = { minimized = true },
         onEndCall = { ended = true }
       )
     }
     composeTestRule.waitForIdle()
 
-    // 1st back -> shows confirmation dialog, does NOT end call
+    // 1st back -> minimizes call so user can navigate the app, does NOT end call
     dispatchSystemBack()
-    composeTestRule.onNodeWithText("¿Salir de la llamada?").assertIsDisplayed()
+    assertTrue(minimized)
     assertFalse(ended)
 
-    // 2nd back while dialog is open -> closes dialog without ending call
-    dispatchSystemBack()
-    assertEquals(0, composeTestRule.onAllNodesWithText("¿Salir de la llamada?").fetchSemanticsNodes().size)
-    assertFalse(ended)
-
-    // Trigger back again and confirm "Colgar" -> ends call
-    dispatchSystemBack()
-    composeTestRule.onNodeWithTag("confirm_end_call_button").performClick()
+    // Trigger hangup button directly from full screen -> ends call
+    composeTestRule.onNodeWithTag("call_hangup_button").performClick()
     composeTestRule.waitForIdle()
+    assertTrue(ended)
+  }
+
+  @Test
+  fun `in app floating call overlay renders minimized call, supports maximize, mute and end call`() {
+    var maximized = false
+    var ended = false
+    var muted = false
+    val activeCall = ActiveCallUiState(
+      callId = "call_min",
+      chatId = "chat_1",
+      title = "Mamá",
+      avatarEmoji = "👩🏽",
+      avatarColorHex = "#6B4FD8",
+      callType = CallType.VIDEO,
+      isOutgoing = false,
+      isConnected = true,
+      durationSec = 45,
+      isMinimized = true
+    )
+
+    composeTestRule.setContent {
+      InAppFloatingCallOverlay(
+        callState = activeCall,
+        webRtcCallManager = null,
+        onMaximize = { maximized = true },
+        onToggleMute = { muted = !muted },
+        onToggleSpeaker = {},
+        onToggleCamera = {},
+        onEndCall = { ended = true }
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("in_app_floating_call_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("floating_call_expand_button").performClick()
+    assertTrue(maximized)
+
+    composeTestRule.onNodeWithTag("floating_call_mute_button").performClick()
+    assertTrue(muted)
+
+    composeTestRule.onNodeWithTag("floating_call_hangup_button").performClick()
     assertTrue(ended)
   }
 

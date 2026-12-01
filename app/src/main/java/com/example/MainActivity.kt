@@ -91,6 +91,7 @@ import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AppUpdatesScreen
 import com.example.ui.screens.AppearanceSettingsScreen
 import com.example.ui.screens.CallOverlayScreen
+import com.example.ui.screens.InAppFloatingCallOverlay
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.FamilyHelpScreen
 import com.example.ui.screens.FamilySetupScreen
@@ -103,6 +104,7 @@ import com.example.ui.screens.ProfileSelectorScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WhatsNewScreen
 import com.example.ui.theme.FamiChatTheme
+import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.ui.viewmodel.FamilyViewModel
 import com.example.ui.viewmodel.MainTab
 import com.example.util.FamiChatNotificationHelper
@@ -140,6 +142,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingNotifChatId by mutableStateOf<String?>(null)
+    private var currentActiveCallGetter: (() -> ActiveCallUiState?)? = null
+
+    fun setCallGetter(getter: (() -> ActiveCallUiState?)?) {
+        currentActiveCallGetter = getter
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val active = currentActiveCallGetter?.invoke()
+        if (active != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                val ratio = if (active.callType == CallType.VIDEO) {
+                    android.util.Rational(9, 16)
+                } else {
+                    android.util.Rational(16, 9)
+                }
+                val params = android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(ratio)
+                    .build()
+                runCatching {
+                    enterPictureInPictureMode(params)
+                }
+            }
+        }
+    }
 
     @Volatile
     private var isStartupReadyForSplash: Boolean = false
@@ -408,6 +435,13 @@ fun FamiChatApp(
     onStartupVisualReady: (String) -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
+    val currentActivity = LocalContext.current as? MainActivity
+    DisposableEffect(currentActivity, vm) {
+        currentActivity?.setCallGetter { vm.activeCall.value }
+        onDispose {
+            currentActivity?.setCallGetter(null)
+        }
+    }
     LaunchedEffect(externalOpenChatId) {
         if (!externalOpenChatId.isNullOrBlank()) {
             vm.requestOpenChatFromNotification(externalOpenChatId)
@@ -1181,15 +1215,28 @@ fun FamiChatApp(
         }
 
         activeCall?.let { call ->
-            CallOverlayScreen(
-                callState = call,
-                webRtcCallManager = vm.webRtcCallManager,
-                onToggleMute = vm::toggleCallMute,
-                onToggleSpeaker = vm::toggleCallSpeaker,
-                onToggleCamera = vm::toggleCallCamera,
-                onSwitchCamera = vm::switchCallCamera,
-                onEndCall = vm::endActiveCall
-            )
+            if (call.isMinimized) {
+                InAppFloatingCallOverlay(
+                    callState = call,
+                    webRtcCallManager = vm.webRtcCallManager,
+                    onMaximize = vm::maximizeCall,
+                    onToggleMute = vm::toggleCallMute,
+                    onToggleSpeaker = vm::toggleCallSpeaker,
+                    onToggleCamera = vm::toggleCallCamera,
+                    onEndCall = vm::endActiveCall
+                )
+            } else {
+                CallOverlayScreen(
+                    callState = call,
+                    webRtcCallManager = vm.webRtcCallManager,
+                    onToggleMute = vm::toggleCallMute,
+                    onToggleSpeaker = vm::toggleCallSpeaker,
+                    onToggleCamera = vm::toggleCallCamera,
+                    onSwitchCamera = vm::switchCallCamera,
+                    onMinimizeCall = vm::minimizeCall,
+                    onEndCall = vm::endActiveCall
+                )
+            }
         }
 
         incomingCall?.let { call ->

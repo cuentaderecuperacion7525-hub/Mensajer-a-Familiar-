@@ -10,8 +10,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +24,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,22 +39,22 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,10 +64,13 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +81,7 @@ import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.util.TimeFormatters
 import com.example.util.parseHexColor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.webrtc.SurfaceViewRenderer
 
@@ -83,10 +93,12 @@ fun CallOverlayScreen(
     onToggleSpeaker: () -> Unit,
     onToggleCamera: () -> Unit,
     onSwitchCamera: () -> Unit = {},
+    onMinimizeCall: () -> Unit = {},
     onEndCall: () -> Unit
 ) {
-    var showEndCallConfirm by remember { mutableStateOf(false) }
-    BackHandler(enabled = !showEndCallConfirm) { showEndCallConfirm = true }
+    BackHandler(enabled = true) {
+        onMinimizeCall()
+    }
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -102,7 +114,11 @@ fun CallOverlayScreen(
     }
 
     val hasRemoteVideo by (webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)).collectAsState()
+    val isCameraStreaming by (webRtcCallManager?.isCameraStreaming ?: MutableStateFlow(false)).collectAsState()
     val iceStateText by (webRtcCallManager?.iceStateText ?: MutableStateFlow("Señal activa")).collectAsState()
+
+    var localPipOffsetX by remember { mutableFloatStateOf(0f) }
+    var localPipOffsetY by remember { mutableFloatStateOf(0f) }
 
     val pulse = rememberInfiniteTransition(label = "call_pulse")
     val ringScale by pulse.animateFloat(
@@ -168,28 +184,47 @@ fun CallOverlayScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Header
+            // Top Bar with Minimize Button and Header info
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(50.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = onMinimizeCall,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .testTag("call_minimize_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (callState.isConnected) OnlineGreen else Color(0xFF60A5FA))
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Minimizar llamada",
+                            tint = Color.White,
+                            modifier = Modifier.size(36.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (callState.callType == CallType.VIDEO) "VIDEOLLAMADA HD" else "LLAMADA DE VOZ HD",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
-                        )
+                    }
+
+                    Surface(
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (callState.isConnected) OnlineGreen else Color(0xFF60A5FA))
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (callState.callType == CallType.VIDEO) "VIDEOLLAMADA HD" else "LLAMADA DE VOZ HD",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(18.dp))
@@ -247,16 +282,26 @@ fun CallOverlayScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
-            // Local PiP Camera View for Video Calls
+            // Local PiP Camera View for Video Calls (Draggable & Instant Sync)
             if (callState.callType == CallType.VIDEO) {
                 if (callState.isCameraOn && webRtcCallManager != null) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color.Black.copy(alpha = 0.55f),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .align(Alignment.End)
-                            .size(width = 112.dp, height = 152.dp)
-                            .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .offset { IntOffset(localPipOffsetX.roundToInt(), localPipOffsetY.roundToInt()) }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    localPipOffsetX += dragAmount.x
+                                    localPipOffsetY += dragAmount.y
+                                }
+                            }
+                            .size(width = 118.dp, height = 160.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .testTag("local_pip_video_card")
                     ) {
@@ -272,24 +317,60 @@ fun CallOverlayScreen(
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(bottomEnd = 10.dp),
-                                modifier = Modifier.align(Alignment.TopStart)
+                            if (!isCameraStreaming) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.4f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Iniciando...",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Tú",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Tú",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onSwitchCamera,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Cameraswitch,
+                                        contentDescription = "Girar cámara",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 } else {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color.Black.copy(alpha = 0.35f),
+                        color = Color.Black.copy(alpha = 0.45f),
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Column(
@@ -297,7 +378,7 @@ fun CallOverlayScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (callState.isCameraOn) "📹 Tu cámara activa" else "📷 Cámara pausada",
+                                text = "📷 Cámara pausada",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White
                             )
@@ -391,32 +472,281 @@ fun CallOverlayScreen(
                 }
             }
         }
+    }
+}
 
-        if (showEndCallConfirm) {
-            AlertDialog(
-                onDismissRequest = { showEndCallConfirm = false },
-                title = { Text("¿Salir de la llamada?") },
-                text = { Text("Si sales ahora, finalizará la llamada en curso.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showEndCallConfirm = false
-                            onEndCall()
-                        },
-                        modifier = Modifier.testTag("confirm_end_call_button")
-                    ) {
-                        Text("Colgar", color = DangerRed)
+/**
+ * Sleek, in-app floating overlay displayed when the user minimizes a call to navigate FamiChat.
+ * Draggable anywhere on the screen with full quick controls, live remote video, and tap-to-maximize.
+ */
+@Composable
+fun InAppFloatingCallOverlay(
+    callState: ActiveCallUiState,
+    webRtcCallManager: WebRtcCallManager? = null,
+    onMaximize: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onEndCall: () -> Unit
+) {
+    val hasRemoteVideo by (webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)).collectAsState()
+    val accent = parseHexColor(callState.avatarColorHex)
+
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(16.dp)
+    ) {
+        if (callState.callType == CallType.VIDEO) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.94f),
+                tonalElevation = 8.dp,
+                shadowElevation = 12.dp,
+                border = BorderStroke(1.5.dp, if (callState.isConnected) OnlineGreen else Color(0xFF60A5FA)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            offsetX += dragAmount.x
+                            offsetY += dragAmount.y
+                        }
                     }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { showEndCallConfirm = false },
-                        modifier = Modifier.testTag("cancel_end_call_button")
+                    .size(width = 138.dp, height = 194.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onMaximize)
+                    .testTag("in_app_floating_call_card")
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (hasRemoteVideo && webRtcCallManager != null) {
+                        AndroidView(
+                            factory = { ctx ->
+                                SurfaceViewRenderer(ctx).also { renderer ->
+                                    webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                                }
+                            },
+                            update = { renderer ->
+                                webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF0F172A), Color(0xFF1E293B))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(text = callState.avatarEmoji, fontSize = 26.sp)
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = if (callState.isConnected) "En llamada" else "Conectando...",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                    }
+
+                    // Top Bar inside card: Duration badge + Fullscreen/Expand Button
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Seguir en llamada")
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (callState.isConnected) OnlineGreen else Color(0xFF60A5FA))
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (callState.isConnected) TimeFormatters.formatDuration(callState.durationSec) else "HD",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onMaximize,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .testTag("floating_call_expand_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.OpenInFull,
+                                contentDescription = "Pantalla completa",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom controls: quick mute + quick hangup
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                                )
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onToggleMute,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(if (callState.isMuted) Color.White else Color.White.copy(alpha = 0.22f))
+                                .testTag("floating_call_mute_button")
+                        ) {
+                            Icon(
+                                imageVector = if (callState.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                contentDescription = if (callState.isMuted) "Activar micrófono" else "Silenciar",
+                                tint = if (callState.isMuted) DangerRed else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onEndCall,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(DangerRed)
+                                .testTag("floating_call_hangup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CallEnd,
+                                contentDescription = "Colgar llamada",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-            )
+            }
+        } else {
+            // Voice call compact floating pill
+            Surface(
+                shape = RoundedCornerShape(32.dp),
+                color = Color(0xFF1E293B).copy(alpha = 0.96f),
+                tonalElevation = 8.dp,
+                shadowElevation = 12.dp,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            offsetX += dragAmount.x
+                            offsetY += dragAmount.y
+                        }
+                    }
+                    .clip(RoundedCornerShape(32.dp))
+                    .clickable(onClick = onMaximize)
+                    .testTag("in_app_floating_call_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = callState.avatarEmoji, fontSize = 20.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.widthIn(max = 110.dp)) {
+                        Text(
+                            text = callState.title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (callState.isConnected) TimeFormatters.formatDuration(callState.durationSec) else "Llamando...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (callState.isConnected) OnlineGreen else Color(0xFF93C5FD)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (callState.isMuted) Color.White else Color.White.copy(alpha = 0.16f))
+                            .testTag("floating_call_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (callState.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                            contentDescription = if (callState.isMuted) "Activar micrófono" else "Silenciar",
+                            tint = if (callState.isMuted) DangerRed else Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onEndCall,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(DangerRed)
+                            .testTag("floating_call_hangup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CallEnd,
+                            contentDescription = "Colgar llamada",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

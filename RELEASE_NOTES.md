@@ -1,5 +1,13 @@
 # Novedades de FamiChat
 
+## 2.8.92
+- Modo flotante y navegación durante llamadas y videollamadas:
+  - Al presionar Atrás o el nuevo botón de minimizar en la videollamada o llamada de voz, la conversación se reduce a una ventana flotante arrastrable con video en vivo o indicador compacto, permitiéndote navegar por los chats y toda la app sin colgar. Toca la ventana flotante en cualquier momento para regresar a pantalla completa.
+- Estabilidad de conexión y audio continuo sin cortes:
+  - Se agregó retención activa de energía y red (WakeLock y WifiLock) junto con reconexión automática continua (ICE) para evitar que la llamada se corte o se quede sin audio tras varios minutos.
+  - El cuadrito de video local ahora inicia de inmediato y sincroniza la cámara sin pantallas negras ni retrasos al contestar.
+  - Compatible con el modo Picture-in-Picture (ventana en pantalla) del sistema Android al salir de la aplicación.
+
 ## 2.8.91
 - Indicador temporal de fecha al desplazarse por el chat:
   - Al subir o bajar por conversaciones largas, aparece debajo del encabezado una píldora flotante con la fecha de los mensajes visibles en ese momento (**Hoy**, **Ayer**, **Viernes**, **24 nov**, etc.) que se actualiza automáticamente conforme cambias de día.
