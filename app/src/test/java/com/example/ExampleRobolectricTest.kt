@@ -560,6 +560,49 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `system pip call view renders clean call state and call service is configured with microphone foreground type`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.util.FamiChatNotificationHelper.ensureChannels(context)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+      val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+      assertNotNull(mgr.getNotificationChannel(com.example.util.FamiChatNotificationHelper.CHANNEL_ACTIVE_CALL))
+    }
+
+    val serviceInfo = context.packageManager.getServiceInfo(
+      android.content.ComponentName(context, com.example.calls.FamiChatCallService::class.java),
+      android.content.pm.PackageManager.GET_META_DATA
+    )
+    assertFalse(serviceInfo.exported)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      assertTrue(
+        (serviceInfo.foregroundServiceType and android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
+      )
+    }
+
+    composeTestRule.setContent {
+      com.example.ui.screens.CallPictureInPictureView(
+        callState = ActiveCallUiState(
+          callId = "call_pip",
+          chatId = "chat_1",
+          title = "Mamá",
+          avatarEmoji = "👩🏽",
+          avatarColorHex = "#6B4FD8",
+          callType = CallType.VIDEO,
+          isOutgoing = false,
+          isConnected = true,
+          durationSec = 75
+        ),
+        webRtcCallManager = null
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("system_pip_call_view").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Mamá").assertIsDisplayed()
+    composeTestRule.onNodeWithText("01:15").assertIsDisplayed()
+  }
+
+  @Test
   fun `back navigation across NavHost routes, profile selection, and notification deep link works cleanly`() {
     val me = sampleMember()
     lateinit var navRef: androidx.navigation.NavHostController

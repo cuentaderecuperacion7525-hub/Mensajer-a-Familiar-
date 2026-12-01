@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -55,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,12 +66,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,20 +106,36 @@ fun CallOverlayScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
-    DisposableEffect(view) {
+    val shouldKeepScreenOn = callState.callType == CallType.VIDEO || callState.isSpeakerOn
+    DisposableEffect(view, shouldKeepScreenOn) {
         val window = (view.context as? Activity)?.window
         val prevKeepScreenOn = view.keepScreenOn
-        view.keepScreenOn = true
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (shouldKeepScreenOn) {
+            view.keepScreenOn = true
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            view.keepScreenOn = false
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
             view.keepScreenOn = prevKeepScreenOn
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (prevKeepScreenOn) {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 
-    val hasRemoteVideo by (webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)).collectAsState()
-    val isCameraStreaming by (webRtcCallManager?.isCameraStreaming ?: MutableStateFlow(false)).collectAsState()
-    val iceStateText by (webRtcCallManager?.iceStateText ?: MutableStateFlow("Señal activa")).collectAsState()
+    val hasRemoteVideo by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
+    }.collectAsState()
+    val isCameraStreaming by remember(webRtcCallManager) {
+        webRtcCallManager?.isCameraStreaming ?: MutableStateFlow(false)
+    }.collectAsState()
+    val iceStateText by remember(webRtcCallManager) {
+        webRtcCallManager?.iceStateText ?: MutableStateFlow("Señal activa")
+    }.collectAsState()
 
     var localPipOffsetX by remember { mutableFloatStateOf(0f) }
     var localPipOffsetY by remember { mutableFloatStateOf(0f) }
@@ -131,8 +151,9 @@ fun CallOverlayScreen(
         label = "ring_scale"
     )
     val accent = parseHexColor(callState.avatarColorHex)
+    val density = LocalDensity.current
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -145,6 +166,10 @@ fun CallOverlayScreen(
                 )
             )
     ) {
+        val maxDragLeftPx = with(density) { (maxWidth - 118.dp - 48.dp).toPx().coerceAtLeast(0f) }
+        val maxDragUpPx = with(density) { (maxHeight * 0.55f).toPx().coerceAtLeast(0f) }
+        val maxDragDownPx = with(density) { 24.dp.toPx() }
+
         // Remote full-screen WebRTC Video Renderer when video is active
         if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
             AndroidView(
@@ -155,6 +180,9 @@ fun CallOverlayScreen(
                 },
                 update = { renderer ->
                     webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                },
+                onRelease = { renderer ->
+                    webRtcCallManager.unbindRemoteVideoRenderer(renderer)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -294,11 +322,11 @@ fun CallOverlayScreen(
                         modifier = Modifier
                             .align(Alignment.End)
                             .offset { IntOffset(localPipOffsetX.roundToInt(), localPipOffsetY.roundToInt()) }
-                            .pointerInput(Unit) {
+                            .pointerInput(maxDragLeftPx, maxDragUpPx) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
-                                    localPipOffsetX += dragAmount.x
-                                    localPipOffsetY += dragAmount.y
+                                    localPipOffsetX = (localPipOffsetX + dragAmount.x).coerceIn(-maxDragLeftPx, 0f)
+                                    localPipOffsetY = (localPipOffsetY + dragAmount.y).coerceIn(-maxDragUpPx, maxDragDownPx)
                                 }
                             }
                             .size(width = 118.dp, height = 160.dp)
@@ -309,11 +337,15 @@ fun CallOverlayScreen(
                             AndroidView(
                                 factory = { ctx ->
                                     SurfaceViewRenderer(ctx).also { renderer ->
+                                        renderer.setZOrderMediaOverlay(true)
                                         webRtcCallManager.bindLocalVideoRenderer(renderer)
                                     }
                                 },
                                 update = { renderer ->
                                     webRtcCallManager.bindLocalVideoRenderer(renderer)
+                                },
+                                onRelease = { renderer ->
+                                    webRtcCallManager.unbindLocalVideoRenderer(renderer)
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -489,19 +521,31 @@ fun InAppFloatingCallOverlay(
     onToggleCamera: () -> Unit,
     onEndCall: () -> Unit
 ) {
-    val hasRemoteVideo by (webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)).collectAsState()
+    val hasRemoteVideo by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
+    }.collectAsState()
     val accent = parseHexColor(callState.avatarColorHex)
+    val density = LocalDensity.current
 
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var voicePillSize by remember { mutableStateOf(IntSize.Zero) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(16.dp)
     ) {
+        val containerWidthPx = with(density) { maxWidth.toPx() }
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+
         if (callState.callType == CallType.VIDEO) {
+            val cardWidthPx = with(density) { 138.dp.toPx() }
+            val cardHeightPx = with(density) { 194.dp.toPx() }
+            val minX = -(containerWidthPx - cardWidthPx).coerceAtLeast(0f)
+            val maxY = (containerHeightPx - cardHeightPx).coerceAtLeast(0f)
+
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Black.copy(alpha = 0.94f),
@@ -511,11 +555,11 @@ fun InAppFloatingCallOverlay(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                    .pointerInput(Unit) {
+                    .pointerInput(minX, maxY) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            offsetX += dragAmount.x
-                            offsetY += dragAmount.y
+                            offsetX = (offsetX + dragAmount.x).coerceIn(minX, 0f)
+                            offsetY = (offsetY + dragAmount.y).coerceIn(0f, maxY)
                         }
                     }
                     .size(width = 138.dp, height = 194.dp)
@@ -533,6 +577,9 @@ fun InAppFloatingCallOverlay(
                             },
                             update = { renderer ->
                                 webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                            },
+                            onRelease = { renderer ->
+                                webRtcCallManager.unbindRemoteVideoRenderer(renderer)
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -665,6 +712,8 @@ fun InAppFloatingCallOverlay(
             }
         } else {
             // Voice call compact floating pill
+            val minPillX = -(containerWidthPx - voicePillSize.width.toFloat()).coerceAtLeast(0f)
+            val maxPillY = (containerHeightPx - voicePillSize.height.toFloat()).coerceAtLeast(0f)
             Surface(
                 shape = RoundedCornerShape(32.dp),
                 color = Color(0xFF1E293B).copy(alpha = 0.96f),
@@ -673,12 +722,13 @@ fun InAppFloatingCallOverlay(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .onSizeChanged { voicePillSize = it }
                     .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                    .pointerInput(Unit) {
+                    .pointerInput(minPillX, maxPillY) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            offsetX += dragAmount.x
-                            offsetY += dragAmount.y
+                            offsetX = (offsetX + dragAmount.x).coerceIn(minPillX, 0f)
+                            offsetY = (offsetY + dragAmount.y).coerceIn(0f, maxPillY)
                         }
                     }
                     .clip(RoundedCornerShape(32.dp))
@@ -776,5 +826,114 @@ private fun CallControlButton(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White)
+    }
+}
+
+/**
+ * Clean, borderless view rendered when the OS enters Android Picture-in-Picture mode
+ * during an active call (shows remote video or caller avatar + live timer without clipped controls).
+ */
+@Composable
+fun CallPictureInPictureView(
+    callState: ActiveCallUiState,
+    webRtcCallManager: WebRtcCallManager? = null
+) {
+    val hasRemoteVideo by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
+    }.collectAsState()
+    val accent = parseHexColor(callState.avatarColorHex)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0B1120), Color(0xFF1E293B))
+                )
+            )
+            .testTag("system_pip_call_view")
+    ) {
+        if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
+            AndroidView(
+                factory = { ctx ->
+                    SurfaceViewRenderer(ctx).also { renderer ->
+                        webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                    }
+                },
+                update = { renderer ->
+                    webRtcCallManager.bindRemoteVideoRenderer(renderer)
+                },
+                onRelease = { renderer ->
+                    webRtcCallManager.unbindRemoteVideoRenderer(renderer)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                        )
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (callState.isConnected) OnlineGreen else Color(0xFF60A5FA))
+                    )
+                    Text(
+                        text = if (callState.isConnected) {
+                            "${callState.title} · ${TimeFormatters.formatDuration(callState.durationSec)}"
+                        } else {
+                            callState.title
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.35f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = callState.avatarEmoji, fontSize = 28.sp)
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = callState.title,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (callState.isConnected) TimeFormatters.formatDuration(callState.durationSec) else "Conectando...",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = if (callState.isConnected) OnlineGreen else Color(0xFF93C5FD)
+                )
+            }
+        }
     }
 }

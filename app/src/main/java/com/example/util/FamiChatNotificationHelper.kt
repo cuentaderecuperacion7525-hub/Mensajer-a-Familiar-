@@ -19,8 +19,10 @@ import com.example.R
 object FamiChatNotificationHelper {
     const val CHANNEL_MESSAGES = "famichat_messages"
     const val CHANNEL_CALLS = "famichat_calls"
+    const val CHANNEL_ACTIVE_CALL = "famichat_active_call"
     const val CHANNEL_REALTIME_SYNC = "famichat_realtime_sync"
     const val NOTIFICATION_ID_REALTIME_SYNC = 9001
+    const val NOTIFICATION_ID_ACTIVE_CALL = 9002
     const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
     fun canPostNotifications(context: Context): Boolean {
@@ -66,8 +68,20 @@ object FamiChatNotificationHelper {
             setSound(null, null)
         }
 
+        val activeCallChannel = NotificationChannel(
+            CHANNEL_ACTIVE_CALL,
+            "Llamada en curso",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Mantiene el micrófono y el audio activos durante tus llamadas"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+
         manager.createNotificationChannel(msgChannel)
         manager.createNotificationChannel(callChannel)
+        manager.createNotificationChannel(activeCallChannel)
         manager.createNotificationChannel(realtimeChannel)
     }
 
@@ -93,6 +107,38 @@ object FamiChatNotificationHelper {
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .setContentIntent(pendingIntent)
+            .build()
+    }
+
+    fun buildActiveCallNotification(
+        context: Context,
+        callTitle: String,
+        isVideo: Boolean
+    ): Notification {
+        ensureChannels(context)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_ACTIVE_CALL,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (isVideo) "Videollamada en curso" else "Llamada en curso"
+        val body = if (callTitle.isNotBlank()) "$callTitle · Toca para volver" else "Toca para volver a la llamada"
+        return NotificationCompat.Builder(context, CHANNEL_ACTIVE_CALL)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setUsesChronometer(true)
             .setContentIntent(pendingIntent)
             .build()
     }

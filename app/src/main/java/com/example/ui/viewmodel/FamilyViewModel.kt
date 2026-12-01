@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.calls.FamiChatCallService
 import com.example.calls.WebRtcCallManager
 import com.example.data.local.AppFontScale
 import com.example.data.local.AppThemeMode
@@ -3845,7 +3846,7 @@ class FamilyViewModel(
             targetPhoneNumber = otherPhone
         )
         voiceAudio.startRingtone(isIncoming = false)
-        voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = callType == CallType.VIDEO)
+        FamiChatCallService.start(appContext, title, callType == CallType.VIDEO)
 
         viewModelScope.launch {
             cloudRepo.createCall(famId, record, currentMemberUids(), currentUserId)
@@ -3887,10 +3888,11 @@ class FamilyViewModel(
         val caller = members.value.find { it.id == call.callerId }
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
+        val resolvedTitle = caller?.name ?: call.title
         _activeCall.value = ActiveCallUiState(
             callId = call.id,
             chatId = call.chatId,
-            title = caller?.name ?: call.title,
+            title = resolvedTitle,
             avatarEmoji = caller?.avatarEmoji ?: call.avatarEmoji,
             avatarColorHex = caller?.avatarColorHex ?: call.avatarColorHex,
             callType = call.callType,
@@ -3901,7 +3903,7 @@ class FamilyViewModel(
             isCameraOn = call.callType == CallType.VIDEO,
             targetPhoneNumber = caller?.phoneNumber ?: ""
         )
-        voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = call.callType == CallType.VIDEO)
+        FamiChatCallService.start(appContext, resolvedTitle, call.callType == CallType.VIDEO)
         viewModelScope.launch {
             cloudRepo.updateCallStatus(
                 familyId = famId,
@@ -3963,6 +3965,7 @@ class FamilyViewModel(
     fun declineIncomingCall(call: CallRecordEntity) {
         val famId = _activeFamilyId.value ?: return
         voiceAudio.stopRingtone()
+        FamiChatCallService.stop(appContext)
         webRtcCallManager.closeSession()
         viewModelScope.launch {
             cloudRepo.updateCallStatus(
@@ -4020,7 +4023,7 @@ class FamilyViewModel(
                         CallSignalStatus.DECLINED -> {
                             candidateWatcher.cancel()
                             voiceAudio.stopRingtone()
-                            voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = false)
+                            FamiChatCallService.stop(appContext)
                             webRtcCallManager.closeSession()
                             _activeCall.value = null
                             showMessage("Llamada rechazada")
@@ -4029,7 +4032,7 @@ class FamilyViewModel(
                         CallSignalStatus.ENDED, CallSignalStatus.MISSED -> {
                             candidateWatcher.cancel()
                             voiceAudio.stopRingtone()
-                            voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = false)
+                            FamiChatCallService.stop(appContext)
                             webRtcCallManager.closeSession()
                             _activeCall.value = null
                             callMonitorJob?.cancel()
@@ -4052,7 +4055,7 @@ class FamilyViewModel(
                         watcher.cancel()
                         candidateWatcher.cancel()
                         voiceAudio.stopRingtone()
-                        voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = false)
+                        FamiChatCallService.stop(appContext)
                         webRtcCallManager.closeSession()
                         _activeCall.value = null
                         cloudRepo.updateCallStatus(
@@ -4073,14 +4076,12 @@ class FamilyViewModel(
     fun toggleCallMute() {
         val next = _activeCall.value?.let { it.copy(isMuted = !it.isMuted) } ?: return
         _activeCall.value = next
-        voiceAudio.applyAudioCallHardware(isMuted = next.isMuted, isSpeakerOn = next.isSpeakerOn)
         webRtcCallManager.setMuted(next.isMuted)
     }
 
     fun toggleCallSpeaker() {
         val next = _activeCall.value?.let { it.copy(isSpeakerOn = !it.isSpeakerOn) } ?: return
         _activeCall.value = next
-        voiceAudio.applyAudioCallHardware(isMuted = next.isMuted, isSpeakerOn = next.isSpeakerOn)
         webRtcCallManager.setSpeakerphone(next.isSpeakerOn)
     }
 
@@ -4111,7 +4112,7 @@ class FamilyViewModel(
     fun endActiveCall() {
         callMonitorJob?.cancel()
         voiceAudio.stopRingtone()
-        voiceAudio.applyAudioCallHardware(isMuted = false, isSpeakerOn = false)
+        FamiChatCallService.stop(appContext)
         webRtcCallManager.closeSession()
         val callState = _activeCall.value ?: return
         _activeCall.value = null
@@ -4891,6 +4892,7 @@ class FamilyViewModel(
         super.onCleared()
         liveLocationJobs.values.forEach { it.cancel() }
         liveLocationJobs.clear()
+        FamiChatCallService.stop(appContext)
         webRtcCallManager.closeSession()
         voiceAudio.releaseAll()
     }

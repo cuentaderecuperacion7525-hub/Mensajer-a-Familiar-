@@ -91,6 +91,7 @@ import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AppUpdatesScreen
 import com.example.ui.screens.AppearanceSettingsScreen
 import com.example.ui.screens.CallOverlayScreen
+import com.example.ui.screens.CallPictureInPictureView
 import com.example.ui.screens.InAppFloatingCallOverlay
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.FamilyHelpScreen
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingNotifChatId by mutableStateOf<String?>(null)
     private var currentActiveCallGetter: (() -> ActiveCallUiState?)? = null
+    private var isInPictureInPictureState by mutableStateOf(false)
 
     fun setCallGetter(getter: (() -> ActiveCallUiState?)?) {
         currentActiveCallGetter = getter
@@ -151,7 +153,10 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val active = currentActiveCallGetter?.invoke()
-        if (active != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        if (active != null &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !isInPictureInPictureMode
+        ) {
             if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                 val ratio = if (active.callType == CallType.VIDEO) {
                     android.util.Rational(9, 16)
@@ -188,6 +193,12 @@ class MainActivity : ComponentActivity() {
             splashScreenView.remove()
         }
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            isInPictureInPictureState = isInPictureInPictureMode
+        }
+        addOnPictureInPictureModeChangedListener { info ->
+            isInPictureInPictureState = info.isInPictureInPictureMode
+        }
 
         val appCtx = applicationContext
         StartupTimelineTracker.recordOnCreate(appCtx, savedInstanceState != null)
@@ -357,6 +368,7 @@ class MainActivity : ComponentActivity() {
                         userEmail = signedInUser.email.orEmpty(),
                         userName = signedInUser.displayName.orEmpty(),
                         isDarkTheme = isDarkTheme,
+                        isInPipMode = isInPictureInPictureState,
                         externalOpenChatId = pendingNotifChatId,
                         onConsumeExternalOpenChatId = { pendingNotifChatId = null },
                         onStartupFirstFrameReady = {
@@ -428,6 +440,7 @@ fun FamiChatApp(
     userEmail: String,
     userName: String,
     isDarkTheme: Boolean,
+    isInPipMode: Boolean = false,
     externalOpenChatId: String?,
     onConsumeExternalOpenChatId: () -> Unit,
     onSignOutGoogle: () -> Unit,
@@ -584,11 +597,30 @@ fun FamiChatApp(
 
     val context = LocalContext.current
     var pendingCallAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingCallType by remember { mutableStateOf<CallType?>(null) }
     val callPermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
         onResult = { _ ->
-            pendingCallAction?.invoke()
+            val audioGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            val cameraGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            val requestedType = pendingCallType
+            val action = pendingCallAction
             pendingCallAction = null
+            pendingCallType = null
+            if (!audioGranted) {
+                vm.showMessage("Activa el permiso de micrófono para hacer o contestar llamadas")
+            } else {
+                if (requestedType == CallType.VIDEO && !cameraGranted) {
+                    vm.showMessage("Sin permiso de cámara: la videollamada continuará solo con audio")
+                }
+                action?.invoke()
+            }
         }
     )
 
@@ -606,6 +638,7 @@ fun FamiChatApp(
         if (needed.isEmpty()) {
             action()
         } else {
+            pendingCallType = callType
             pendingCallAction = action
             callPermissionsLauncher.launch(needed.toTypedArray())
         }
@@ -1215,7 +1248,12 @@ fun FamiChatApp(
         }
 
         activeCall?.let { call ->
-            if (call.isMinimized) {
+            if (isInPipMode) {
+                CallPictureInPictureView(
+                    callState = call,
+                    webRtcCallManager = vm.webRtcCallManager
+                )
+            } else if (call.isMinimized) {
                 InAppFloatingCallOverlay(
                     callState = call,
                     webRtcCallManager = vm.webRtcCallManager,

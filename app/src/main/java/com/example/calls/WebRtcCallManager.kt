@@ -324,6 +324,7 @@ class WebRtcCallManager(
             val am = audioManager ?: return
             am.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { prev -> runCatching { am.abandonAudioFocusRequest(prev) } }
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
@@ -407,7 +408,7 @@ class WebRtcCallManager(
                     }
                 } else {
                     if (proximityWakeLock?.isHeld == false) {
-                        proximityWakeLock?.acquire()
+                        proximityWakeLock?.acquire(4 * 60 * 60 * 1000L)
                     }
                 }
             } catch (_: Throwable) {}
@@ -509,7 +510,7 @@ class WebRtcCallManager(
         onLocalIceCandidate: (IceCandidate) -> Unit,
         onIceConnected: () -> Unit
     ): PeerConnection? {
-        closeSessionInternal()
+        closeSessionInternal(clearRenderers = false)
         if (!ensureFactoryReady()) return null
         val factory = peerConnectionFactory ?: return null
         val egl = eglBase ?: return null
@@ -932,6 +933,7 @@ class WebRtcCallManager(
     fun bindLocalVideoRenderer(renderer: SurfaceViewRenderer) {
         boundLocalRenderer = renderer
         mainHandler.post {
+            if (boundLocalRenderer !== renderer) return@post
             try {
                 val egl = eglBase
                 if (egl != null) {
@@ -946,9 +948,22 @@ class WebRtcCallManager(
         }
     }
 
+    fun unbindLocalVideoRenderer(renderer: SurfaceViewRenderer) {
+        mainHandler.post {
+            runCatching { localVideoTrack?.removeSink(renderer) }
+            if (boundLocalRenderer === renderer) {
+                boundLocalRenderer = null
+            }
+            if (initializedRenderers.remove(renderer)) {
+                runCatching { renderer.release() }
+            }
+        }
+    }
+
     fun bindRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
         boundRemoteRenderer = renderer
         mainHandler.post {
+            if (boundRemoteRenderer !== renderer) return@post
             try {
                 val egl = eglBase
                 if (egl != null) {
@@ -963,7 +978,19 @@ class WebRtcCallManager(
         }
     }
 
-    private fun closeSessionInternal() {
+    fun unbindRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
+        mainHandler.post {
+            runCatching { remoteVideoTrack?.removeSink(renderer) }
+            if (boundRemoteRenderer === renderer) {
+                boundRemoteRenderer = null
+            }
+            if (initializedRenderers.remove(renderer)) {
+                runCatching { renderer.release() }
+            }
+        }
+    }
+
+    private fun closeSessionInternal(clearRenderers: Boolean = true) {
         releaseLocks()
         cancelPendingDisconnectRecovery()
         isCallerRole = false
@@ -982,11 +1009,22 @@ class WebRtcCallManager(
         _iceStateText.value = "Conectando red..."
 
         try {
-            boundLocalRenderer?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
-            boundRemoteRenderer?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
-            boundLocalRenderer = null
-            boundRemoteRenderer = null
-            initializedRenderers.clear()
+            val localR = boundLocalRenderer
+            val remoteR = boundRemoteRenderer
+            localR?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
+            remoteR?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
+            if (clearRenderers) {
+                boundLocalRenderer = null
+                boundRemoteRenderer = null
+                mainHandler.post {
+                    listOfNotNull(localR, remoteR).forEach { r ->
+                        if (initializedRenderers.remove(r)) {
+                            runCatching { r.release() }
+                        }
+                    }
+                    initializedRenderers.clear()
+                }
+            }
         } catch (_: Throwable) {
         }
 
