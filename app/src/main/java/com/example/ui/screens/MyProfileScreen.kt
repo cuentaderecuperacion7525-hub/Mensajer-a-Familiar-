@@ -41,6 +41,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -84,6 +85,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -673,6 +675,10 @@ fun MyProfileScreen(
                                     value = nicknameInput,
                                     onValueChange = { if (it.length <= 40) nicknameInput = it },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Words,
+                                        autoCorrectEnabled = true
+                                    ),
                                     textStyle = TextStyle(
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Medium,
@@ -740,6 +746,10 @@ fun MyProfileScreen(
                                     onValueChange = { if (it.length <= 80) bioInput = it },
                                     singleLine = false,
                                     maxLines = 3,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Sentences,
+                                        autoCorrectEnabled = true
+                                    ),
                                     textStyle = TextStyle(
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Normal,

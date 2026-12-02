@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FamilyEventEntity
@@ -160,6 +162,10 @@ fun FamilyBoardTab(
                         onValueChange = { name = it },
                         label = { Text("Producto") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("shopping_name_input")
                     )
                     OutlinedTextField(
@@ -167,6 +173,10 @@ fun FamilyBoardTab(
                         onValueChange = { qty = it },
                         label = { Text("Cantidad") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -174,6 +184,10 @@ fun FamilyBoardTab(
                         onValueChange = { cat = it },
                         label = { Text("Categoría") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -214,6 +228,10 @@ fun FamilyBoardTab(
                         onValueChange = { title = it },
                         label = { Text("Título del evento") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("event_title_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -222,6 +240,10 @@ fun FamilyBoardTab(
                             onValueChange = { date = it },
                             label = { Text("Fecha (ej. Vie 20)") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                autoCorrectEnabled = true
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -229,6 +251,10 @@ fun FamilyBoardTab(
                             onValueChange = { time = it },
                             label = { Text("Hora") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                autoCorrectEnabled = true
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -236,6 +262,10 @@ fun FamilyBoardTab(
                         value = desc,
                         onValueChange = { desc = it },
                         label = { Text("Lugar o detalle") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text("Responsable", style = MaterialTheme.typography.labelMedium)
@@ -283,6 +313,10 @@ fun FamilyBoardTab(
                         onValueChange = { title = it },
                         label = { Text("Título") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("note_title_input")
                     )
                     OutlinedTextField(
@@ -290,6 +324,10 @@ fun FamilyBoardTab(
                         onValueChange = { content = it },
                         label = { Text("Contenido del aviso") },
                         minLines = 3,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("note_content_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

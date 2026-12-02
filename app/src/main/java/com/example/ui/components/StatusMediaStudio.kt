@@ -55,6 +55,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
@@ -131,6 +132,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1387,6 +1389,10 @@ fun StatusMediaStudioScreen(
                                         },
                                         singleLine = true,
                                         maxLines = 1,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences,
+                                            autoCorrectEnabled = true
+                                        ),
                                         textStyle = TextStyle(
                                             fontFamily = InterFontFamily,
                                             fontSize = 14.5.sp,
@@ -1930,6 +1936,10 @@ private fun TextToolActiveOverlay(
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     textStyle = TextStyle(
                         fontFamily = if (style == StatusTextStyle.MONOSPACE) FontFamily.Monospace else InterFontFamily,
                         fontSize = 26.sp,

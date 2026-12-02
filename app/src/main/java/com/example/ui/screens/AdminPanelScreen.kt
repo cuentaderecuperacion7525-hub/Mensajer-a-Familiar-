@@ -90,6 +90,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -817,6 +818,10 @@ private fun MemberEditorDialog(
                     onValueChange = { name = it },
                     label = { Text("Nombre (ej. Abuela, Hermana)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("member_name_input")
                 )
                 OutlinedTextField(
@@ -824,6 +829,10 @@ private fun MemberEditorDialog(
                     onValueChange = { role = it },
                     label = { Text("Rol familiar") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("member_role_input")
                 )
                 OutlinedTextField(
@@ -831,6 +840,10 @@ private fun MemberEditorDialog(
                     onValueChange = { if (it.length <= 120) bioText = it },
                     label = { Text("Bio o frase personal (opcional)") },
                     maxLines = 2,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("member_bio_input")
                 )
                 OutlinedTextField(
@@ -937,6 +950,10 @@ private fun GroupEditorDialog(
                     onValueChange = { title = it },
                     label = { Text("Nombre del grupo") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("group_title_input")
                 )
                 Text("Ícono del grupo", style = MaterialTheme.typography.labelMedium)

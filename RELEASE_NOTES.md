@@ -1,5 +1,11 @@
 # Novedades de FamiChat
 
+## 2.8.98
+- Corrección de escritura y mayúsculas automáticas en toda la aplicación:
+  - Los chats familiares, búsqueda en conversaciones, pies de foto o video, respuestas rápidas, encuestas, textos de Momentos y avisos del tablón ahora activan mayúscula automática al iniciar el texto, después de punto o signos de cierre y con autocorrección del teclado.
+  - Los campos de nombres propios (apodo de perfil, nombre y rol de familiares, nombres de familia y títulos de grupos) activan mayúscula automática al inicio de cada palabra.
+  - El código de invitación familiar mantiene mayúsculas continuas para facilitar su captura.
+
 ## 2.8.97
 - Correcciones clave de estabilidad, permisos y respaldo tras reinstalar o cambiar de teléfono:
   - Compartir videos a otras aplicaciones funciona ahora sin errores y muestra un aviso claro si un archivo no está disponible.

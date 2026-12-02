@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -78,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -449,6 +451,10 @@ fun FamilySetupScreen(
                                 onValueChange = { familyName = it },
                                 label = { Text("Nombre de la familia") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    autoCorrectEnabled = true
+                                ),
                                 modifier = Modifier.fillMaxWidth().testTag("family_name_input")
                             )
                             OutlinedTextField(
@@ -456,6 +462,10 @@ fun FamilySetupScreen(
                                 onValueChange = { adminName = it },
                                 label = { Text("Tu nombre de administrador") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    autoCorrectEnabled = true
+                                ),
                                 modifier = Modifier.fillMaxWidth().testTag("admin_name_input")
                             )
                             Text("Elige tu avatar", style = MaterialTheme.typography.labelMedium)
@@ -517,6 +527,10 @@ fun FamilySetupScreen(
                                 },
                                 label = { Text("Código familiar (ej. A7K9P2)") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    autoCorrectEnabled = false
+                                ),
                                 modifier = Modifier.fillMaxWidth().testTag("invite_code_input")
                             )
                             Button(

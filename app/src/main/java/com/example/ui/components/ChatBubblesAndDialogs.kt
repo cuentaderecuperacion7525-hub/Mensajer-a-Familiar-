@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -102,6 +103,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -1455,6 +1457,10 @@ fun ImagePreviewSendDialog(
                     value = caption,
                     onValueChange = { caption = it },
                     label = { Text("Añadir comentario (opcional)") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("image_caption_input")
                 )
             }
@@ -1618,6 +1624,10 @@ fun VideoPreviewSendDialog(
                     value = caption,
                     onValueChange = { caption = it },
                     label = { Text("Añadir comentario al video (opcional)") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("video_caption_input")
                 )
             }
@@ -1853,6 +1863,10 @@ fun LocationPickerDialog(
                     onValueChange = { customName = it },
                     label = { Text("Nombre del lugar") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("location_name_input")
                 )
                 OutlinedTextField(
@@ -1860,6 +1874,10 @@ fun LocationPickerDialog(
                     onValueChange = { customAddress = it },
                     label = { Text("Dirección o referencia") },
                     minLines = 2,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("location_address_input")
                 )
             }
@@ -1899,6 +1917,10 @@ fun PollCreatorDialog(
                     value = question,
                     onValueChange = { question = it },
                     label = { Text("Pregunta") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("poll_question_input")
                 )
                 options.forEachIndexed { idx, value ->
@@ -1907,6 +1929,10 @@ fun PollCreatorDialog(
                         onValueChange = { options[idx] = it },
                         label = { Text("Opción ${idx + 1}") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("poll_option_input_$idx")
                     )
                 }
