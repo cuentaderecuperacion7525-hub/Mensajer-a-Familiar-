@@ -600,6 +600,31 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("system_pip_call_view").assertIsDisplayed()
     composeTestRule.onNodeWithText("Mamá").assertIsDisplayed()
     composeTestRule.onNodeWithText("01:15").assertIsDisplayed()
+
+    val videoCall = ActiveCallUiState(
+      callId = "c_vid",
+      chatId = "chat_1",
+      title = "Mamá",
+      avatarEmoji = "👩🏽",
+      avatarColorHex = "#6B4FD8",
+      callType = CallType.VIDEO
+    )
+    val voiceCall = videoCall.copy(callId = "c_voice", callType = CallType.VOICE)
+    assertTrue(MainActivity.shouldUseSystemPip(videoCall))
+    assertFalse(MainActivity.shouldUseSystemPip(voiceCall))
+    assertFalse(MainActivity.shouldUseSystemPip(null))
+
+    val activityInfo = context.packageManager.getActivityInfo(
+      android.content.ComponentName(context, MainActivity::class.java),
+      android.content.pm.PackageManager.GET_META_DATA
+    )
+    assertTrue((activityInfo.configChanges and android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE) != 0)
+    assertTrue((activityInfo.configChanges and android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE) != 0)
+    assertTrue((activityInfo.configChanges and android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT) != 0)
+    assertTrue((activityInfo.configChanges and android.content.pm.ActivityInfo.CONFIG_ORIENTATION) != 0)
+    assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_pip_mic))
+    assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_pip_mic_off))
+    assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_pip_call_end))
   }
 
   @Test
@@ -5148,4 +5173,80 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("chat_floating_scroll_date_pill").assertDoesNotExist()
   }
+
+  @Test
+  fun `notification settings shows battery optimization card and admin diagnostics validates and saves custom turn config`() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+    val batteryIntent = com.example.util.BatteryOptimizationHelper.buildRequestIgnoreBatteryOptimizationsIntent(context)
+    assertEquals(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, batteryIntent.action)
+    assertEquals("package:${context.packageName}", batteryIntent.dataString)
+
+    val showNotifications = androidx.compose.runtime.mutableStateOf(true)
+    var savedUrl = ""
+    var savedUser = ""
+    var savedCred = ""
+
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        if (showNotifications.value) {
+          com.example.ui.screens.NotificationSettingsScreen(
+            notificationsEnabled = true,
+            realtimeBackgroundEnabled = false,
+            snackbarMessage = null,
+            onClearSnackbar = {},
+            onToggleNotifications = {},
+            onToggleRealtimeBackground = {},
+            onSendTestNotification = {},
+            onBack = {}
+          )
+        } else {
+          com.example.ui.screens.AdminDiagnosticsScreen(
+            isAdmin = true,
+            familyId = "fam_test_1",
+            memberName = "José",
+            notificationsEnabled = true,
+            fcmToken = "fcm_token_test",
+            turnUrl = com.example.data.local.PreferencesManager.DEFAULT_TURN_URL,
+            turnUsername = com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME,
+            turnCredential = com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL,
+            snackbarMessage = null,
+            onClearSnackbar = {},
+            onSendTestNotification = {},
+            onSaveTurnConfig = { url, user, cred ->
+              savedUrl = url
+              savedUser = user
+              savedCred = cred
+            },
+            onBack = {}
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("notifications_battery_card").performScrollTo().assertIsDisplayed()
+
+    // Switch to AdminDiagnosticsScreen and test TURN guide, Metered preset, validation, and save
+    showNotifications.value = false
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("turn_status_badge").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("turn_guide_toggle_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("turn_guide_card").performScrollTo().assertIsDisplayed()
+
+    // Apply Metered preset -> clears openrelayproject creds -> saving without creds shows inline validation error
+    composeTestRule.onNodeWithTag("turn_preset_metered_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("save_turn_config_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("turn_validation_error").performScrollTo().assertIsDisplayed()
+    assertEquals("", savedUrl)
+
+    // Enter valid credentials and save -> callback receives normalized URLs & credentials
+    composeTestRule.onNodeWithTag("turn_user_input").performScrollTo().performTextInput("mi_user")
+    composeTestRule.onNodeWithTag("turn_cred_input").performScrollTo().performTextInput("mi_pass")
+    composeTestRule.onNodeWithTag("save_turn_config_button").performScrollTo().performClick()
+
+    assertEquals(com.example.calls.TurnServerHelper.PRESET_METERED_URLS, savedUrl)
+    assertEquals("mi_user", savedUser)
+    assertEquals("mi_pass", savedCred)
+  }
 }
+

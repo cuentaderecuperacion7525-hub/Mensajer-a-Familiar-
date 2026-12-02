@@ -42,6 +42,15 @@ class FamiChatBackgroundSyncWorker(
 
         val repo = FamilyCloudRepository(appContext)
         val isImmediateCheck = inputData.getBoolean(KEY_IS_IMMEDIATE_CHECK, false)
+        val keepRealtimeService = prefs.realtimeBackgroundServiceEnabledFlow.first()
+        if (keepRealtimeService && !FamiChatAppRuntimeState.isRealtimeServiceRunning && !FamiChatAppRuntimeState.isAppForeground) {
+            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            val isBatteryExempt = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+                pm?.isIgnoringBatteryOptimizations(appContext.packageName) == true
+            if (isBatteryExempt) {
+                FamiChatRealtimeService.start(appContext, fromBoot = false)
+            }
+        }
         PushRegistrationManager.syncFcmTokenAndTopic(
             context = appContext,
             cloudRepo = repo,

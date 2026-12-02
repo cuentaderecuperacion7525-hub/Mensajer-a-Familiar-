@@ -272,7 +272,7 @@ test("Invite join succeeds even if existing family has legacy 6-digit PIN and 25
   );
 });
 
-test("Family settings update allowed only for ownerUid; join works even without createdAt", async () => {
+test("Family settings update allowed for owner or joined family device while blocking strangers and invalid edits; join works without createdAt", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
     await adminDb.collection("families").doc("fam_nocreated").set({
@@ -304,15 +304,37 @@ test("Family settings update allowed only for ownerUid; join works even without 
     })
   );
 
-  // Non-owner member cannot update updateRepoSlug or PINs
+  // Outsider (not in memberUids) cannot update updateRepoSlug or PINs
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
   await assertFails(
-    bobDb.collection("families").doc("fam_nocreated").update({
+    eveDb.collection("families").doc("fam_nocreated").update({
       updateRepoSlug: "evil/repo",
       updatedAt: serverTs(),
     })
   );
 
-  // Owner can update updateRepoSlug
+  // Secondary/reinstalled family device cannot hijack ownerUid or write invalid PIN
+  await assertFails(
+    bobDb.collection("families").doc("fam_nocreated").update({
+      ownerUid: BOB_UID,
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_nocreated").update({
+      masterPin: "12",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined family device (e.g. reinstalled admin) and owner can update updateRepoSlug & valid PINs
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_nocreated").update({
+      updateRepoSlug: "family/repo",
+      updatedAt: serverTs(),
+    })
+  );
+
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertSucceeds(
     aliceDb.collection("families").doc("fam_nocreated").update({

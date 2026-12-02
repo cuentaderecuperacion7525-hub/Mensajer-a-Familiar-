@@ -84,6 +84,7 @@ class WebRtcCallManager(
     private var currentIsVideoCall: Boolean = false
     private var currentIsSpeakerOn: Boolean = false
     private var onOfferCreatedCallback: ((String) -> Unit)? = null
+    private var onIceRestartRequestedCallback: (() -> Unit)? = null
     private var iceRestartCount: Int = 0
     private var lastIceRestartAtMs: Long = 0L
     private var pendingDisconnectRestartRunnable: Runnable? = null
@@ -113,7 +114,14 @@ class WebRtcCallManager(
 
         private const val MAX_ICE_RESTARTS = 12
         private const val ICE_RESTART_COOLDOWN_MS = 6_000L
+        private const val REMOTE_RESTART_REQUEST_COOLDOWN_MS = 4_000L
         private const val DISCONNECT_RECOVERY_DELAY_MS = 2_500L
+
+        const val ICE_RESTART_SIGNAL_MID = "__FAMICHAT_CMD__"
+        const val ICE_RESTART_SIGNAL_CMD = "ICE_RESTART_REQUEST"
+
+        fun isIceRestartRequestSignal(sdpMid: String, candidate: String): Boolean =
+            sdpMid == ICE_RESTART_SIGNAL_MID && candidate.startsWith(ICE_RESTART_SIGNAL_CMD)
 
         private val STUN_SERVERS = listOf(
             "stun:stun.l.google.com:19302",
@@ -448,7 +456,6 @@ class WebRtcCallManager(
     }
 
     private fun scheduleIceRestartIfNeeded(immediate: Boolean) {
-        if (!isCallerRole) return
         if (iceRestartCount >= MAX_ICE_RESTARTS) return
         val now = System.currentTimeMillis()
         if (now - lastIceRestartAtMs < ICE_RESTART_COOLDOWN_MS) return
@@ -463,38 +470,13 @@ class WebRtcCallManager(
                 return@Runnable
             }
             if (iceRestartCount >= MAX_ICE_RESTARTS) return@Runnable
-            iceRestartCount++
-            lastIceRestartAtMs = System.currentTimeMillis()
-            _iceStateText.value = "Reconectando red..."
-            try {
-                val restartConstraints = MediaConstraints().apply {
-                    mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
-                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-                    mandatory.add(
-                        MediaConstraints.KeyValuePair(
-                            "OfferToReceiveVideo",
-                            if (currentIsVideoCall) "true" else "false"
-                        )
-                    )
-                }
-                pc.createOffer(
-                    object : SimpleSdpObserver() {
-                        override fun onCreateSuccess(desc: SessionDescription?) {
-                            if (desc == null) return
-                            val tuned = SessionDescription(desc.type, tuneSdpForHdQuality(desc.description))
-                            pc.setLocalDescription(
-                                object : SimpleSdpObserver() {
-                                    override fun onSetSuccess() {
-                                        onOfferCreatedCallback?.invoke(tuned.description)
-                                    }
-                                },
-                                tuned
-                            )
-                        }
-                    },
-                    restartConstraints
-                )
-            } catch (_: Throwable) {
+            if (isCallerRole) {
+                executeCallerIceRestart(pc)
+            } else {
+                iceRestartCount++
+                lastIceRestartAtMs = System.currentTimeMillis()
+                _iceStateText.value = "Solicitando reconexión..."
+                onIceRestartRequestedCallback?.invoke()
             }
         }
         pendingDisconnectRestartRunnable = runnable
@@ -502,6 +484,53 @@ class WebRtcCallManager(
             mainHandler.post(runnable)
         } else {
             mainHandler.postDelayed(runnable, DISCONNECT_RECOVERY_DELAY_MS)
+        }
+    }
+
+    fun performCallerIceRestartFromRemoteRequest() {
+        mainHandler.post {
+            if (!isCallerRole) return@post
+            val pc = peerConnection ?: return@post
+            if (iceRestartCount >= MAX_ICE_RESTARTS) return@post
+            val now = System.currentTimeMillis()
+            if (now - lastIceRestartAtMs < REMOTE_RESTART_REQUEST_COOLDOWN_MS) return@post
+            executeCallerIceRestart(pc)
+        }
+    }
+
+    private fun executeCallerIceRestart(pc: PeerConnection) {
+        iceRestartCount++
+        lastIceRestartAtMs = System.currentTimeMillis()
+        _iceStateText.value = "Reconectando red..."
+        try {
+            val restartConstraints = MediaConstraints().apply {
+                mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+                mandatory.add(
+                    MediaConstraints.KeyValuePair(
+                        "OfferToReceiveVideo",
+                        if (currentIsVideoCall) "true" else "false"
+                    )
+                )
+            }
+            pc.createOffer(
+                object : SimpleSdpObserver() {
+                    override fun onCreateSuccess(desc: SessionDescription?) {
+                        if (desc == null) return
+                        val tuned = SessionDescription(desc.type, tuneSdpForHdQuality(desc.description))
+                        pc.setLocalDescription(
+                            object : SimpleSdpObserver() {
+                                override fun onSetSuccess() {
+                                    onOfferCreatedCallback?.invoke(tuned.description)
+                                }
+                            },
+                            tuned
+                        )
+                    }
+                },
+                restartConstraints
+            )
+        } catch (_: Throwable) {
         }
     }
 
@@ -523,9 +552,7 @@ class WebRtcCallManager(
             STUN_SERVERS.forEach { stun ->
                 add(PeerConnection.IceServer.builder(stun).createIceServer())
             }
-            val turnUrls = customTurnUrl.split(",", ";", "\n")
-                .map { it.trim() }
-                .filter { it.startsWith("turn:") || it.startsWith("turns:") }
+            val turnUrls = TurnServerHelper.normalizeTurnUrls(customTurnUrl)
                 .ifEmpty {
                     listOf(
                         "turn:openrelay.metered.ca:80",
@@ -575,7 +602,7 @@ class WebRtcCallManager(
                             iceRestartCount = 0
                             applyAdaptiveMediaBitrates()
                             _iceStateText.value = if (currentIsVideoCall) "Video HD en vivo" else "Voz HD en vivo"
-                            onIceConnected()
+                            mainHandler.post { onIceConnected() }
                         }
                         PeerConnection.IceConnectionState.DISCONNECTED -> {
                             _iceStateText.value = "Reconectando señal..."
@@ -642,7 +669,11 @@ class WebRtcCallManager(
         }
 
         // Video track (HD 720p @ 30fps with automatic fallback for older cameras)
-        if (isVideoCall) {
+        val hasCameraPermission = androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (isVideoCall && hasCameraPermission) {
             try {
                 val enumerator = Camera2Enumerator(appContext)
                 val deviceNames = enumerator.deviceNames
@@ -750,11 +781,13 @@ class WebRtcCallManager(
         offerSdp: String,
         onAnswerCreated: (String) -> Unit,
         onLocalIceCandidate: (IceCandidate) -> Unit,
+        onIceRestartRequested: () -> Unit = {},
         onIceConnected: () -> Unit = {}
     ) {
         try {
             val pc = createPeerConnectionAndTracks(isVideoCall, onLocalIceCandidate, onIceConnected) ?: return
             isCallerRole = false
+            onIceRestartRequestedCallback = onIceRestartRequested
             lastAppliedOfferSdp = offerSdp
             val remoteOffer = SessionDescription(SessionDescription.Type.OFFER, tuneSdpForHdQuality(offerSdp))
             pc.setRemoteDescription(
@@ -904,6 +937,8 @@ class WebRtcCallManager(
         }
     }
 
+    fun hasLocalVideoTrack(): Boolean = localVideoTrack != null
+
     fun setCameraEnabled(enabled: Boolean) {
         try {
             localVideoTrack?.setEnabled(enabled)
@@ -997,6 +1032,7 @@ class WebRtcCallManager(
         currentIsVideoCall = false
         _isCameraStreaming.value = false
         onOfferCreatedCallback = null
+        onIceRestartRequestedCallback = null
         iceRestartCount = 0
         lastIceRestartAtMs = 0L
         remoteDescriptionSet = false

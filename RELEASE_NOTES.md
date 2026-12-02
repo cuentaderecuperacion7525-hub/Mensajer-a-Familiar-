@@ -1,5 +1,41 @@
 # Novedades de FamiChat
 
+## 2.8.97
+- Correcciones clave de estabilidad, permisos y respaldo tras reinstalar o cambiar de teléfono:
+  - Compartir videos a otras aplicaciones funciona ahora sin errores y muestra un aviso claro si un archivo no está disponible.
+  - Abrir por primera vez un chat directo recién creado espera suavemente a que cargue sin regresar de golpe a la pantalla principal.
+  - Las videollamadas sin permiso de cámara ya no se quedan pegadas en «Iniciando...»: continúan con tu audio en vivo y te avisan si intentas activar la cámara.
+  - Los perfiles de Administrador pueden recuperar el control completo en la nube (cambiar claves, repositorio de actualizaciones y sincronización familiar) incluso después de reinstalar la aplicación o entrar desde otro teléfono.
+  - Exclusión automática de identificadores locales en copias de seguridad de Android para evitar conflictos al cambiar de dispositivo.
+  - Limpieza periódica automática de cachés antiguos de audios, fotos, documentos y videos, y desplazamiento vertical en diálogos de formularios para pantallas pequeñas.
+
+## 2.8.96
+- Mejoras de estabilidad en llamadas, notificaciones y arranque tras reiniciar el teléfono:
+  - Reconexión automática bidireccional en llamadas y videollamadas cuando cualquiera de los dos familiares cambia de Wi-Fi a datos móviles o sufre un microcorte de red.
+  - Estado y cronómetro exactos en llamadas: muestra «Conectando audio/video...» al contestar y comienza a contar la duración únicamente cuando el audio o video real ya está conectado.
+  - Limpieza inmediata de la notificación de llamada entrante al contestar, rechazar, colgar o abrir la aplicación desde el ícono principal.
+  - Manejo silencioso de cierres simultáneos en llamadas cuando ambos familiares cuelgan al mismo tiempo.
+  - Respaldo automático y aviso de reactivación para el servicio en tiempo real al reiniciar teléfonos con Android 15 o superior.
+
+## 2.8.95
+- Correcciones de compatibilidad, seguridad y acabado final antes de compartir:
+  - Compatibilidad garantizada de Picture-in-Picture en todas las versiones de Android compatibles y transiciones más fluidas en Android 12 o superior.
+  - Manejo seguro de orientación de fotos mediante AndroidX ExifInterface al enviar imágenes y crear momentos.
+  - Ícono adaptable monocromático para integrarse con los temas de pantalla en Android 13–16 y limpieza de recursos sin usar para un APK más ligero.
+
+## 2.8.94
+- Control y guía de ahorro de batería para notificaciones y llamadas sin interrupciones:
+  - Nueva tarjeta de estado en **Ajustes → Notificaciones** y en **Diagnóstico** que detecta si Android está restringiendo a FamiChat en segundo plano, con botón directo para permitir **«Sin restricciones de batería»** y recomendaciones específicas según la marca del teléfono (Xiaomi, Samsung, Motorola, Huawei, etc.).
+- Configuración guiada y prueba de servidor TURN propio (llamadas 4G/5G más estables):
+  - En **Ajustes → Diagnóstico**, ahora puedes ver si estás usando OpenRelay público o un servidor TURN propio, abrir una guía paso a paso, aplicar plantillas rápidas (**Metered** / **Coturn**), copiar tus datos y usar **«Probar conexión TURN»** antes de guardar.
+  - Validación automática de direcciones TURN y credenciales para evitar errores al configurar llamadas en redes móviles.
+
+## 2.8.93
+- Picture-in-Picture (ventana flotante de Android) mejorado para videollamadas:
+  - Transición automática fluida al salir de FamiChat por gestos o con el botón de inicio en Android 12 o superior, manteniendo la videollamada flotando sobre otras apps.
+  - Nuevos botones rápidos de **Silenciar** y **Colgar** directamente en la ventanita flotante del sistema Android.
+  - En llamadas solo de voz se conserva únicamente la notificación discreta en la barra superior al salir de la app para no estorbar la pantalla.
+
 ## 2.8.92
 - Modo flotante y navegación durante llamadas y videollamadas:
   - Al presionar Atrás o el nuevo botón de minimizar en la videollamada o llamada de voz, la conversación se reduce a una ventana flotante arrastrable con video en vivo o indicador compacto, permitiéndote navegar por los chats y toda la app sin colgar. Toca la ventana flotante en cualquier momento para regresar a pantalla completa.

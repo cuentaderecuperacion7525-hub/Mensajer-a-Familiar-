@@ -18,6 +18,9 @@
     <cache-path
         name="docs_cache"
         path="docs_cache/" />
+    <files-path
+        name="videos_cache_files"
+        path="videos_cache/" />
     <cache-path
         name="videos_cache"
         path="videos_cache/" />

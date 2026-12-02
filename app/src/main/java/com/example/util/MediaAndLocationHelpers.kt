@@ -10,7 +10,7 @@ import android.graphics.Matrix
 import android.location.Address
 import android.location.Geocoder
 import android.media.AudioManager
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -1140,4 +1140,34 @@ object ImageGalleryAndShareHelper {
             }
         }
 }
+
+object MediaCacheCleanupHelper {
+    private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+    private const val SEVEN_DAYS_MS = 7L * ONE_DAY_MS
+    private const val FOURTEEN_DAYS_MS = 14L * ONE_DAY_MS
+
+    suspend fun cleanupStaleCaches(context: Context) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        VideoMediaHelper.cleanupExpiredStatusVideos(context)
+        deleteOlderThan(File(context.cacheDir, "voice_notes"), now, ONE_DAY_MS)
+        deleteOlderThan(File(context.cacheDir, "shared_media"), now, ONE_DAY_MS)
+        deleteOlderThan(File(context.cacheDir, "camera_photos"), now, ONE_DAY_MS)
+        deleteOlderThan(File(context.cacheDir, "voice_cache"), now, SEVEN_DAYS_MS)
+        deleteOlderThan(File(context.cacheDir, "docs_cache"), now, SEVEN_DAYS_MS)
+        deleteOlderThan(File(context.cacheDir, "videos_cache"), now, SEVEN_DAYS_MS)
+        deleteOlderThan(File(context.filesDir, "videos_cache"), now, FOURTEEN_DAYS_MS)
+    }
+
+    private fun deleteOlderThan(dir: File, nowMs: Long, maxAgeMs: Long) {
+        if (!dir.exists() || !dir.isDirectory) return
+        runCatching {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && (nowMs - file.lastModified() > maxAgeMs)) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+}
+
 

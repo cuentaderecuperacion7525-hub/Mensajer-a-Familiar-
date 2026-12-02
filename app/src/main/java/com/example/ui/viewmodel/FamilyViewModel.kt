@@ -1,9 +1,12 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -44,6 +47,7 @@ import com.example.util.DocumentMediaHelper
 import com.example.util.FamiChatNotificationHelper
 import com.example.util.ImageCompressionHelper
 import com.example.util.LocationHelper
+import com.example.util.MediaCacheCleanupHelper
 import com.example.util.MessageFormatter
 import com.example.util.PresenceResolver
 import com.example.util.StatusMusicTrack
@@ -77,6 +81,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -136,6 +141,7 @@ data class ActiveCallUiState(
     val avatarColorHex: String,
     val callType: CallType,
     val isOutgoing: Boolean = true,
+    val isAccepted: Boolean = false,
     val isConnected: Boolean = false,
     val durationSec: Int = 0,
     val isMuted: Boolean = false,
@@ -945,7 +951,8 @@ class FamilyViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             FamiChatNotificationHelper.ensureChannels(appContext)
-            VideoMediaHelper.cleanupExpiredStatusVideos(appContext)
+            delay(4_000L)
+            MediaCacheCleanupHelper.cleanupStaleCaches(appContext)
         }
         if (!_secondaryStreamsReady.value) {
             viewModelScope.launch {
@@ -1269,10 +1276,10 @@ class FamilyViewModel(
             }
         }
 
-        // Automatically backfill new family UIDs onto existing docs only when a new phone joins (owner device only)
+        // Automatically backfill new family UIDs onto existing docs only when a new phone joins (owner or admin device)
         viewModelScope.launch {
-            activeFamily.collect { fam ->
-                if (fam != null && fam.ownerUid == currentUserId) {
+            combine(activeFamily, activeMember) { fam, member -> fam to member }.collect { (fam, member) ->
+                if (fam != null && (fam.ownerUid == currentUserId || member?.isAdmin == true)) {
                     val uids = fam.memberUids.toSet()
                     val uidsHash = "${fam.id}:${uids.sorted().joinToString(",")}"
                     val savedHash = prefs.lastSyncedUidsHashFlow.first()
@@ -1518,7 +1525,11 @@ class FamilyViewModel(
             incomingCall.collect { incoming ->
                 if (incoming != null) {
                     voiceAudio.startRingtone(isIncoming = true)
-                    if (notificationsEnabled.value && !_isAppForeground.value) {
+                    if (_isAppForeground.value) {
+                        FamiChatNotificationHelper.cancelCallNotification(appContext, incoming.id)
+                        FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
+                        activeIncomingNotifCallId = null
+                    } else if (notificationsEnabled.value) {
                         val callerName = members.value.find { it.id == incoming.callerId }?.name ?: incoming.title
                         activeIncomingNotifCallId = incoming.id
                         FamiChatNotificationHelper.notifyIncomingCall(
@@ -1532,6 +1543,7 @@ class FamilyViewModel(
                 } else {
                     activeIncomingNotifCallId?.let { FamiChatNotificationHelper.cancelCallNotification(appContext, it) }
                     activeIncomingNotifCallId = null
+                    FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
                     if (_activeCall.value == null) {
                         voiceAudio.stopRingtone()
                     }
@@ -1812,6 +1824,10 @@ class FamilyViewModel(
         _isAppForeground.value = inForeground
         com.example.push.FamiChatAppRuntimeState.isAppForeground = inForeground
         if (inForeground) {
+            FamiChatNotificationHelper.cancelRealtimeReactivationNotification(appContext)
+            if (incomingCall.value != null || _activeCall.value != null) {
+                FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
+            }
             val famId = _activeFamilyId.value
             val memberId = _activeMemberId.value
             if (memberId != null && isShowLastSeenEnabledFor(memberId)) {
@@ -2334,9 +2350,10 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         viewModelScope.launch {
             prefs.updateMasterPin(newPin)
-            if (fam != null && fam.ownerUid == currentUserId) {
+            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
+            if (isAuthorizedAdmin) {
                 val updates = mutableMapOf<String, Any>("masterPin" to newPin)
-                val currentFamSwitch = fam.switchPin
+                val currentFamSwitch = fam!!.switchPin
                 if (currentFamSwitch.length != 4 || !currentFamSwitch.all(Char::isDigit)) {
                     updates["switchPin"] = switchPin.value
                 }
@@ -2358,9 +2375,10 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         viewModelScope.launch {
             prefs.updateSwitchPin(newPin)
-            if (fam != null && fam.ownerUid == currentUserId) {
+            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
+            if (isAuthorizedAdmin) {
                 val updates = mutableMapOf<String, Any>("switchPin" to newPin)
-                val currentFamMaster = fam.masterPin
+                val currentFamMaster = fam!!.masterPin
                 if (currentFamMaster.length != 4 || !currentFamMaster.all(Char::isDigit)) {
                     updates["masterPin"] = masterPin.value
                 }
@@ -2529,8 +2547,9 @@ class FamilyViewModel(
         viewModelScope.launch {
             prefs.setUpdateRepoSlug(normalized)
             val fam = activeFamily.value
-            if (fam != null && fam.ownerUid == currentUserId) {
-                cloudRepo.updateFamilySettings(fam.id, mapOf("updateRepoSlug" to normalized))
+            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
+            if (isAuthorizedAdmin) {
+                cloudRepo.updateFamilySettings(fam!!.id, mapOf("updateRepoSlug" to normalized))
             }
             showMessage(
                 if (normalized.isEmpty()) "Repositorio de actualizaciones borrado"
@@ -3767,10 +3786,23 @@ class FamilyViewModel(
     }
 
     fun saveTurnConfig(url: String, username: String, credential: String) {
+        val validation = com.example.calls.TurnServerHelper.validateTurnConfig(url, username, credential)
+        if (!validation.isValid) {
+            showMessage(validation.errorMessage ?: "Configuración TURN inválida")
+            return
+        }
+        val cleanUser = username.trim()
+        val cleanCred = credential.trim()
         viewModelScope.launch {
-            prefs.saveTurnConfig(url, username, credential)
-            webRtcCallManager.setCustomTurnConfig(url, username, credential)
-            showMessage("Servidores TURN para datos móviles actualizados")
+            prefs.saveTurnConfig(validation.normalizedUrl, cleanUser, cleanCred)
+            webRtcCallManager.setCustomTurnConfig(validation.normalizedUrl, cleanUser, cleanCred)
+            showMessage(
+                if (validation.isCustomServer) {
+                    "Servidor TURN propio guardado para llamadas 4G/5G"
+                } else {
+                    "Servidor TURN OpenRelay restaurado"
+                }
+            )
         }
     }
 
@@ -3792,6 +3824,37 @@ class FamilyViewModel(
     }
 
     // --- Real Multi-Device Calls (Firestore Signaling + Ringtone + AudioManager) ---
+
+    private fun markCallMediaConnected(callId: String) {
+        voiceAudio.stopRingtone()
+        _activeCall.update { cur ->
+            if (cur != null && cur.callId == callId && (!cur.isConnected || !cur.isAccepted)) {
+                cur.copy(isAccepted = true, isConnected = true)
+            } else {
+                cur
+            }
+        }
+    }
+
+    private fun sendCalleeIceRestartRequest(famId: String, callId: String, meId: String) {
+        viewModelScope.launch {
+            cloudRepo.addCallIceCandidate(
+                familyId = famId,
+                callId = callId,
+                candidate = CallIceCandidateEntity(
+                    id = "cand_rst_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                    senderMemberId = meId,
+                    sdpMid = WebRtcCallManager.ICE_RESTART_SIGNAL_MID,
+                    sdpMLineIndex = 0,
+                    candidate = "${WebRtcCallManager.ICE_RESTART_SIGNAL_CMD}:${System.currentTimeMillis()}",
+                    createdAtMs = System.currentTimeMillis(),
+                    authorUid = currentUserId
+                ),
+                memberUids = currentMemberUids(),
+                callerUid = currentUserId
+            )
+        }
+    }
 
     fun startCall(
         chatId: String,
@@ -3829,6 +3892,7 @@ class FamilyViewModel(
             authorUid = currentUserId
         )
 
+        val canUseCamera = callType == CallType.VIDEO && hasCameraPermission()
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         _activeCall.value = ActiveCallUiState(
@@ -3839,10 +3903,11 @@ class FamilyViewModel(
             avatarColorHex = avatarColorHex,
             callType = callType,
             isOutgoing = true,
+            isAccepted = false,
             isConnected = false,
             durationSec = 0,
             isSpeakerOn = callType == CallType.VIDEO,
-            isCameraOn = callType == CallType.VIDEO,
+            isCameraOn = canUseCamera,
             targetPhoneNumber = otherPhone
         )
         voiceAudio.startRingtone(isIncoming = false)
@@ -3875,7 +3940,8 @@ class FamilyViewModel(
                             callerUid = currentUserId
                         )
                     }
-                }
+                },
+                onIceConnected = { markCallMediaConnected(callId) }
             )
             monitorCallLifecycle(famId, callId, isOutgoing = true)
         }
@@ -3885,7 +3951,10 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         val meId = _activeMemberId.value ?: return
         voiceAudio.stopRingtone()
+        FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
+        FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
         val caller = members.value.find { it.id == call.callerId }
+        val canUseCamera = call.callType == CallType.VIDEO && hasCameraPermission()
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         val resolvedTitle = caller?.name ?: call.title
@@ -3897,10 +3966,11 @@ class FamilyViewModel(
             avatarColorHex = caller?.avatarColorHex ?: call.avatarColorHex,
             callType = call.callType,
             isOutgoing = false,
-            isConnected = true,
+            isAccepted = true,
+            isConnected = false,
             durationSec = 0,
             isSpeakerOn = call.callType == CallType.VIDEO,
-            isCameraOn = call.callType == CallType.VIDEO,
+            isCameraOn = canUseCamera,
             targetPhoneNumber = caller?.phoneNumber ?: ""
         )
         FamiChatCallService.start(appContext, resolvedTitle, call.callType == CallType.VIDEO)
@@ -3944,7 +4014,11 @@ class FamilyViewModel(
                                     callerUid = currentUserId
                                 )
                             }
-                        }
+                        },
+                        onIceRestartRequested = {
+                            sendCalleeIceRestartRequest(famId, call.id, meId)
+                        },
+                        onIceConnected = { markCallMediaConnected(call.id) }
                     )
                 } else {
                     webRtcCallManager.handleRemoteIceRestartOffer(
@@ -3965,6 +4039,8 @@ class FamilyViewModel(
     fun declineIncomingCall(call: CallRecordEntity) {
         val famId = _activeFamilyId.value ?: return
         voiceAudio.stopRingtone()
+        FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
+        FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
         FamiChatCallService.stop(appContext)
         webRtcCallManager.closeSession()
         viewModelScope.launch {
@@ -3992,11 +4068,17 @@ class FamilyViewModel(
                     .collect { candidates ->
                         candidates.forEach { cand ->
                             if (cand.senderMemberId != meId && seenCandidateIds.add(cand.id)) {
-                                webRtcCallManager.addRemoteIceCandidate(
-                                    sdpMid = cand.sdpMid,
-                                    sdpMLineIndex = cand.sdpMLineIndex,
-                                    candidateSdp = cand.candidate
-                                )
+                                if (WebRtcCallManager.isIceRestartRequestSignal(cand.sdpMid, cand.candidate)) {
+                                    if (isOutgoing) {
+                                        webRtcCallManager.performCallerIceRestartFromRemoteRequest()
+                                    }
+                                } else {
+                                    webRtcCallManager.addRemoteIceCandidate(
+                                        sdpMid = cand.sdpMid,
+                                        sdpMLineIndex = cand.sdpMLineIndex,
+                                        candidateSdp = cand.candidate
+                                    )
+                                }
                             }
                         }
                     }
@@ -4006,7 +4088,7 @@ class FamilyViewModel(
             val watcher = launch {
                 calls.collect { list ->
                     val remote = list.find { it.id == callId } ?: return@collect
-                    val local = _activeCall.value ?: return@collect
+                    if (_activeCall.value == null) return@collect
                     if (!isOutgoing && !remote.offerSdp.isNullOrBlank()) {
                         onLateOffer(remote.offerSdp)
                     }
@@ -4015,14 +4097,19 @@ class FamilyViewModel(
                     }
                     when (remote.callStatus) {
                         CallSignalStatus.CONNECTED -> {
-                            if (!local.isConnected) {
-                                voiceAudio.stopRingtone()
-                                _activeCall.value = local.copy(isConnected = true)
+                            voiceAudio.stopRingtone()
+                            _activeCall.update { cur ->
+                                if (cur != null && cur.callId == callId && !cur.isAccepted) {
+                                    cur.copy(isAccepted = true)
+                                } else {
+                                    cur
+                                }
                             }
                         }
                         CallSignalStatus.DECLINED -> {
                             candidateWatcher.cancel()
                             voiceAudio.stopRingtone()
+                            FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                             FamiChatCallService.stop(appContext)
                             webRtcCallManager.closeSession()
                             _activeCall.value = null
@@ -4032,6 +4119,7 @@ class FamilyViewModel(
                         CallSignalStatus.ENDED, CallSignalStatus.MISSED -> {
                             candidateWatcher.cancel()
                             voiceAudio.stopRingtone()
+                            FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                             FamiChatCallService.stop(appContext)
                             webRtcCallManager.closeSession()
                             _activeCall.value = null
@@ -4048,13 +4136,20 @@ class FamilyViewModel(
                 delay(1000)
                 val cur = _activeCall.value ?: break
                 if (cur.isConnected) {
-                    _activeCall.value = cur.copy(durationSec = cur.durationSec + 1)
-                } else if (isOutgoing) {
+                    _activeCall.update { latest ->
+                        if (latest != null && latest.callId == callId && latest.isConnected) {
+                            latest.copy(durationSec = latest.durationSec + 1)
+                        } else {
+                            latest
+                        }
+                    }
+                } else if (isOutgoing && !cur.isAccepted) {
                     ringElapsed++
                     if (ringElapsed >= 45) {
                         watcher.cancel()
                         candidateWatcher.cancel()
                         voiceAudio.stopRingtone()
+                        FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                         FamiChatCallService.stop(appContext)
                         webRtcCallManager.closeSession()
                         _activeCall.value = null
@@ -4085,8 +4180,22 @@ class FamilyViewModel(
         webRtcCallManager.setSpeakerphone(next.isSpeakerOn)
     }
 
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+
     fun toggleCallCamera() {
-        val next = _activeCall.value?.let { it.copy(isCameraOn = !it.isCameraOn) } ?: return
+        val current = _activeCall.value ?: return
+        val wantCameraOn = !current.isCameraOn
+        if (wantCameraOn && !hasCameraPermission()) {
+            showMessage("Activa el permiso de cámara en Ajustes para encender tu video")
+            return
+        }
+        if (wantCameraOn && !webRtcCallManager.hasLocalVideoTrack()) {
+            showMessage("Cámara no disponible en esta llamada")
+            return
+        }
+        val next = current.copy(isCameraOn = wantCameraOn)
         _activeCall.value = next
         webRtcCallManager.setCameraEnabled(next.isCameraOn)
     }
@@ -4116,10 +4225,13 @@ class FamilyViewModel(
         webRtcCallManager.closeSession()
         val callState = _activeCall.value ?: return
         _activeCall.value = null
+        FamiChatNotificationHelper.cancelCallNotification(appContext, callState.callId)
+        FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
         val famId = _activeFamilyId.value ?: return
         viewModelScope.launch {
-            val finalStatus = if (callState.isConnected) CallSignalStatus.ENDED else CallSignalStatus.MISSED
-            val finalDir = if (callState.isConnected) {
+            val wasAnswered = callState.isConnected || callState.isAccepted
+            val finalStatus = if (wasAnswered) CallSignalStatus.ENDED else CallSignalStatus.MISSED
+            val finalDir = if (wasAnswered) {
                 if (callState.isOutgoing) CallDirection.OUTGOING else CallDirection.INCOMING
             } else {
                 CallDirection.MISSED

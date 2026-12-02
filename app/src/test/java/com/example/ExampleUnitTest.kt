@@ -838,5 +838,109 @@ class ExampleUnitTest {
     assertEquals(listOf("m2"), sections[2].messages.map { it.id })
     assertEquals(listOf("m3", "m4"), sections[3].messages.map { it.id })
   }
-}
 
+  @Test
+  fun `turn server helper normalizes urls validates credentials and detects custom vs openrelay`() {
+    val normalized = com.example.calls.TurnServerHelper.normalizeTurnUrls(
+      "global.relay.metered.ca:80\nturns:global.relay.metered.ca:443?transport=tcp ; global.relay.metered.ca:80"
+    )
+    assertEquals(
+      listOf(
+        "turn:global.relay.metered.ca:80",
+        "turns:global.relay.metered.ca:443?transport=tcp"
+      ),
+      normalized
+    )
+
+    // Default OpenRelay passes with default credentials
+    val defaultCheck = com.example.calls.TurnServerHelper.validateTurnConfig(
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_URL,
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME,
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL
+    )
+    assertTrue(defaultCheck.isValid)
+    assertFalse(defaultCheck.isCustomServer)
+
+    // Custom server rejects blank or OpenRelay sample credentials
+    val missingCreds = com.example.calls.TurnServerHelper.validateTurnConfig(
+      "turn:global.relay.metered.ca:80",
+      "",
+      ""
+    )
+    assertFalse(missingCreds.isValid)
+    assertTrue(missingCreds.isCustomServer)
+
+    val placeholderCreds = com.example.calls.TurnServerHelper.validateTurnConfig(
+      "turn:global.relay.metered.ca:80",
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME,
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL
+    )
+    assertFalse(placeholderCreds.isValid)
+
+    val placeholderDomain = com.example.calls.TurnServerHelper.validateTurnConfig(
+      com.example.calls.TurnServerHelper.PRESET_COTURN_URLS,
+      "familia_user",
+      "clave_segura"
+    )
+    assertFalse(placeholderDomain.isValid)
+
+    val validCustom = com.example.calls.TurnServerHelper.validateTurnConfig(
+      "global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp",
+      "mi_usuario_metered",
+      "mi_clave_secreta"
+    )
+    assertTrue(validCustom.isValid)
+    assertTrue(validCustom.isCustomServer)
+    assertEquals(
+      "turn:global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp",
+      validCustom.normalizedUrl
+    )
+    assertTrue(
+      com.example.calls.TurnServerHelper.isUsingCustomTurn(
+        validCustom.normalizedUrl,
+        "mi_usuario_metered",
+        "mi_clave_secreta"
+      )
+    )
+  }
+
+  @Test
+  fun `battery optimization helper returns manufacturer specific guidance`() {
+    assertTrue(com.example.util.BatteryOptimizationHelper.oemBatteryGuidance("Xiaomi").contains("Inicio automático"))
+    assertTrue(com.example.util.BatteryOptimizationHelper.oemBatteryGuidance("samsung").contains("No restringido"))
+    assertTrue(com.example.util.BatteryOptimizationHelper.oemBatteryGuidance("motorola").contains("Sin restricciones"))
+    assertTrue(com.example.util.BatteryOptimizationHelper.oemBatteryGuidance("HUAWEI").contains("Huawei"))
+    assertTrue(com.example.util.BatteryOptimizationHelper.oemBatteryGuidance("Pixel").contains("Sin restricciones"))
+  }
+
+  @Test
+  fun `webrtc ice restart signal detection and call accepted vs connected flags behave properly`() {
+    assertTrue(
+      com.example.calls.WebRtcCallManager.isIceRestartRequestSignal(
+        com.example.calls.WebRtcCallManager.ICE_RESTART_SIGNAL_MID,
+        "${com.example.calls.WebRtcCallManager.ICE_RESTART_SIGNAL_CMD}:1700000000"
+      )
+    )
+    assertFalse(
+      com.example.calls.WebRtcCallManager.isIceRestartRequestSignal(
+        "0",
+        "candidate:1 1 UDP 2122252543 192.168.1.5 54321 typ host"
+      )
+    )
+
+    val answeredNegotiating = com.example.ui.viewmodel.ActiveCallUiState(
+      callId = "c1",
+      chatId = "ch1",
+      title = "Mamá",
+      avatarEmoji = "👩🏽",
+      avatarColorHex = "#1A73E8",
+      callType = com.example.data.model.CallType.VIDEO,
+      isOutgoing = false,
+      isAccepted = true,
+      isConnected = false
+    )
+    assertTrue(answeredNegotiating.isAccepted)
+    assertFalse(answeredNegotiating.isConnected)
+    assertEquals(0, answeredNegotiating.durationSec)
+  }
+}

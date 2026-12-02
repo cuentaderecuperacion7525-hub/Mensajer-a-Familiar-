@@ -324,8 +324,8 @@ service cloud.firestore {
                           exists(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)) &&
                           get(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)).data.active == true &&
                           get(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)).data.familyId == familyId) ||
-                         // Action 2: Owner updates family configuration (PINs, name, repo, inviteCode)
-                         (existing().ownerUid == request.auth.uid &&
+                         // Action 2: Authenticated family member (owner or reinstalled/secondary admin device) updates family configuration (PINs, name, repo, inviteCode)
+                         (request.auth.uid in existing().memberUids &&
                           incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 50 &&
                           isValidInviteCode(incoming().inviteCode) &&
                           (!('masterPin' in incoming().diff(existing()).affectedKeys()) || isValidPin(incoming().masterPin)) &&

@@ -265,13 +265,13 @@ fun CallOverlayScreen(
                 Text(
                     text = when {
                         callState.isConnected -> "Conectado · ${TimeFormatters.formatDuration(callState.durationSec)}"
-                        callState.isOutgoing -> "Sonando en dispositivos..."
-                        else -> "Conectando..."
+                        callState.isAccepted || !callState.isOutgoing -> "Conectando audio/video..."
+                        else -> "Sonando en dispositivos..."
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = Color(0xFF93C5FD)
                 )
-                if (callState.isConnected) {
+                if (callState.isConnected || callState.isAccepted || !callState.isOutgoing) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = iceStateText,
@@ -758,7 +758,11 @@ fun InAppFloatingCallOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (callState.isConnected) TimeFormatters.formatDuration(callState.durationSec) else "Llamando...",
+                            text = when {
+                                callState.isConnected -> TimeFormatters.formatDuration(callState.durationSec)
+                                callState.isAccepted || !callState.isOutgoing -> "Conectando..."
+                                else -> "Llamando..."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (callState.isConnected) OnlineGreen else Color(0xFF93C5FD)
                         )

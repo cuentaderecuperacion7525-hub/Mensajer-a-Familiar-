@@ -709,8 +709,11 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun saveTurnConfig(url: String, username: String, credential: String) {
+        val normalizedUrl = com.example.calls.TurnServerHelper.normalizeTurnUrls(url)
+            .joinToString(", ")
+            .ifBlank { DEFAULT_TURN_URL }
         context.dataStore.edit { prefs ->
-            prefs[KEY_TURN_URL] = url.trim().ifBlank { DEFAULT_TURN_URL }
+            prefs[KEY_TURN_URL] = normalizedUrl
             prefs[KEY_TURN_USERNAME] = username.trim().ifBlank { DEFAULT_TURN_USERNAME }
             prefs[KEY_TURN_CREDENTIAL] = credential.trim().ifBlank { DEFAULT_TURN_CREDENTIAL }
         }

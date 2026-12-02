@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -1436,7 +1438,10 @@ fun ImagePreviewSendDialog(
         onDismissRequest = onDismiss,
         title = { Text("Vista previa de foto") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 AsyncImage(
                     model = imageUri,
                     contentDescription = "Vista previa",
@@ -1548,7 +1553,10 @@ fun FullScreenImageDialog(
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
+                                val res = ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
+                                res.onFailure { err ->
+                                    feedbackBanner = err.localizedMessage ?: "No se pudo compartir la foto"
+                                }
                             }
                         },
                         modifier = Modifier.testTag("share_image_external_button")
@@ -1579,7 +1587,10 @@ fun VideoPreviewSendDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1725,7 +1736,10 @@ fun FullScreenVideoDialog(
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                VideoMediaHelper.shareVideoExternally(context, videoFile, caption)
+                                val res = VideoMediaHelper.shareVideoExternally(context, videoFile, caption)
+                                res.onFailure { err ->
+                                    feedbackBanner = err.localizedMessage ?: "No se pudo compartir el video"
+                                }
                             }
                         },
                         modifier = Modifier.testTag("share_video_external_button")
@@ -1759,7 +1773,10 @@ fun LocationPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text("Compartir ubicación") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Modo de ubicación:",
                     style = MaterialTheme.typography.labelMedium,
@@ -1874,7 +1891,10 @@ fun PollCreatorDialog(
         onDismissRequest = onDismiss,
         title = { Text("Crear encuesta rápida") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = question,
                     onValueChange = { question = it },

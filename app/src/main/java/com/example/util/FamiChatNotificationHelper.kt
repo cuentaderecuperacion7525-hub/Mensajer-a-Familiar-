@@ -21,9 +21,13 @@ object FamiChatNotificationHelper {
     const val CHANNEL_CALLS = "famichat_calls"
     const val CHANNEL_ACTIVE_CALL = "famichat_active_call"
     const val CHANNEL_REALTIME_SYNC = "famichat_realtime_sync"
+    const val CHANNEL_SYSTEM = "famichat_system"
     const val NOTIFICATION_ID_REALTIME_SYNC = 9001
     const val NOTIFICATION_ID_ACTIVE_CALL = 9002
+    const val NOTIFICATION_ID_REALTIME_REACTIVATE = 9003
     const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
+
+    private val activeCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun canPostNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -79,10 +83,22 @@ object FamiChatNotificationHelper {
             setSound(null, null)
         }
 
+        val systemChannel = NotificationChannel(
+            CHANNEL_SYSTEM,
+            "Estado del servicio",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Avisos de reactivación del servicio en segundo plano tras reiniciar el dispositivo"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+
         manager.createNotificationChannel(msgChannel)
         manager.createNotificationChannel(callChannel)
         manager.createNotificationChannel(activeCallChannel)
         manager.createNotificationChannel(realtimeChannel)
+        manager.createNotificationChannel(systemChannel)
     }
 
     fun buildRealtimeServiceNotification(context: Context): Notification {
@@ -222,6 +238,7 @@ object FamiChatNotificationHelper {
             .build()
 
         runCatching {
+            activeCallIds.add(callId)
             NotificationManagerCompat.from(context).notify(requestCode, notification)
         }
     }
@@ -233,8 +250,77 @@ object FamiChatNotificationHelper {
     }
 
     fun cancelCallNotification(context: Context, callId: String) {
+        activeCallIds.remove(callId)
         runCatching {
             NotificationManagerCompat.from(context).cancel(("call_$callId").hashCode())
+        }
+    }
+
+    fun cancelAllIncomingCallNotifications(context: Context) {
+        val compat = NotificationManagerCompat.from(context)
+        val tracked = synchronized(activeCallIds) {
+            val copy = activeCallIds.toList()
+            activeCallIds.clear()
+            copy
+        }
+        tracked.forEach { id ->
+            runCatching { compat.cancel(("call_$id").hashCode()) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.activeNotifications?.forEach { sbn ->
+                    val isIncomingCallNotification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        sbn.notification?.channelId == CHANNEL_CALLS
+                    } else {
+                        sbn.notification?.category == Notification.CATEGORY_CALL
+                    }
+                    if (isIncomingCallNotification) {
+                        compat.cancel(sbn.tag, sbn.id)
+                    }
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyRealtimeServiceNeedsReactivation(context: Context) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_REALTIME_REACTIVATE,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle("Toca para reactivar FamiChat en tiempo real")
+            .setContentText("Android pausó el servicio continuo al reiniciar el teléfono. Toca aquí para reanudarlo.")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "Android pausó el servicio continuo tras reiniciar el teléfono. Seguirás recibiendo notificaciones push, o toca aquí para reactivar la conexión instantánea."
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_REALTIME_REACTIVATE, notification)
+        }
+    }
+
+    fun cancelRealtimeReactivationNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_REALTIME_REACTIVATE)
         }
     }
 }

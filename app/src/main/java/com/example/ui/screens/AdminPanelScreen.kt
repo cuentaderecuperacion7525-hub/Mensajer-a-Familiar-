@@ -928,7 +928,10 @@ private fun GroupEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Nuevo grupo familiar" else "Editar grupo") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },

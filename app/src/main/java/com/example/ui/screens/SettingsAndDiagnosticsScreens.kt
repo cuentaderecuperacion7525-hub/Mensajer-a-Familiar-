@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -111,6 +112,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
+import com.example.calls.TurnProbeResult
+import com.example.calls.TurnServerHelper
 import com.example.data.local.AppFontScale
 import com.example.data.local.AppThemeMode
 import com.example.data.local.PreferencesManager
@@ -120,6 +123,7 @@ import com.example.ui.theme.OnlineGreen
 import com.example.util.AppReleaseInfo
 import com.example.util.AppShareHelper
 import com.example.util.AppUpdateUiState
+import com.example.util.BatteryOptimizationHelper
 import com.example.util.FamiChatNotificationHelper
 import kotlinx.coroutines.launch
 
@@ -713,15 +717,41 @@ fun NotificationSettingsScreen(
     var systemNotifGranted by remember {
         mutableStateOf(FamiChatNotificationHelper.canPostNotifications(context))
     }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemNotifGranted = FamiChatNotificationHelper.canPostNotifications(context)
+                isBatteryUnrestricted = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val batterySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+        onResult = {
+            isBatteryUnrestricted = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+        }
+    )
+
+    val openBatteryOptimizationSettings = {
+        val primaryIntent = BatteryOptimizationHelper.buildBestBatteryIntent(context)
+        val launched = runCatching {
+            batterySettingsLauncher.launch(primaryIntent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            runCatching {
+                batterySettingsLauncher.launch(
+                    BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
+                )
+            }
+        }
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -976,6 +1006,93 @@ fun NotificationSettingsScreen(
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
+                        containerColor = if (isBatteryUnrestricted) {
+                            OnlineGreen.copy(alpha = 0.11f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notifications_battery_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isBatteryUnrestricted) {
+                                    Icons.Filled.CheckCircle
+                                } else {
+                                    Icons.Outlined.BatteryChargingFull
+                                },
+                                contentDescription = null,
+                                tint = if (isBatteryUnrestricted) OnlineGreen else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isBatteryUnrestricted) {
+                                        "Batería: Sin restricciones"
+                                    } else {
+                                        "Batería restringida por el sistema"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isBatteryUnrestricted) {
+                                        "Android no suspenderá FamiChat en segundo plano."
+                                    } else {
+                                        "El ahorro de batería del teléfono puede retrasar mensajes o llamadas con la pantalla apagada."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = BatteryOptimizationHelper.oemBatteryGuidance(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (!isBatteryUnrestricted) {
+                            Button(
+                                onClick = openBatteryOptimizationSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("notifications_battery_unrestrict_button")
+                            ) {
+                                Text("Permitir sin restricciones de batería")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        batterySettingsLauncher.launch(
+                                            BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("notifications_battery_settings_button")
+                            ) {
+                                Text("Revisar ajustes de batería / inicio automático")
+                            }
+                        }
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -1107,6 +1224,7 @@ fun AdminDiagnosticsScreen(
     val isImeVisible = WindowInsets.isImeVisible
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     BackHandler(enabled = isImeVisible) {
         keyboardController?.hide()
@@ -1116,16 +1234,27 @@ fun AdminDiagnosticsScreen(
     var systemNotifGranted by remember {
         mutableStateOf(FamiChatNotificationHelper.canPostNotifications(context))
     }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemNotifGranted = FamiChatNotificationHelper.canPostNotifications(context)
+                isBatteryUnrestricted = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val diagBatteryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+        onResult = {
+            isBatteryUnrestricted = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+        }
+    )
 
     LaunchedEffect(snackbarMessage) {
         if (snackbarMessage != null) {
@@ -1140,9 +1269,12 @@ fun AdminDiagnosticsScreen(
     }
 
     var showTechnicalDetails by rememberSaveable { mutableStateOf(false) }
+    var showTurnGuide by rememberSaveable { mutableStateOf(false) }
     var editTurnUrl by remember(turnUrl) { mutableStateOf(turnUrl) }
     var editTurnUser by remember(turnUsername) { mutableStateOf(turnUsername) }
     var editTurnCred by remember(turnCredential) { mutableStateOf(turnCredential) }
+    var turnValidationError by remember { mutableStateOf<String?>(null) }
+    var turnProbeResult by remember { mutableStateOf<TurnProbeResult>(TurnProbeResult.Idle) }
     var copiedBanner by remember { mutableStateOf<String?>(null) }
     var startupTimelineCopied by remember { mutableStateOf(false) }
     var startupTimeline by remember { mutableStateOf(StartupTimelineTracker.readSnapshot(context)) }
@@ -1209,6 +1341,39 @@ fun AdminDiagnosticsScreen(
                             ok = systemNotifGranted && notificationsEnabled,
                             detail = if (systemNotifGranted && notificationsEnabled) "Activo" else "Desactivado"
                         )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                        DiagnosticStackedRow(
+                            label = "Batería sin restricciones (2º plano)",
+                            ok = isBatteryUnrestricted,
+                            detail = if (isBatteryUnrestricted) {
+                                "Sin restricciones"
+                            } else {
+                                "Ahorro de batería activo (puede cortar avisos)"
+                            }
+                        )
+                        if (!isBatteryUnrestricted) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = BatteryOptimizationHelper.buildBestBatteryIntent(context)
+                                    val opened = runCatching {
+                                        diagBatteryLauncher.launch(intent)
+                                        true
+                                    }.getOrDefault(false)
+                                    if (!opened) {
+                                        runCatching {
+                                            diagBatteryLauncher.launch(
+                                                BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("diagnostics_battery_unrestrict_button")
+                            ) {
+                                Text("Quitar restricción de batería")
+                            }
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                         DiagnosticStackedRow(
                             label = "Doble palomita gris (✓✓) en 2º plano",
@@ -1438,6 +1603,12 @@ fun AdminDiagnosticsScreen(
 
                 HorizontalDivider()
 
+                val isCustomTurnSaved = TurnServerHelper.isUsingCustomTurn(
+                    url = turnUrl,
+                    username = turnUsername,
+                    credential = turnCredential
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1448,25 +1619,164 @@ fun AdminDiagnosticsScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Servidores TURN de respaldo (Datos móviles 4G/5G)",
+                            text = "Servidor TURN para llamadas 4G/5G",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Permite que las llamadas de voz y video crucen redes móviles con NAT estricto.",
+                            text = "Mantiene audio y video estables en datos móviles o redes con NAT estricto.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isCustomTurnSaved) {
+                        OnlineGreen.copy(alpha = 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("turn_status_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCustomTurnSaved) Icons.Filled.CheckCircle else Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = if (isCustomTurnSaved) OnlineGreen else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isCustomTurnSaved) {
+                                "TURN propio activo en este dispositivo"
+                            } else {
+                                "Usando OpenRelay público gratuito (puede saturarse en llamadas largas)"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showTurnGuide = !showTurnGuide },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("turn_guide_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (showTurnGuide) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (showTurnGuide) "Ocultar guía TURN propio" else "¿Cómo configurar tu TURN propio?")
+                }
+
+                AnimatedVisibility(visible = showTurnGuide) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("turn_guide_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Opción rápida (gratis en Metered.ca):",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "1. Crea una cuenta gratuita en metered.ca/tools/openrelay y genera tus credenciales TURN.\n" +
+                                    "2. Toca «Plantilla Metered» abajo para llenar las direcciones recomendadas.\n" +
+                                    "3. Pega tu Usuario y Clave, pulsa «Probar conexión» y luego «Guardar TURN».",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            editTurnUrl = TurnServerHelper.PRESET_METERED_URLS
+                            if (editTurnUser == PreferencesManager.DEFAULT_TURN_USERNAME) {
+                                editTurnUser = ""
+                            }
+                            if (editTurnCred == PreferencesManager.DEFAULT_TURN_CREDENTIAL) {
+                                editTurnCred = ""
+                            }
+                            turnValidationError = null
+                            turnProbeResult = TurnProbeResult.Idle
+                        },
+                        modifier = Modifier.testTag("turn_preset_metered_button")
+                    ) {
+                        Text("Plantilla Metered")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            editTurnUrl = TurnServerHelper.PRESET_COTURN_URLS
+                            if (editTurnUser == PreferencesManager.DEFAULT_TURN_USERNAME) {
+                                editTurnUser = ""
+                            }
+                            if (editTurnCred == PreferencesManager.DEFAULT_TURN_CREDENTIAL) {
+                                editTurnCred = ""
+                            }
+                            turnValidationError = null
+                            turnProbeResult = TurnProbeResult.Idle
+                        },
+                        modifier = Modifier.testTag("turn_preset_coturn_button")
+                    ) {
+                        Text("Plantilla Coturn")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val summary = "TURN URLs: $editTurnUrl\nUsuario: $editTurnUser\nClave: $editTurnCred"
+                            clipboard.setText(AnnotatedString(summary))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Configuración TURN copiada al portapapeles")
+                            }
+                        },
+                        modifier = Modifier.testTag("turn_copy_config_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copiar datos")
+                    }
+                }
+
                 OutlinedTextField(
                     value = editTurnUrl,
-                    onValueChange = { editTurnUrl = it },
+                    onValueChange = {
+                        editTurnUrl = it
+                        turnValidationError = null
+                        turnProbeResult = TurnProbeResult.Idle
+                    },
                     label = { Text("Servidores TURN (separados por coma)") },
+                    placeholder = { Text("turn:global.relay.metered.ca:80, turns:...:443?transport=tcp") },
                     singleLine = false,
-                    maxLines = 2,
+                    maxLines = 3,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("turn_url_input")
@@ -1477,7 +1787,10 @@ fun AdminDiagnosticsScreen(
                 ) {
                     OutlinedTextField(
                         value = editTurnUser,
-                        onValueChange = { editTurnUser = it },
+                        onValueChange = {
+                            editTurnUser = it
+                            turnValidationError = null
+                        },
                         label = { Text("Usuario TURN") },
                         singleLine = true,
                         modifier = Modifier
@@ -1486,13 +1799,104 @@ fun AdminDiagnosticsScreen(
                     )
                     OutlinedTextField(
                         value = editTurnCred,
-                        onValueChange = { editTurnCred = it },
+                        onValueChange = {
+                            editTurnCred = it
+                            turnValidationError = null
+                        },
                         label = { Text("Clave TURN") },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("turn_cred_input")
                     )
+                }
+
+                if (!turnValidationError.isNullOrBlank()) {
+                    Text(
+                        text = turnValidationError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("turn_validation_error")
+                    )
+                }
+
+                when (val probe = turnProbeResult) {
+                    TurnProbeResult.Idle -> Unit
+                    TurnProbeResult.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Probando conexión con el servidor TURN...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    is TurnProbeResult.Reachable -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = OnlineGreen.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = probe.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnlineGreen,
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .testTag("turn_probe_result_text")
+                            )
+                        }
+                    }
+                    is TurnProbeResult.Unreachable -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = probe.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .testTag("turn_probe_result_text")
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val validation = TurnServerHelper.validateTurnConfig(editTurnUrl, editTurnUser, editTurnCred)
+                        if (!validation.isValid) {
+                            turnValidationError = validation.errorMessage
+                            turnProbeResult = TurnProbeResult.Idle
+                        } else {
+                            turnValidationError = null
+                            editTurnUrl = validation.normalizedUrl
+                            turnProbeResult = TurnProbeResult.Checking
+                            scope.launch {
+                                turnProbeResult = TurnServerHelper.probeTurnConnectivity(
+                                    rawUrl = validation.normalizedUrl,
+                                    username = editTurnUser,
+                                    credential = editTurnCred
+                                )
+                            }
+                        }
+                    },
+                    enabled = turnProbeResult !is TurnProbeResult.Checking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_turn_connection_button")
+                ) {
+                    Text("Probar conexión TURN")
                 }
 
                 Row(
@@ -1505,13 +1909,24 @@ fun AdminDiagnosticsScreen(
                             editTurnUrl = PreferencesManager.DEFAULT_TURN_URL
                             editTurnUser = PreferencesManager.DEFAULT_TURN_USERNAME
                             editTurnCred = PreferencesManager.DEFAULT_TURN_CREDENTIAL
+                            turnValidationError = null
+                            turnProbeResult = TurnProbeResult.Idle
                             onSaveTurnConfig(editTurnUrl, editTurnUser, editTurnCred)
                         }
                     ) {
                         Text("Restaurar OpenRelay")
                     }
                     Button(
-                        onClick = { onSaveTurnConfig(editTurnUrl, editTurnUser, editTurnCred) },
+                        onClick = {
+                            val validation = TurnServerHelper.validateTurnConfig(editTurnUrl, editTurnUser, editTurnCred)
+                            if (!validation.isValid) {
+                                turnValidationError = validation.errorMessage
+                            } else {
+                                turnValidationError = null
+                                editTurnUrl = validation.normalizedUrl
+                                onSaveTurnConfig(validation.normalizedUrl, editTurnUser.trim(), editTurnCred.trim())
+                            }
+                        },
                         modifier = Modifier.testTag("save_turn_config_button")
                     ) {
                         Text("Guardar TURN")

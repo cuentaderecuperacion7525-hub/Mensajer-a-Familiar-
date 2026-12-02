@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit
 object PushRegistrationManager {
     private const val UNIQUE_PERIODIC_WORK = "famichat_periodic_bg_sync"
     private const val UNIQUE_IMMEDIATE_WORK = "famichat_bg_check_once"
+    private const val UNIQUE_BOOT_RECOVERY_WORK = "famichat_boot_recovery"
 
     @Volatile
     private var lastRegisteredSignature: String? = null
@@ -138,9 +140,28 @@ object PushRegistrationManager {
         }
     }
 
-    fun startRealtimeService(context: Context) {
-        FamiChatRealtimeService.start(context)
+    fun scheduleBackgroundCheckOnBoot(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<FamiChatBackgroundSyncWorker>()
+            .setConstraints(constraints)
+            .setInputData(workDataOf(FamiChatBackgroundSyncWorker.KEY_IS_IMMEDIATE_CHECK to true))
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+
+        runCatching {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(
+                    UNIQUE_BOOT_RECOVERY_WORK,
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+        }
     }
+
+    fun startRealtimeService(context: Context, fromBoot: Boolean = false): Boolean =
+        FamiChatRealtimeService.start(context, fromBoot = fromBoot)
 
     fun stopRealtimeService(context: Context) {
         FamiChatRealtimeService.stop(context)
@@ -153,6 +174,7 @@ object PushRegistrationManager {
             val wm = WorkManager.getInstance(context.applicationContext)
             wm.cancelUniqueWork(UNIQUE_PERIODIC_WORK)
             wm.cancelUniqueWork(UNIQUE_IMMEDIATE_WORK)
+            wm.cancelUniqueWork(UNIQUE_BOOT_RECOVERY_WORK)
         }
     }
 }

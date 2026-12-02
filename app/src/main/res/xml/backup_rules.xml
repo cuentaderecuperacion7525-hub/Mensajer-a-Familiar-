@@ -6,8 +6,7 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="sharedpref" path="famichat_device_prefs.xml" />
+    <exclude domain="sharedpref" path="famichat_boot_session_prefs.xml" />
+    <exclude domain="file" path="datastore/" />
 </full-backup-content>

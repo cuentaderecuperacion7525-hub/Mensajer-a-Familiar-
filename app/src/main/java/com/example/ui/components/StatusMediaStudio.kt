@@ -11,6 +11,7 @@ import android.os.Build
 import android.widget.FrameLayout
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -269,14 +270,14 @@ fun StatusMediaStudioScreen(
                     if (measuredW > 0 && measuredH > 0) {
                         runCatching {
                             context.contentResolver.openInputStream(activeDraft.uri)?.use { exifStream ->
-                                val orient = android.media.ExifInterface(exifStream).getAttributeInt(
-                                    android.media.ExifInterface.TAG_ORIENTATION,
-                                    android.media.ExifInterface.ORIENTATION_NORMAL
+                                val orient = ExifInterface(exifStream).getAttributeInt(
+                                    ExifInterface.TAG_ORIENTATION,
+                                    ExifInterface.ORIENTATION_NORMAL
                                 )
-                                if (orient == android.media.ExifInterface.ORIENTATION_ROTATE_90 ||
-                                    orient == android.media.ExifInterface.ORIENTATION_ROTATE_270 ||
-                                    orient == android.media.ExifInterface.ORIENTATION_TRANSPOSE ||
-                                    orient == android.media.ExifInterface.ORIENTATION_TRANSVERSE
+                                if (orient == ExifInterface.ORIENTATION_ROTATE_90 ||
+                                    orient == ExifInterface.ORIENTATION_ROTATE_270 ||
+                                    orient == ExifInterface.ORIENTATION_TRANSPOSE ||
+                                    orient == ExifInterface.ORIENTATION_TRANSVERSE
                                 ) {
                                     val tmp = measuredW
                                     measuredW = measuredH

@@ -69,6 +69,7 @@ class FamiChatRealtimeService : Service() {
             return START_NOT_STICKY
         }
 
+        val fromBoot = intent?.getBooleanExtra(EXTRA_FROM_BOOT, false) == true
         val notification = FamiChatNotificationHelper.buildRealtimeServiceNotification(this)
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
@@ -86,10 +87,15 @@ class FamiChatRealtimeService : Service() {
         }.getOrDefault(false)
 
         if (!promoted) {
+            if (fromBoot || !FamiChatAppRuntimeState.isAppForeground) {
+                FamiChatNotificationHelper.notifyRealtimeServiceNeedsReactivation(applicationContext)
+                PushRegistrationManager.scheduleBackgroundCheckOnBoot(applicationContext)
+            }
             stopSelf()
             return START_NOT_STICKY
         }
 
+        FamiChatNotificationHelper.cancelRealtimeReactivationNotification(applicationContext)
         FamiChatAppRuntimeState.isRealtimeServiceRunning = true
         ensureSessionWatcherStarted()
         return START_STICKY
@@ -295,9 +301,12 @@ class FamiChatRealtimeService : Service() {
                                 isVideo = ringing.callType == CallType.VIDEO
                             )
                         }
-                    } else if (ringing == null && notifiedCallId != null) {
-                        FamiChatNotificationHelper.cancelCallNotification(applicationContext, notifiedCallId!!)
+                    } else if ((ringing == null || FamiChatAppRuntimeState.isAppForeground) && notifiedCallId != null) {
+                        val toCancel = notifiedCallId
                         notifiedCallId = null
+                        if (toCancel != null) {
+                            FamiChatNotificationHelper.cancelCallNotification(applicationContext, toCancel)
+                        }
                     }
                 }
         }
@@ -308,15 +317,18 @@ class FamiChatRealtimeService : Service() {
     companion object {
         private const val ACTION_START = "com.example.push.ACTION_START_REALTIME"
         private const val ACTION_STOP = "com.example.push.ACTION_STOP_REALTIME"
+        private const val EXTRA_FROM_BOOT = "extra_from_boot"
 
-        fun start(context: Context) {
+        fun start(context: Context, fromBoot: Boolean = false): Boolean {
             val appCtx = context.applicationContext
             val intent = Intent(appCtx, FamiChatRealtimeService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_FROM_BOOT, fromBoot)
             }
-            runCatching {
+            return runCatching {
                 ContextCompat.startForegroundService(appCtx, intent)
-            }
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {

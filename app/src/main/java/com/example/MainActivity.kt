@@ -2,19 +2,32 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -113,6 +126,7 @@ import com.example.util.StartupTimelineTracker
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -140,35 +154,115 @@ object Routes {
 class MainActivity : ComponentActivity() {
     companion object {
         private const val SPLASH_MAX_HOLD_MS = 2_000L
+        const val ACTION_PIP_TOGGLE_MUTE = "com.example.calls.ACTION_PIP_TOGGLE_MUTE"
+        const val ACTION_PIP_END_CALL = "com.example.calls.ACTION_PIP_END_CALL"
+
+        fun shouldUseSystemPip(activeCall: ActiveCallUiState?): Boolean =
+            activeCall != null && activeCall.callType == CallType.VIDEO
     }
 
     private var pendingNotifChatId by mutableStateOf<String?>(null)
     private var currentActiveCallGetter: (() -> ActiveCallUiState?)? = null
+    private var onPipToggleMute: (() -> Unit)? = null
+    private var onPipEndCall: (() -> Unit)? = null
     private var isInPictureInPictureState by mutableStateOf(false)
 
-    fun setCallGetter(getter: (() -> ActiveCallUiState?)?) {
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_TOGGLE_MUTE -> onPipToggleMute?.invoke()
+                ACTION_PIP_END_CALL -> onPipEndCall?.invoke()
+            }
+        }
+    }
+
+    fun setCallHandlers(
+        getter: (() -> ActiveCallUiState?)?,
+        toggleMute: (() -> Unit)? = null,
+        endCall: (() -> Unit)? = null
+    ) {
         currentActiveCallGetter = getter
+        onPipToggleMute = toggleMute
+        onPipEndCall = endCall
+    }
+
+    private fun supportsSystemPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildVideoCallPipParams(active: ActiveCallUiState): PictureInPictureParams {
+        val muteIcon = Icon.createWithResource(
+            this,
+            if (active.isMuted) R.drawable.ic_pip_mic_off else R.drawable.ic_pip_mic
+        )
+        val muteLabel = if (active.isMuted) "Activar" else "Silenciar"
+        val muteIntent = PendingIntent.getBroadcast(
+            this,
+            9101,
+            Intent(ACTION_PIP_TOGGLE_MUTE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val hangupIcon = Icon.createWithResource(this, R.drawable.ic_pip_call_end)
+        val hangupIntent = PendingIntent.getBroadcast(
+            this,
+            9102,
+            Intent(ACTION_PIP_END_CALL).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val actions = listOf(
+            RemoteAction(muteIcon, muteLabel, muteLabel, muteIntent),
+            RemoteAction(hangupIcon, "Colgar", "Colgar llamada", hangupIntent)
+        )
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+            .setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(true)
+            builder.setSeamlessResizeEnabled(true)
+            val hintRect = Rect()
+            if (window?.decorView?.getGlobalVisibleRect(hintRect) == true && !hintRect.isEmpty) {
+                builder.setSourceRectHint(hintRect)
+            }
+        }
+        return builder.build()
+    }
+
+    fun updateSystemPipParams(activeCall: ActiveCallUiState?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !supportsSystemPip()) return
+        val isVideoActive = shouldUseSystemPip(activeCall)
+        runCatching {
+            if (isVideoActive && activeCall != null) {
+                setPictureInPictureParams(buildVideoCallPipParams(activeCall))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setPictureInPictureParams(
+                    PictureInPictureParams.Builder()
+                        .setAutoEnterEnabled(false)
+                        .setActions(emptyList())
+                        .build()
+                )
+            } else {
+                setPictureInPictureParams(
+                    PictureInPictureParams.Builder()
+                        .setActions(emptyList())
+                        .build()
+                )
+            }
+        }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val active = currentActiveCallGetter?.invoke()
-        if (active != null &&
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-            !isInPictureInPictureMode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            shouldUseSystemPip(active) &&
+            active != null &&
+            supportsSystemPip() &&
+            !isInPictureInPictureMode &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         ) {
-            if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                val ratio = if (active.callType == CallType.VIDEO) {
-                    android.util.Rational(9, 16)
-                } else {
-                    android.util.Rational(16, 9)
-                }
-                val params = android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(ratio)
-                    .build()
-                runCatching {
-                    enterPictureInPictureMode(params)
-                }
+            runCatching {
+                enterPictureInPictureMode(buildVideoCallPipParams(active))
             }
         }
     }
@@ -193,12 +287,21 @@ class MainActivity : ComponentActivity() {
             splashScreenView.remove()
         }
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             isInPictureInPictureState = isInPictureInPictureMode
         }
         addOnPictureInPictureModeChangedListener { info ->
             isInPictureInPictureState = info.isInPictureInPictureMode
         }
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_PIP_TOGGLE_MUTE)
+                addAction(ACTION_PIP_END_CALL)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         val appCtx = applicationContext
         StartupTimelineTracker.recordOnCreate(appCtx, savedInstanceState != null)
@@ -391,6 +494,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipActionReceiver) }
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -448,11 +556,16 @@ fun FamiChatApp(
     onStartupVisualReady: (String) -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
-    val currentActivity = LocalContext.current as? MainActivity
+    val currentActivity = LocalActivity.current as? MainActivity
     DisposableEffect(currentActivity, vm) {
-        currentActivity?.setCallGetter { vm.activeCall.value }
+        currentActivity?.setCallHandlers(
+            getter = { vm.activeCall.value },
+            toggleMute = vm::toggleCallMute,
+            endCall = vm::endActiveCall
+        )
         onDispose {
-            currentActivity?.setCallGetter(null)
+            currentActivity?.setCallHandlers(null)
+            currentActivity?.updateSystemPipParams(null)
         }
     }
     LaunchedEffect(externalOpenChatId) {
@@ -559,6 +672,9 @@ fun FamiChatApp(
     val fontScale by vm.fontScale.collectAsStateWithLifecycle()
     val activeCall by vm.activeCall.collectAsStateWithLifecycle()
     val incomingCall by vm.incomingCall.collectAsStateWithLifecycle()
+    LaunchedEffect(currentActivity, activeCall?.callId, activeCall?.callType, activeCall?.isMuted) {
+        currentActivity?.updateSystemPipParams(activeCall)
+    }
     val voiceRecording by vm.voiceRecording.collectAsStateWithLifecycle()
     val playingVoiceId by vm.playingVoiceMessageId.collectAsStateWithLifecycle()
     val playingVoiceProgress by vm.playingVoiceProgress.collectAsStateWithLifecycle()
@@ -1070,8 +1186,25 @@ fun FamiChatApp(
                 val chatId = backStackEntry.arguments?.getString("chatId") ?: return@composable
                 val member = activeMember
                 val chatUi = chatPreviews.find { it.chat.id == chatId }
-                if (member == null || chatUi == null) {
-                    LaunchedEffect(Unit) { safePopBack(Routes.CHAT) }
+                if (member == null) {
+                    LaunchedEffect(chatId) { safePopBack(Routes.CHAT) }
+                } else if (chatUi == null) {
+                    BackHandler {
+                        vm.closeChat()
+                        safePopBack(Routes.CHAT)
+                    }
+                    LaunchedEffect(chatId, member.id) {
+                        delay(3500L)
+                        vm.showMessage("No se pudo abrir el chat en este momento.")
+                        vm.closeChat()
+                        safePopBack(Routes.CHAT)
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 } else {
                     val chatMessages = remember(
                         allMessages,

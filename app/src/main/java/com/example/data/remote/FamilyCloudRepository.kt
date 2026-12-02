@@ -1481,6 +1481,19 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    private suspend fun isCallAlreadyTerminalOrMissing(familyId: String, callId: String): Boolean {
+        return try {
+            val snap = familyRef(familyId).collection("calls").document(callId).get().await()
+            if (!snap.exists()) return true
+            val status = snap.getString("callStatus").orEmpty()
+            status == CallSignalStatus.ENDED.name ||
+                status == CallSignalStatus.DECLINED.name ||
+                status == CallSignalStatus.MISSED.name
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun updateCallStatus(
         familyId: String,
         callId: String,
@@ -1503,6 +1516,12 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsCode = e.unwrapFirestoreException()?.code
+            val isRaceError = fsCode == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                fsCode == FirebaseFirestoreException.Code.NOT_FOUND
+            if (isRaceError && isCallAlreadyTerminalOrMissing(familyId, callId)) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }
@@ -1525,6 +1544,12 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsCode = e.unwrapFirestoreException()?.code
+            val isRaceError = fsCode == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                fsCode == FirebaseFirestoreException.Code.NOT_FOUND
+            if (isRaceError && isCallAlreadyTerminalOrMissing(familyId, callId)) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }
@@ -1547,6 +1572,12 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsCode = e.unwrapFirestoreException()?.code
+            val isRaceError = fsCode == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                fsCode == FirebaseFirestoreException.Code.NOT_FOUND
+            if (isRaceError && isCallAlreadyTerminalOrMissing(familyId, callId)) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }
@@ -1567,6 +1598,12 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsCode = e.unwrapFirestoreException()?.code
+            val isRaceError = fsCode == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                fsCode == FirebaseFirestoreException.Code.NOT_FOUND
+            if (isRaceError && isCallAlreadyTerminalOrMissing(familyId, callId)) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.CREATE, docRef.path)
             Result.failure(e)
         }

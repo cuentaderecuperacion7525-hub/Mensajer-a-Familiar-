@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
+import com.example.util.FamiChatNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -46,14 +47,19 @@ class FamiChatBootReceiver : BroadcastReceiver() {
                         forceServerCheck = true
                     )
                     PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
-                    PushRegistrationManager.scheduleBackgroundCheckOnStop(appContext)
+                    PushRegistrationManager.scheduleBackgroundCheckOnBoot(appContext)
                     if (keepRealtimeService) {
-                        FamiChatRealtimeService.start(appContext)
+                        val started = FamiChatRealtimeService.start(appContext, fromBoot = true)
+                        if (!started) {
+                            FamiChatNotificationHelper.notifyRealtimeServiceNeedsReactivation(appContext)
+                        }
                     } else {
                         FamiChatRealtimeService.stop(appContext)
+                        FamiChatNotificationHelper.cancelRealtimeReactivationNotification(appContext)
                     }
                 } else {
                     FamiChatRealtimeService.stop(appContext)
+                    FamiChatNotificationHelper.cancelRealtimeReactivationNotification(appContext)
                 }
             } finally {
                 pendingResult.finish()
