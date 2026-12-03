@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
@@ -58,6 +57,7 @@ import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import android.widget.MediaController
 import android.widget.VideoView
@@ -73,8 +73,9 @@ import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -1538,7 +1539,6 @@ fun ImagePreviewSendDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FullScreenImageDialog(
     imageUri: String,
@@ -1549,6 +1549,7 @@ fun FullScreenImageDialog(
     val parentDarkTheme = LocalDarkTheme.current
     val scope = rememberCoroutineScope()
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
 
     if (!view.isInEditMode) {
         DisposableEffect(parentDarkTheme) {
@@ -1563,7 +1564,16 @@ fun FullScreenImageDialog(
         }
     }
 
-    BackHandler(enabled = true) { onDismiss() }
+    LaunchedEffect(feedbackBanner) {
+        if (feedbackBanner != null) {
+            kotlinx.coroutines.delay(2800L)
+            feedbackBanner = null
+        }
+    }
+
+    BackHandler(enabled = true) {
+        if (showOptionsMenu) showOptionsMenu = false else onDismiss()
+    }
 
     Surface(
         color = Color.Black,
@@ -1580,8 +1590,8 @@ fun FullScreenImageDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1591,7 +1601,64 @@ fun FullScreenImageDialog(
                         .background(Color.White.copy(alpha = 0.14f), CircleShape)
                         .testTag("close_fullscreen_image_button")
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Cerrar vista previa", tint = Color.White)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = Color.White
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showOptionsMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                            .testTag("fullscreen_image_more_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Opciones de imagen",
+                            tint = Color.White
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOptionsMenu,
+                        onDismissRequest = { showOptionsMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Guardar en galería") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Download, contentDescription = null)
+                            },
+                            onClick = {
+                                showOptionsMenu = false
+                                scope.launch {
+                                    val res = ImageGalleryAndShareHelper.saveImageToGallery(context, imageUri)
+                                    feedbackBanner = res.getOrElse {
+                                        it.localizedMessage ?: "No se pudo guardar la foto"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("save_image_gallery_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Compartir") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Share, contentDescription = null)
+                            },
+                            onClick = {
+                                showOptionsMenu = false
+                                scope.launch {
+                                    val res = ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
+                                    res.onFailure { err ->
+                                        feedbackBanner = err.localizedMessage ?: "No se pudo compartir la foto"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("share_image_external_button")
+                        )
+                    }
                 }
             }
 
@@ -1604,7 +1671,7 @@ fun FullScreenImageDialog(
                         indication = null,
                         onClick = onDismiss
                     )
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
@@ -1613,19 +1680,14 @@ fun FullScreenImageDialog(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
                 if (feedbackBanner != null) {
                     Surface(
                         shape = RoundedCornerShape(50.dp),
-                        color = Color.White.copy(alpha = 0.92f)
+                        color = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
                     ) {
                         Text(
                             text = feedbackBanner!!,
@@ -1633,52 +1695,6 @@ fun FullScreenImageDialog(
                             color = Color(0xFF0F172A),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
-                    }
-                }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val res = ImageGalleryAndShareHelper.saveImageToGallery(context, imageUri)
-                                feedbackBanner = res.getOrElse {
-                                    it.localizedMessage ?: "No se pudo guardar la foto"
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("save_image_gallery_button")
-                    ) {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar en galería", maxLines = 1, softWrap = false)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val res = ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
-                                res.onFailure { err ->
-                                    feedbackBanner = err.localizedMessage ?: "No se pudo compartir la foto"
-                                }
-                            }
-                        },
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("share_image_external_button")
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartir", color = Color.White, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1753,7 +1769,6 @@ fun VideoPreviewSendDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FullScreenVideoDialog(
     videoFile: File,
@@ -1765,6 +1780,7 @@ fun FullScreenVideoDialog(
     val parentDarkTheme = LocalDarkTheme.current
     val scope = rememberCoroutineScope()
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
 
     if (!view.isInEditMode) {
         DisposableEffect(parentDarkTheme) {
@@ -1779,7 +1795,16 @@ fun FullScreenVideoDialog(
         }
     }
 
-    BackHandler(enabled = true) { onDismiss() }
+    LaunchedEffect(feedbackBanner) {
+        if (feedbackBanner != null) {
+            kotlinx.coroutines.delay(2800L)
+            feedbackBanner = null
+        }
+    }
+
+    BackHandler(enabled = true) {
+        if (showOptionsMenu) showOptionsMenu = false else onDismiss()
+    }
 
     Surface(
         color = Color.Black,
@@ -1796,8 +1821,8 @@ fun FullScreenVideoDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1807,7 +1832,64 @@ fun FullScreenVideoDialog(
                         .background(Color.White.copy(alpha = 0.14f), CircleShape)
                         .testTag("close_fullscreen_video_button")
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Cerrar reproductor de video", tint = Color.White)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = Color.White
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showOptionsMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                            .testTag("fullscreen_video_more_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Opciones de video",
+                            tint = Color.White
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOptionsMenu,
+                        onDismissRequest = { showOptionsMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Guardar en galería") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Download, contentDescription = null)
+                            },
+                            onClick = {
+                                showOptionsMenu = false
+                                scope.launch {
+                                    val res = VideoMediaHelper.saveVideoToGallery(context, videoFile)
+                                    feedbackBanner = res.getOrElse {
+                                        it.localizedMessage ?: "No se pudo guardar el video"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("save_video_gallery_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Compartir") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Share, contentDescription = null)
+                            },
+                            onClick = {
+                                showOptionsMenu = false
+                                scope.launch {
+                                    val res = VideoMediaHelper.shareVideoExternally(context, videoFile, caption)
+                                    res.onFailure { err ->
+                                        feedbackBanner = err.localizedMessage ?: "No se pudo compartir el video"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("share_video_external_button")
+                        )
+                    }
                 }
             }
 
@@ -1838,77 +1920,34 @@ fun FullScreenVideoDialog(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (caption.isNotBlank()) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                if (feedbackBanner != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50.dp),
-                        color = Color.White.copy(alpha = 0.92f)
-                    ) {
+            if (caption.isNotBlank() || feedbackBanner != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (caption.isNotBlank()) {
                         Text(
-                            text = feedbackBanner!!,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFF0F172A),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            text = caption,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
                         )
                     }
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val res = VideoMediaHelper.saveVideoToGallery(context, videoFile)
-                                feedbackBanner = res.getOrElse {
-                                    it.localizedMessage ?: "No se pudo guardar el video"
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("save_video_gallery_button")
-                    ) {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar en galería", maxLines = 1, softWrap = false)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val res = VideoMediaHelper.shareVideoExternally(context, videoFile, caption)
-                                res.onFailure { err ->
-                                    feedbackBanner = err.localizedMessage ?: "No se pudo compartir el video"
-                                }
-                            }
-                        },
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("share_video_external_button")
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartir", color = Color.White, maxLines = 1, softWrap = false)
+                    if (feedbackBanner != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50.dp),
+                            color = Color.White.copy(alpha = 0.92f)
+                        ) {
+                            Text(
+                                text = feedbackBanner!!,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF0F172A),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

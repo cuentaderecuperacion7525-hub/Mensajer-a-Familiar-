@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.0
+- Visor de fotos y videos a pantalla completa más limpio:
+  - Se reemplazó la «X» por una flecha hacia la izquierda en la esquina superior izquierda para regresar.
+  - Las opciones «Guardar en galería» y «Compartir» ahora se encuentran dentro del menú de tres puntitos en la esquina superior derecha, dejando la parte inferior libre para apreciar toda la imagen o video.
+
 ## 2.8.99
 - Mejoras en fotos, videos y menú de mensajes en el chat:
   - Mantener presionada cualquier foto, video, documento, ubicación, enlace o encuesta en el chat abre directamente el menú de opciones (eliminar, responder, reenviar, fijar, etc.), mientras que un toque rápido abre el contenido como de costumbre.
