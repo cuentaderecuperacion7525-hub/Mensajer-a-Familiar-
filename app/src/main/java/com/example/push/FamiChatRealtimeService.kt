@@ -16,6 +16,7 @@ import com.example.data.model.JsonHelpers
 import com.example.data.model.MessageStatus
 import com.example.data.model.MessageType
 import com.example.data.remote.FamilyCloudRepository
+import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
 import com.example.util.MessageFormatter
 import com.example.util.TimeFormatters
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Shared in-process state so background real-time listeners never duplicate
@@ -133,14 +135,19 @@ class FamiChatRealtimeService : Service() {
                     messageListenerJob?.cancel()
                     callListenerJob?.cancel()
 
-                    val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+                    val uid = runCatching {
+                        Firebase.auth.currentUser?.uid
+                            ?: withTimeoutOrNull(4_000L) {
+                                Firebase.auth.authStateFlow().first { it != null }?.uid
+                            }
+                    }.getOrNull()
                     if (!notifEnabled || !realtimeEnabled || famId.isNullOrBlank() || meId.isNullOrBlank() || uid.isNullOrBlank()) {
                         stopSelf()
                         return@collectLatest
                     }
 
                     startMessageListener(repo, prefs, famId, meId, uid)
-                    startCallListener(repo, famId, meId, uid)
+                    startCallListener(repo, prefs, famId, meId, uid)
                 }
         }
     }
@@ -164,14 +171,16 @@ class FamiChatRealtimeService : Service() {
                 repo.observeMessages(famId, uid),
                 repo.observeChats(famId, uid),
                 repo.observeMembers(famId, uid),
-                prefs.mutedChatIdsFlow
-            ) { messages, chats, members, mutedChatIds ->
-                Quad(messages, chats, members, mutedChatIds)
+                combine(prefs.mutedChatIdsFlow, prefs.blockedMemberIdsMapFlow) { muted, blockedMap ->
+                    muted to blockedMap[meId].orEmpty()
+                }
+            ) { messages, chats, members, (mutedChatIds, blockedIds) ->
+                Penta(messages, chats, members, mutedChatIds, blockedIds)
             }
                 .catch { err ->
                     if (err is CancellationException) throw err
                 }
-                .collect { (messages, chats, members, mutedChatIds) ->
+                .collect { (messages, chats, members, mutedChatIds, blockedIds) ->
                     val chatMap = chats.associateBy { it.id }
                     val memberMap = members.associateBy { it.id }
 
@@ -217,6 +226,7 @@ class FamiChatRealtimeService : Service() {
 
                         if (!participants.contains(meId) ||
                             msg.senderId == meId ||
+                            blockedIds.contains(msg.senderId) ||
                             msg.type == MessageType.DELETED ||
                             alreadyRead ||
                             mutedChatIds.contains(msg.chatId)
@@ -267,6 +277,7 @@ class FamiChatRealtimeService : Service() {
 
     private fun startCallListener(
         repo: FamilyCloudRepository,
+        prefs: PreferencesManager,
         famId: String,
         meId: String,
         uid: String
@@ -275,17 +286,19 @@ class FamiChatRealtimeService : Service() {
             var notifiedCallId: String? = null
             combine(
                 repo.observeCalls(famId, uid),
-                repo.observeMembers(famId, uid)
-            ) { calls, members -> calls to members }
+                repo.observeMembers(famId, uid),
+                prefs.blockedMemberIdsMapFlow
+            ) { calls, members, blockedMap -> Triple(calls, members, blockedMap[meId].orEmpty()) }
                 .catch { err ->
                     if (err is CancellationException) throw err
                 }
-                .collect { (calls, members) ->
+                .collect { (calls, members, blockedIds) ->
                     val now = System.currentTimeMillis()
                     val ringing = calls.firstOrNull { call ->
                         val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
                         call.callStatus == CallSignalStatus.RINGING &&
                             call.callerId != meId &&
+                            !blockedIds.contains(call.callerId) &&
                             targets.contains(meId) &&
                             (now - call.timestamp) < 60_000L
                     }
@@ -313,6 +326,13 @@ class FamiChatRealtimeService : Service() {
     }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+    private data class Penta<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E
+    )
 
     companion object {
         private const val ACTION_START = "com.example.push.ACTION_START_REALTIME"

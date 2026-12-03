@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
+import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Restores real-time background sync after device reboot or app update when the
@@ -27,7 +29,12 @@ class FamiChatBootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+                val uid = runCatching {
+                    Firebase.auth.currentUser?.uid
+                        ?: withTimeoutOrNull(4_000L) {
+                            Firebase.auth.authStateFlow().first { it != null }?.uid
+                        }
+                }.getOrNull()
                 if (uid.isNullOrBlank()) return@launch
                 val prefs = PreferencesManager(appContext)
                 val snapshot = prefs.readInitialSessionSnapshotSync()

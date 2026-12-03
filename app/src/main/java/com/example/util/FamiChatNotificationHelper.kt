@@ -12,9 +12,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import java.util.concurrent.ConcurrentHashMap
 
 object FamiChatNotificationHelper {
     const val CHANNEL_MESSAGES = "famichat_messages"
@@ -27,7 +29,14 @@ object FamiChatNotificationHelper {
     const val NOTIFICATION_ID_REALTIME_REACTIVATE = 9003
     const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
+    private data class ChatNotifMessage(
+        val senderName: String,
+        val body: String,
+        val timestampMs: Long
+    )
+
     private val activeCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val chatMessageHistory = ConcurrentHashMap<String, MutableList<ChatNotifMessage>>()
 
     fun canPostNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -183,13 +192,39 @@ object FamiChatNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (isGroup) "$senderName en $chatTitle" else senderName
+        val cleanSender = senderName.ifBlank { "Familiar" }
+        val entries = synchronized(chatMessageHistory) {
+            val list = chatMessageHistory.getOrPut(chatId) { mutableListOf() }
+            list.add(ChatNotifMessage(cleanSender, body, System.currentTimeMillis()))
+            while (list.size > 8) {
+                list.removeAt(0)
+            }
+            list.toList()
+        }
+
+        val selfUser = Person.Builder().setName("Tú").build()
+        val style: NotificationCompat.Style = if (entries.size > 1) {
+            val msgStyle = NotificationCompat.MessagingStyle(selfUser)
+                .setConversationTitle(chatTitle)
+                .setGroupConversation(isGroup)
+            entries.forEach { entry ->
+                val senderPerson = Person.Builder().setName(entry.senderName).build()
+                msgStyle.addMessage(entry.body, entry.timestampMs, senderPerson)
+            }
+            msgStyle
+        } else {
+            NotificationCompat.BigTextStyle().bigText(body)
+        }
+
+        val title = if (isGroup) "$cleanSender en $chatTitle" else cleanSender
+        val summaryText = if (entries.size > 1) "$body (+${entries.size - 1} más)" else body
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_famichat)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentText(summaryText)
+            .setStyle(style)
+            .setNumber(entries.size)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
@@ -244,6 +279,9 @@ object FamiChatNotificationHelper {
     }
 
     fun cancelChatNotifications(context: Context, chatId: String) {
+        synchronized(chatMessageHistory) {
+            chatMessageHistory.remove(chatId)
+        }
         runCatching {
             NotificationManagerCompat.from(context).cancel(chatId.hashCode())
         }

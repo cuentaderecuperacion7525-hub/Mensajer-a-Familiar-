@@ -213,6 +213,8 @@ fun ChatRoomScreen(
     calls: List<CallRecordEntity> = emptyList(),
     selectedWallpaperKey: String = "default",
     selectedNotificationToneUri: String = "",
+    isContactBlocked: Boolean = false,
+    onToggleBlockContact: () -> Unit = {},
     messages: List<ChatMessageEntity>,
     voiceRecording: VoiceRecordingState,
     playingVoiceMessageId: String?,
@@ -291,7 +293,6 @@ fun ChatRoomScreen(
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
     var showBlockContactConfirmDialog by remember { mutableStateOf(false) }
-    var isContactBlocked by rememberSaveable(chatUi.chat.id) { mutableStateOf(false) }
 
     var isSearchOpen by remember { mutableStateOf(false) }
     var inChatQuery by remember { mutableStateOf("") }
@@ -786,23 +787,43 @@ fun ChatRoomScreen(
                             },
                             actions = {
                                 IconButton(
-                                    onClick = { onStartCall(CallType.VOICE) },
+                                    onClick = {
+                                        if (isContactBlocked && chatUi.chat.type == ChatType.DIRECT) {
+                                            showBlockContactConfirmDialog = true
+                                        } else {
+                                            onStartCall(CallType.VOICE)
+                                        }
+                                    },
                                     modifier = Modifier.testTag("chat_header_voice_call_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Call,
                                         contentDescription = "Llamada de voz",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = if (isContactBlocked && chatUi.chat.type == ChatType.DIRECT) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onStartCall(CallType.VIDEO) },
+                                    onClick = {
+                                        if (isContactBlocked && chatUi.chat.type == ChatType.DIRECT) {
+                                            showBlockContactConfirmDialog = true
+                                        } else {
+                                            onStartCall(CallType.VIDEO)
+                                        }
+                                    },
                                     modifier = Modifier.testTag("chat_header_video_call_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Videocam,
                                         contentDescription = "Videollamada",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = if (isContactBlocked && chatUi.chat.type == ChatType.DIRECT) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
                                     )
                                 }
                                 IconButton(
@@ -1145,6 +1166,45 @@ fun ChatRoomScreen(
                         }
                     }
 
+                    if (isContactBlocked && chatUi.chat.type == ChatType.DIRECT) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("blocked_contact_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Block,
+                                    contentDescription = null,
+                                    tint = DangerRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Bloqueaste a ${chatUi.displayTitle}. No recibirás sus mensajes ni llamadas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { showBlockContactConfirmDialog = true },
+                                    modifier = Modifier.testTag("unblock_contact_bar_button")
+                                ) {
+                                    Text("Desbloquear", color = DangerRed)
+                                }
+                            }
+                        }
+                    } else {
                     val isDarkComposer = LocalDarkTheme.current
                     Surface(
                         shape = RoundedCornerShape(28.dp),
@@ -1589,8 +1649,9 @@ fun ChatRoomScreen(
                             }
                         }
                     }
+                    }
 
-                    AnimatedVisibility(visible = showEmojiDrawer) {
+                    AnimatedVisibility(visible = showEmojiDrawer && !(isContactBlocked && chatUi.chat.type == ChatType.DIRECT)) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
@@ -1795,29 +1856,31 @@ fun ChatRoomScreen(
                                     color = DangerRed
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        showHeaderMenu = false
-                                        showBlockContactConfirmDialog = true
-                                    }
-                                    .padding(horizontal = 20.dp, vertical = 13.dp)
-                                    .testTag("chat_menu_block_contact"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Block,
-                                    contentDescription = null,
-                                    tint = DangerRed,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Text(
-                                    text = if (isContactBlocked) "Desbloquear contacto" else "Bloquear contacto",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = DangerRed
-                                )
+                            if (chatUi.chat.type == ChatType.DIRECT) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showHeaderMenu = false
+                                            showBlockContactConfirmDialog = true
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 13.dp)
+                                        .testTag("chat_menu_block_contact"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Block,
+                                        contentDescription = null,
+                                        tint = DangerRed,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Text(
+                                        text = if (isContactBlocked) "Desbloquear contacto" else "Bloquear contacto",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = DangerRed
+                                    )
+                                }
                             }
                         }
                     }
@@ -1985,20 +2048,15 @@ fun ChatRoomScreen(
             },
             text = {
                 Text(
-                    if (isContactBlocked) "¿Deseas desbloquear este contacto para volver a interactuar normalmente?"
-                    else "¿Deseas bloquear a ${chatUi.displayTitle}?"
+                    if (isContactBlocked) "¿Deseas desbloquear este contacto para volver a enviarse mensajes y llamarse normalmente?"
+                    else "¿Deseas bloquear a ${chatUi.displayTitle}? No recibirás notificaciones ni llamadas suyas y no podrán enviarse mensajes directos hasta desbloquearlo."
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        isContactBlocked = !isContactBlocked
                         showBlockContactConfirmDialog = false
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (isContactBlocked) "Contacto bloqueado" else "Contacto desbloqueado"
-                            )
-                        }
+                        onToggleBlockContact()
                     }
                 ) {
                     Text(

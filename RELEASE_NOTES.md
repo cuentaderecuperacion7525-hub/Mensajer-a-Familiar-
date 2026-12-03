@@ -1,5 +1,16 @@
 # Novedades de FamiChat
 
+## 2.9.3
+- Corrección integral de estabilidad, privacidad y experiencia de uso:
+  - Bloqueo real y persistente de contactos en chats directos: se guarda por perfil activo, impide enviar o recibir llamadas/mensajes directos hasta desbloquear y silencia notificaciones entrantes del contacto bloqueado.
+  - Arranque y sincronización en segundo plano más confiables al reiniciar el teléfono o actualizar la aplicación, esperando a que la sesión se restaure antes de detener el servicio.
+  - Limpieza completa al eliminar mensajes para todos: borra contenido multimedia, fragmentos en la nube y detiene al instante cualquier ubicación en tiempo real activa.
+  - Manejo seguro al ocultar mensajes «para ti» sin reportar errores falsos cuando un mensaje ya no existe en la nube.
+  - Validación al iniciar llamadas cuando falla la red, evitando que la pantalla se quede trabada en «Llamando...».
+  - Límites exactos de zoom en el visor de fotos y en Momentos según las proporciones reales de la imagen, evitando exponer bordes oscuros al deslizar.
+  - Notificaciones agrupadas por conversación para mostrar varios mensajes recientes sin que el nuevo tape los anteriores.
+  - Estado claro en Ajustes → Actualizaciones diferenciando cuando aún no se verifica o cuando hubo un error de red.
+
 ## 2.9.2
 - Corrección de desplazamiento al hacer zoom en fotos:
   - Al ampliar una imagen en el visor a pantalla completa, el movimiento y arrastre ahora está limitado a los bordes de la foto para evitar que se desplace demasiado y deje ver el fondo oscuro.

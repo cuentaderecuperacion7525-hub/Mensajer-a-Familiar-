@@ -74,6 +74,7 @@ class PreferencesManager(private val context: Context) {
         private const val BOOT_SESSION_KEY_FAMILY_ID = "active_family_id"
         private const val BOOT_SESSION_KEY_MEMBER_ID = "active_member_id"
         private const val BOOT_SESSION_KEY_CACHED_MEMBERS_JSON = "cached_members_json"
+        private const val BOOT_SESSION_KEY_BLOCKED_MAP_JSON = "blocked_members_map_json"
 
         private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
         private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
@@ -107,6 +108,7 @@ class PreferencesManager(private val context: Context) {
         private val KEY_FONT_SCALE = stringPreferencesKey("font_scale")
         private val KEY_REALTIME_BACKGROUND_SERVICE = booleanPreferencesKey("realtime_background_service_enabled")
         private val KEY_FAVORITE_STATUS_MUSIC_JSON = stringPreferencesKey("favorite_status_music_json")
+        private val KEY_BLOCKED_MEMBERS_MAP_JSON = stringPreferencesKey("blocked_members_map_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
         const val DEFAULT_TURN_URL = "turn:openrelay.metered.ca:80"
@@ -389,6 +391,49 @@ class PreferencesManager(private val context: Context) {
 
     val memberShowLastSeenMapFlow: Flow<Map<String, Boolean>> = context.dataStore.data.map { prefs ->
         decodeBooleanMap(prefs[KEY_SHOW_LAST_SEEN_MAP_JSON] ?: "{}")
+    }
+
+    val blockedMemberIdsMapFlow: Flow<Map<String, Set<String>>> = context.dataStore.data.map { prefs ->
+        decodeStringSetMap(prefs[KEY_BLOCKED_MEMBERS_MAP_JSON] ?: "{}")
+    }
+
+    fun getBlockedMemberIdsSync(ownerMemberId: String): Set<String> {
+        if (ownerMemberId.isBlank()) return emptySet()
+        val cached = bootSessionPrefs().getString(BOOT_SESSION_KEY_BLOCKED_MAP_JSON, null)
+        if (!cached.isNullOrBlank()) {
+            return decodeStringSetMap(cached)[ownerMemberId].orEmpty()
+        }
+        return emptySet()
+    }
+
+    suspend fun setMemberBlocked(
+        ownerMemberId: String,
+        targetMemberId: String,
+        blocked: Boolean
+    ): Boolean {
+        if (ownerMemberId.isBlank() || targetMemberId.isBlank() || ownerMemberId == targetMemberId) {
+            return false
+        }
+        var resultBlocked = blocked
+        var serialized = "{}"
+        context.dataStore.edit { prefs ->
+            val current = decodeStringSetMap(prefs[KEY_BLOCKED_MEMBERS_MAP_JSON] ?: "{}")
+                .mapValues { it.value.toMutableSet() }
+                .toMutableMap()
+            val set = current.getOrPut(ownerMemberId) { mutableSetOf() }
+            if (blocked) {
+                set.add(targetMemberId)
+                resultBlocked = true
+            } else {
+                set.remove(targetMemberId)
+                if (set.isEmpty()) current.remove(ownerMemberId)
+                resultBlocked = false
+            }
+            serialized = encodeStringSetMap(current)
+            prefs[KEY_BLOCKED_MEMBERS_MAP_JSON] = serialized
+        }
+        bootSessionPrefs().edit().putString(BOOT_SESSION_KEY_BLOCKED_MAP_JSON, serialized).apply()
+        return resultBlocked
     }
 
     suspend fun setMemberShowLastSeen(memberId: String, showLastSeen: Boolean) {
@@ -824,6 +869,35 @@ class PreferencesManager(private val context: Context) {
     private fun encodeBooleanMap(map: Map<String, Boolean>): String {
         val obj = org.json.JSONObject()
         map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeStringSetMap(json: String): Map<String, Set<String>> = runCatching {
+        val obj = org.json.JSONObject(json)
+        val result = mutableMapOf<String, Set<String>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val arr = obj.optJSONArray(k) ?: continue
+            val set = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "").trim()
+                if (item.isNotBlank()) set.add(item)
+            }
+            if (set.isNotEmpty()) result[k] = set
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    private fun encodeStringSetMap(map: Map<String, Set<String>>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (ownerId, blockedSet) ->
+            if (ownerId.isNotBlank() && blockedSet.isNotEmpty()) {
+                val arr = org.json.JSONArray()
+                blockedSet.filter { it.isNotBlank() }.forEach { arr.put(it) }
+                if (arr.length() > 0) obj.put(ownerId, arr)
+            }
+        }
         return obj.toString()
     }
 

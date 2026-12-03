@@ -389,6 +389,28 @@ fun SettingsScreen(
                                     maxLines = 1
                                 )
                             }
+                            updateState is AppUpdateUiState.Error -> {
+                                Text(
+                                    text = "No se pudo verificar",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = updateTextRed,
+                                    maxLines = 1
+                                )
+                            }
+                            updateState is AppUpdateUiState.Idle -> {
+                                Text(
+                                    text = "Buscar actualizaciones",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = inkSecondary,
+                                    maxLines = 1
+                                )
+                            }
                             else -> {
                                 Text(
                                     text = "Al día",

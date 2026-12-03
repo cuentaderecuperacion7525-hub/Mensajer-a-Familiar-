@@ -1251,11 +1251,10 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 batch.commit().await()
             } catch (e: CancellationException) {
                 throw e
-            } catch (batchErr: Exception) {
+            } catch (_: Exception) {
                 // If a single legacy or deleted document aborts the batch, fall back to parallel per-doc updates
                 // so every valid message in the chunk still gets hidden on Firestore.
-                lastError = batchErr
-                coroutineScope {
+                val fallbackErrors = coroutineScope {
                     chunk.map { msgId ->
                         async {
                             val docRef = messagesCol.document(msgId)
@@ -1266,17 +1265,70 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                                         "updatedAt" to FieldValue.serverTimestamp()
                                     )
                                 ).await()
+                                null
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (docErr: Exception) {
-                                handleFirestoreError(docErr, OperationType.UPDATE, docRef.path)
+                                val isNotFound = (docErr as? FirebaseFirestoreException)?.code ==
+                                    FirebaseFirestoreException.Code.NOT_FOUND
+                                if (isNotFound) {
+                                    null
+                                } else {
+                                    handleFirestoreError(docErr, OperationType.UPDATE, docRef.path)
+                                    docErr
+                                }
                             }
                         }
                     }.awaitAll()
+                }.filterNotNull()
+                if (fallbackErrors.isNotEmpty()) {
+                    lastError = fallbackErrors.last()
                 }
             }
         }
         return if (lastError == null) Result.success(Unit) else Result.failure(lastError!!)
+    }
+
+    suspend fun deleteMediaChunksForMessage(
+        familyId: String,
+        messageId: String,
+        totalChunks: Int,
+        callerUid: String? = null
+    ) {
+        if (familyId.isBlank() || messageId.isBlank()) return
+        val chunksRef = familyRef(familyId).collection("media_chunks")
+        val idsToDelete = mutableSetOf<String>()
+        val safeTotal = totalChunks.coerceIn(0, 25)
+        for (idx in 0 until safeTotal) {
+            idsToDelete.add("${messageId}_c$idx")
+            idsToDelete.add("${messageId}_$idx")
+        }
+        if (safeTotal == 0 && !callerUid.isNullOrBlank()) {
+            runCatching {
+                val snap = chunksRef
+                    .whereArrayContains("memberUids", callerUid)
+                    .get()
+                    .await()
+                snap.documents.forEach { doc ->
+                    if (doc.getString("messageId") == messageId) {
+                        idsToDelete.add(doc.id)
+                    }
+                }
+            }
+        }
+        coroutineScope {
+            idsToDelete.map { chunkId ->
+                async {
+                    try {
+                        chunksRef.document(chunkId).delete().await()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        // Ignore missing chunk documents
+                    }
+                }
+            }.awaitAll()
+        }
     }
 
     suspend fun deleteMessage(familyId: String, messageId: String): Result<Unit> {

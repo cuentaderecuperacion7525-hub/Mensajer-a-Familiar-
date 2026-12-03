@@ -11,12 +11,14 @@ import com.example.data.model.JsonHelpers
 import com.example.data.model.MessageStatus
 import com.example.data.model.MessageType
 import com.example.data.remote.FamilyCloudRepository
+import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
 import com.example.util.MessageFormatter
 import com.example.util.TimeFormatters
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 class FamiChatBackgroundSyncWorker(
     appContext: Context,
@@ -29,7 +31,12 @@ class FamiChatBackgroundSyncWorker(
 
     override suspend fun doWork(): Result {
         val appContext = applicationContext
-        val uid = Firebase.auth.currentUser?.uid ?: return Result.success()
+        val uid = runCatching {
+            Firebase.auth.currentUser?.uid
+                ?: withTimeoutOrNull(4_000L) {
+                    Firebase.auth.authStateFlow().first { it != null }?.uid
+                }
+        }.getOrNull() ?: return Result.success()
         val prefs = PreferencesManager(appContext)
         val notifEnabled = prefs.notificationsEnabledFlow.first()
         if (!notifEnabled || !FamiChatNotificationHelper.canPostNotifications(appContext)) {
@@ -64,6 +71,7 @@ class FamiChatBackgroundSyncWorker(
         val now = System.currentTimeMillis()
         val savedLastTs = prefs.lastNotifiedTimestampFlow.first()
         val mutedChatIds = prefs.mutedChatIdsFlow.first()
+        val blockedMemberIds = prefs.blockedMemberIdsMapFlow.first()[meId].orEmpty()
         val cutoffTs = if (savedLastTs > 0L) savedLastTs else (now - 120_000L)
 
         val chats = repo.fetchChatsOnce(famId, uid, fromServer = true)
@@ -83,12 +91,14 @@ class FamiChatBackgroundSyncWorker(
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
+                !blockedMemberIds.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L
         }
 
         val unreadNewMessages = messages.filter { msg ->
             if (mutedChatIds.contains(msg.chatId)) return@filter false
+            if (blockedMemberIds.contains(msg.senderId)) return@filter false
             val chat = chatMap[msg.chatId] ?: return@filter false
             val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
             participants.contains(meId) &&

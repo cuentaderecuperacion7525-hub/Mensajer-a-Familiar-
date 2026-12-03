@@ -61,14 +61,21 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val prefs = PreferencesManager(appContext)
 
         val snapshot = prefs.readInitialSessionSnapshotSync()
-        val (notifEnabled, activeMemberId, mutedChatIds) = runBlocking {
+        val (notifEnabled, activeMemberId, mutedAndBlocked) = runBlocking {
             withTimeoutOrNull(2_000L) {
                 val enabled = prefs.notificationsEnabledFlow.first()
                 val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
                 val muted = prefs.mutedChatIdsFlow.first()
-                Triple(enabled, memberId, muted)
-            } ?: Triple(true, snapshot?.activeMemberId, emptySet())
+                val blocked = memberId?.let { prefs.blockedMemberIdsMapFlow.first()[it].orEmpty() }
+                    ?: emptySet()
+                Triple(enabled, memberId, muted to blocked)
+            } ?: Triple(
+                true,
+                snapshot?.activeMemberId,
+                emptySet<String>() to (snapshot?.activeMemberId?.let { prefs.getBlockedMemberIdsSync(it) } ?: emptySet())
+            )
         }
+        val (mutedChatIds, blockedMemberIds) = mutedAndBlocked
         if (!notifEnabled) return
 
         val data = message.data
@@ -77,6 +84,7 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         if (payloadType == "call") {
             val callerMemberId = data["callerMemberId"].orEmpty()
             if (!activeMemberId.isNullOrBlank() && callerMemberId == activeMemberId) return
+            if (callerMemberId.isNotBlank() && blockedMemberIds.contains(callerMemberId)) return
 
             val callId = data["callId"].orEmpty().ifBlank { "fcm_call_${System.currentTimeMillis()}" }
             val chatId = data["chatId"].orEmpty()
@@ -100,6 +108,7 @@ class FamiChatMessagingService : FirebaseMessagingService() {
 
         val senderId = data["senderId"].orEmpty()
         if (!activeMemberId.isNullOrBlank() && senderId == activeMemberId) return
+        if (senderId.isNotBlank() && blockedMemberIds.contains(senderId)) return
 
         val targetMemberIds = data["targetMemberIds"]
             ?.split(",")

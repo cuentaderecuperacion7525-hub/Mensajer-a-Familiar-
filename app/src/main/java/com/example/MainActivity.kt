@@ -663,6 +663,7 @@ fun FamiChatApp(
     val chatNotificationTones by vm.chatNotificationTones.collectAsStateWithLifecycle()
     val chatClearedAtMap by vm.chatClearedAtMap.collectAsStateWithLifecycle()
     val locallyHiddenMessageKeys by vm.locallyHiddenMessageKeys.collectAsStateWithLifecycle()
+    val blockedMemberIds by vm.blockedMemberIds.collectAsStateWithLifecycle()
     val pendingNotificationChatId by vm.pendingNotificationChatId.collectAsStateWithLifecycle()
     val updateRepoSlug by vm.updateRepoSlug.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
@@ -1226,6 +1227,10 @@ fun FamiChatApp(
                     LaunchedEffect(chatMessages.size, member.id) {
                         vm.markChatMessagesAsRead(chatId)
                     }
+                    val directPartnerId = if (chatUi.chat.type == ChatType.DIRECT) {
+                        chatUi.participants.firstOrNull { it.id != member.id }?.id
+                    } else null
+                    val isDirectPartnerBlocked = directPartnerId != null && blockedMemberIds.contains(directPartnerId)
                     ChatRoomScreen(
                         chatUi = chatUi,
                         activeMember = member,
@@ -1234,6 +1239,8 @@ fun FamiChatApp(
                         calls = calls,
                         selectedWallpaperKey = chatWallpapers[chatId] ?: "default",
                         selectedNotificationToneUri = chatNotificationTones[chatId].orEmpty(),
+                        isContactBlocked = isDirectPartnerBlocked,
+                        onToggleBlockContact = { vm.toggleDirectChatContactBlocked(chatId) },
                         messages = chatMessages,
                         voiceRecording = voiceRecording,
                         playingVoiceMessageId = playingVoiceId,

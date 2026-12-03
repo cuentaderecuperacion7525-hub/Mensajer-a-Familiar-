@@ -121,6 +121,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -1239,14 +1240,44 @@ fun StatusViewerDialog(
                     val decodedBitmap = remember(currentStatus.id, currentStatus.mediaUri) {
                         ImageCompressionHelper.decodeToBitmap(currentStatus.mediaUri)?.asImageBitmap()
                     }
+                    var statusImageAspectRatio by remember(currentStatus.id, currentStatus.mediaUri) {
+                        mutableStateOf(
+                            decodedBitmap?.let { bmp ->
+                                if (bmp.width > 0 && bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else null
+                            }
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .clipToBounds()
                             .pointerInput(currentStatus.id) {
                                 detectTransformGestures { _, pan, zoom, _ ->
                                     val nextScale = (photoScale * zoom).coerceIn(1f, 4f)
                                     photoScale = nextScale
-                                    photoOffset = if (nextScale > 1f) photoOffset + pan else Offset.Zero
+                                    if (nextScale <= 1.05f) {
+                                        photoOffset = Offset.Zero
+                                    } else {
+                                        val containerW = size.width.toFloat()
+                                        val containerH = size.height.toFloat()
+                                        val aspect = statusImageAspectRatio
+                                        val (renderedW, renderedH) = if (aspect != null && aspect > 0f && containerW > 0f && containerH > 0f) {
+                                            val containerAspect = containerW / containerH
+                                            if (aspect > containerAspect) {
+                                                containerW to (containerW / aspect)
+                                            } else {
+                                                (containerH * aspect) to containerH
+                                            }
+                                        } else {
+                                            containerW to containerH
+                                        }
+                                        val maxX = ((renderedW * nextScale - containerW) / 2f).coerceAtLeast(0f)
+                                        val maxY = ((renderedH * nextScale - containerH) / 2f).coerceAtLeast(0f)
+                                        photoOffset = Offset(
+                                            x = (photoOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                            y = (photoOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                        )
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -1276,6 +1307,12 @@ fun StatusViewerDialog(
                                 model = fallbackRequest,
                                 contentDescription = "Foto de momento",
                                 contentScale = ContentScale.Fit,
+                                onSuccess = { state ->
+                                    val intrinsic = state.painter.intrinsicSize
+                                    if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
+                                        statusImageAspectRatio = intrinsic.width / intrinsic.height
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer(

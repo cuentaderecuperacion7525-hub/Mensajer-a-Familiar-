@@ -111,7 +111,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1561,6 +1563,7 @@ fun FullScreenImageDialog(
 
     var photoScale by remember { mutableFloatStateOf(1f) }
     var photoOffset by remember { mutableStateOf(Offset.Zero) }
+    var imageAspectRatio by remember(imageUri) { mutableStateOf<Float?>(null) }
 
     if (!view.isInEditMode) {
         DisposableEffect(parentDarkTheme) {
@@ -1605,6 +1608,7 @@ fun FullScreenImageDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .pointerInput(imageUri) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             val nextScale = (photoScale * zoom).coerceIn(1f, 5f)
@@ -1612,8 +1616,21 @@ fun FullScreenImageDialog(
                             if (nextScale <= 1.05f) {
                                 photoOffset = Offset.Zero
                             } else {
-                                val maxX = (size.width * (nextScale - 1f)) / 2f
-                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                val containerW = size.width.toFloat()
+                                val containerH = size.height.toFloat()
+                                val aspect = imageAspectRatio
+                                val (renderedW, renderedH) = if (aspect != null && aspect > 0f && containerW > 0f && containerH > 0f) {
+                                    val containerAspect = containerW / containerH
+                                    if (aspect > containerAspect) {
+                                        containerW to (containerW / aspect)
+                                    } else {
+                                        (containerH * aspect) to containerH
+                                    }
+                                } else {
+                                    containerW to containerH
+                                }
+                                val maxX = ((renderedW * nextScale - containerW) / 2f).coerceAtLeast(0f)
+                                val maxY = ((renderedH * nextScale - containerH) / 2f).coerceAtLeast(0f)
                                 val targetX = (photoOffset.x + pan.x).coerceIn(-maxX, maxX)
                                 val targetY = (photoOffset.y + pan.y).coerceIn(-maxY, maxY)
                                 photoOffset = Offset(targetX, targetY)
@@ -1642,6 +1659,12 @@ fun FullScreenImageDialog(
                     model = ImageCompressionHelper.resolveCoilModel(imageUri),
                     contentDescription = "Imagen ampliada",
                     contentScale = ContentScale.Fit,
+                    onSuccess = { state ->
+                        val intrinsic = state.painter.intrinsicSize
+                        if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
+                            imageAspectRatio = intrinsic.width / intrinsic.height
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer(

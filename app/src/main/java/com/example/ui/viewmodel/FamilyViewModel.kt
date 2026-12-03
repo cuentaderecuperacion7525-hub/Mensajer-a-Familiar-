@@ -57,6 +57,7 @@ import com.example.util.StatusReplyPayload
 import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import com.example.util.VoiceAudioHelper
+import com.google.firebase.firestore.FieldValue
 import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
@@ -650,6 +651,35 @@ class FamilyViewModel(
     val locallyHiddenMessageKeys: StateFlow<Set<String>> = prefs.locallyHiddenMessageKeysFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    val blockedMemberIds: StateFlow<Set<String>> = combine(
+        prefs.blockedMemberIdsMapFlow,
+        _activeMemberId
+    ) { blockedMap, memberId ->
+        if (memberId.isNullOrBlank()) emptySet() else blockedMap[memberId].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private fun directChatPartnerId(chatId: String): String? {
+        val meId = _activeMemberId.value ?: return null
+        val chat = rawChats.value.find { it.id == chatId } ?: return null
+        if (chat.type != ChatType.DIRECT) return null
+        return JsonHelpers.decodeStringList(chat.participantIdsJson).firstOrNull { it != meId }
+    }
+
+    private fun isDirectPartnerBlocked(chatId: String): Boolean {
+        val partnerId = directChatPartnerId(chatId) ?: return false
+        return blockedMemberIds.value.contains(partnerId)
+    }
+
+    fun toggleDirectChatContactBlocked(chatId: String) {
+        val meId = _activeMemberId.value ?: return
+        val partnerId = directChatPartnerId(chatId) ?: return
+        val currentlyBlocked = blockedMemberIds.value.contains(partnerId)
+        viewModelScope.launch {
+            val nowBlocked = prefs.setMemberBlocked(meId, partnerId, !currentlyBlocked)
+            showMessage(if (nowBlocked) "Contacto bloqueado" else "Contacto desbloqueado")
+        }
+    }
+
     val fcmToken: StateFlow<String?> = prefs.fcmTokenFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -710,13 +740,19 @@ class FamilyViewModel(
     private val _activeCall = MutableStateFlow<ActiveCallUiState?>(null)
     val activeCall: StateFlow<ActiveCallUiState?> = _activeCall.asStateFlow()
 
-    val incomingCall: StateFlow<CallRecordEntity?> = combine(calls, _activeMemberId, _activeCall) { callList, meId, curActive ->
+    val incomingCall: StateFlow<CallRecordEntity?> = combine(
+        calls,
+        _activeMemberId,
+        _activeCall,
+        blockedMemberIds
+    ) { callList, meId, curActive, blockedSet ->
         if (meId == null || curActive != null) return@combine null
         val now = System.currentTimeMillis()
         callList.firstOrNull { call ->
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
+                !blockedSet.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L
         }
@@ -1482,6 +1518,7 @@ class FamilyViewModel(
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
                         if (notifEnabled &&
                             !mutedChatIds.value.contains(msg.chatId) &&
+                            !blockedMemberIds.value.contains(msg.senderId) &&
                             participants.contains(meId) &&
                             msg.senderId != meId &&
                             msg.type != MessageType.DELETED &&
@@ -3085,6 +3122,10 @@ class FamilyViewModel(
     fun sendTextMessage(chatId: String, text: String, replyToId: String? = null) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         val clean = text.trim()
         if (clean.isEmpty()) return
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(10)}"
@@ -3111,6 +3152,10 @@ class FamilyViewModel(
     fun sendImageMessage(chatId: String, pickedUri: Uri, caption: String, replyToId: String? = null) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         viewModelScope.launch {
             val dataUri = ImageCompressionHelper.compressToDataUri(appContext, pickedUri)
             if (dataUri == null) {
@@ -3142,6 +3187,10 @@ class FamilyViewModel(
     fun sendDocumentMessage(chatId: String, documentUri: Uri, replyToId: String? = null) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         viewModelScope.launch {
             _activeUploadLabel.value = "Preparando archivo..."
             _activeUploadProgress.value = 0.05f
@@ -3220,6 +3269,10 @@ class FamilyViewModel(
     fun sendVideoMessage(chatId: String, videoUri: Uri, caption: String, replyToId: String? = null) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         viewModelScope.launch {
             _activeUploadLabel.value = "Procesando video..."
             _activeUploadProgress.value = 0.05f
@@ -3417,6 +3470,10 @@ class FamilyViewModel(
     ) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         val now = System.currentTimeMillis()
         val liveUntil = if (liveDurationMinutes > 0) now + liveDurationMinutes * 60_000L else null
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(10)}"
@@ -3484,6 +3541,10 @@ class FamilyViewModel(
     fun sendPollMessage(chatId: String, question: String, optionTexts: List<String>) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         val cleanQ = question.trim()
         val cleanOpts = optionTexts.map { it.trim() }.filter { it.isNotEmpty() }
         if (cleanQ.isEmpty() || cleanOpts.size < 2) {
@@ -3611,6 +3672,7 @@ class FamilyViewModel(
             messageIds.forEach { id ->
                 val msg = allMessages.value.find { it.id == id } ?: return@forEach
                 if (msg.senderId == currentId || activeMember.value?.isAdmin == true) {
+                    liveLocationJobs.remove(id)?.cancel()
                     cloudRepo.updateMessageFields(
                         famId,
                         id,
@@ -3618,9 +3680,18 @@ class FamilyViewModel(
                             "text" to "",
                             "type" to MessageType.DELETED.name,
                             "reactions" to emptyMap<String, String>(),
-                            "pollOptions" to emptyList<Map<String, Any>>()
+                            "pollOptions" to emptyList<Map<String, Any>>(),
+                            "mediaData" to FieldValue.delete(),
+                            "locationAddress" to FieldValue.delete(),
+                            "locationLat" to FieldValue.delete(),
+                            "locationLng" to FieldValue.delete(),
+                            "locationLiveUntil" to FieldValue.delete(),
+                            "pollQuestion" to FieldValue.delete()
                         )
                     )
+                    if (msg.chunkCount > 0 || msg.type == MessageType.VIDEO || msg.type == MessageType.DOCUMENT) {
+                        cloudRepo.deleteMediaChunksForMessage(famId, id, msg.chunkCount, currentUserId)
+                    }
                     val chat = rawChats.value.find { it.id == msg.chatId }
                     if (chat?.pinnedMessageId == msg.id) {
                         cloudRepo.updatePinnedMessage(famId, msg.chatId, null)
@@ -3686,6 +3757,11 @@ class FamilyViewModel(
         _voiceRecording.value = VoiceRecordingState()
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        if (isDirectPartnerBlocked(chatId)) {
+            voiceAudio.cancelRecording()
+            showMessage("Desbloquea este contacto para enviar mensajes")
+            return
+        }
         val waveform = state.amplitudes.ifEmpty { listOf(0.3f, 0.5f, 0.4f, 0.7f, 0.5f) }
 
         viewModelScope.launch {
@@ -3870,6 +3946,10 @@ class FamilyViewModel(
         val targets = participants.filterNot { it == meId }.ifEmpty {
             members.value.map { it.id }.filterNot { it == meId }
         }
+        if (chat?.type == ChatType.DIRECT && targets.any { blockedMemberIds.value.contains(it) }) {
+            showMessage("Desbloquea este contacto para poder llamarlo")
+            return
+        }
         val otherPhone = if (chat?.type == ChatType.DIRECT) {
             members.value.find { it.id == targets.firstOrNull() }?.phoneNumber ?: ""
         } else ""
@@ -3914,7 +3994,17 @@ class FamilyViewModel(
         FamiChatCallService.start(appContext, title, callType == CallType.VIDEO)
 
         viewModelScope.launch {
-            cloudRepo.createCall(famId, record, currentMemberUids(), currentUserId)
+            val createRes = cloudRepo.createCall(famId, record, currentMemberUids(), currentUserId)
+            if (createRes.isFailure) {
+                voiceAudio.stopRingtone()
+                FamiChatCallService.stop(appContext)
+                webRtcCallManager.closeSession()
+                if (_activeCall.value?.callId == callId) {
+                    _activeCall.value = null
+                }
+                showMessage("No se pudo iniciar la llamada. Revisa tu conexión e intenta de nuevo.")
+                return@launch
+            }
             webRtcCallManager.startCallerSession(
                 isVideoCall = callType == CallType.VIDEO,
                 onOfferCreated = { offerSdp ->
