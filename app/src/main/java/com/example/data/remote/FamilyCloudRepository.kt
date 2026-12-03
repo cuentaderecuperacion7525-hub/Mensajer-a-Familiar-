@@ -178,6 +178,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 "name" to cleanFamName,
                 "inviteCode" to inviteCode,
                 "memberUids" to memberUids,
+                "adminUids" to memberUids,
                 "masterPin" to defaultMasterPin,
                 "switchPin" to defaultSwitchPin,
                 "updateRepoSlug" to "",

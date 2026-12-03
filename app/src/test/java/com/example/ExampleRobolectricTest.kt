@@ -200,6 +200,11 @@ class ExampleRobolectricTest {
     assertTrue(cachedFile.exists())
     assertEquals(cachedFile.absolutePath, com.example.util.VideoMediaHelper.findExistingCachedVideoFile(context, "st_test123", "estado_st_test123.mp4")?.absolutePath)
 
+    // Distinct message IDs sharing the same 6-char suffix must never collide in cache
+    val fileA = com.example.util.VideoMediaHelper.getCachedVideoFile(context, "msg_alpha_abcdef", "clip.mp4")
+    val fileB = com.example.util.VideoMediaHelper.getCachedVideoFile(context, "msg_beta_abcdef", "clip.mp4")
+    org.junit.Assert.assertNotEquals(fileA.name, fileB.name)
+
     // Simulate expired status file > 26h old
     cachedFile.setLastModified(System.currentTimeMillis() - (27L * 60L * 60L * 1000L))
     com.example.util.VideoMediaHelper.cleanupExpiredStatusVideos(context)

@@ -61,19 +61,34 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val prefs = PreferencesManager(appContext)
 
         val snapshot = prefs.readInitialSessionSnapshotSync()
-        val (notifEnabled, activeMemberId, mutedAndBlocked) = runBlocking {
-            withTimeoutOrNull(2_000L) {
-                val enabled = prefs.notificationsEnabledFlow.first()
-                val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first()
-                val muted = prefs.mutedChatIdsFlow.first()
-                val blocked = memberId?.let { prefs.blockedMemberIdsMapFlow.first()[it].orEmpty() }
-                    ?: emptySet()
-                Triple(enabled, memberId, muted to blocked)
-            } ?: Triple(
-                true,
-                snapshot?.activeMemberId,
-                emptySet<String>() to (snapshot?.activeMemberId?.let { prefs.getBlockedMemberIdsSync(it) } ?: emptySet())
+        val fastNotifEnabled = prefs.getNotificationsEnabledSync()
+        val fastMemberId = snapshot?.activeMemberId
+        val fastMutedChats = prefs.getMutedChatIdsSync()
+        val (notifEnabled, activeMemberId, mutedAndBlocked) = if (
+            fastNotifEnabled != null &&
+            !fastMemberId.isNullOrBlank() &&
+            fastMutedChats != null
+        ) {
+            Triple(
+                fastNotifEnabled,
+                fastMemberId,
+                fastMutedChats to prefs.getBlockedMemberIdsSync(fastMemberId)
             )
+        } else {
+            runBlocking {
+                withTimeoutOrNull(800L) {
+                    val enabled = fastNotifEnabled ?: prefs.notificationsEnabledFlow.first()
+                    val memberId = fastMemberId ?: prefs.activeMemberIdFlow.first()
+                    val muted = fastMutedChats ?: prefs.mutedChatIdsFlow.first()
+                    val blocked = memberId?.let { prefs.blockedMemberIdsMapFlow.first()[it].orEmpty() }
+                        ?: emptySet()
+                    Triple(enabled, memberId, muted to blocked)
+                } ?: Triple(
+                    fastNotifEnabled ?: true,
+                    fastMemberId,
+                    (fastMutedChats ?: emptySet()) to (fastMemberId?.let { prefs.getBlockedMemberIdsSync(it) } ?: emptySet())
+                )
+            }
         }
         val (mutedChatIds, blockedMemberIds) = mutedAndBlocked
         if (!notifEnabled) return

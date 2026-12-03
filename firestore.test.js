@@ -16,6 +16,7 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_uid_1";
 const BOB_UID = "bob_uid_2";
+const CAROL_ADMIN_UID = "carol_admin_4";
 const EVE_UID = "eve_stranger_3";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
@@ -51,6 +52,7 @@ async function seedFamilyAsAlice() {
     name: "Familia García",
     inviteCode: "ABC123",
     memberUids: [ALICE_UID],
+    adminUids: [ALICE_UID],
     masterPin: "7525",
     switchPin: "2580",
     updateRepoSlug: "",
@@ -272,7 +274,7 @@ test("Invite join succeeds even if existing family has legacy 6-digit PIN and 25
   );
 });
 
-test("Family settings update allowed for owner or joined family device while blocking strangers and invalid edits; join works without createdAt", async () => {
+test("Family settings update restricted to owner or authorized adminUids while blocking non-admin members and strangers", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
     await adminDb.collection("families").doc("fam_nocreated").set({
@@ -280,6 +282,7 @@ test("Family settings update allowed for owner or joined family device while blo
       name: "Mi Familia",
       inviteCode: "NIDO01",
       memberUids: [ALICE_UID],
+      adminUids: [ALICE_UID],
       masterPin: "7525",
       switchPin: "2580",
       updateRepoSlug: "",
@@ -313,7 +316,7 @@ test("Family settings update allowed for owner or joined family device while blo
     })
   );
 
-  // Secondary/reinstalled family device cannot hijack ownerUid or write invalid PIN
+  // Ordinary joined non-admin member (BOB_UID) cannot hijack ownerUid, PINs, adminUids, or updateRepoSlug
   await assertFails(
     bobDb.collection("families").doc("fam_nocreated").update({
       ownerUid: BOB_UID,
@@ -322,23 +325,52 @@ test("Family settings update allowed for owner or joined family device while blo
   );
   await assertFails(
     bobDb.collection("families").doc("fam_nocreated").update({
-      masterPin: "12",
+      masterPin: "9999",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_nocreated").update({
+      updateRepoSlug: "attacker/repo",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_nocreated").update({
+      adminUids: [ALICE_UID, BOB_UID],
       updatedAt: serverTs(),
     })
   );
 
-  // Joined family device (e.g. reinstalled admin) and owner can update updateRepoSlug & valid PINs
+  // Owner (ALICE_UID) can update family settings and authorize secondary admin CAROL_ADMIN_UID
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
   await assertSucceeds(
-    bobDb.collection("families").doc("fam_nocreated").update({
-      updateRepoSlug: "family/repo",
+    carolDb.collection("families").doc("fam_nocreated").update({
+      memberUids: arrayUnion(CAROL_ADMIN_UID),
       updatedAt: serverTs(),
     })
   );
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(
+    aliceDb.collection("families").doc("fam_nocreated").update({
+      masterPin: "12",
+      updatedAt: serverTs(),
+    })
+  );
   await assertSucceeds(
     aliceDb.collection("families").doc("fam_nocreated").update({
+      adminUids: [ALICE_UID, CAROL_ADMIN_UID],
       updateRepoSlug: "owner/repo",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Authorized secondary admin (CAROL_ADMIN_UID) can update family settings & valid PINs
+  await assertSucceeds(
+    carolDb.collection("families").doc("fam_nocreated").update({
+      updateRepoSlug: "family/repo",
+      switchPin: "4321",
       updatedAt: serverTs(),
     })
   );
@@ -818,6 +850,152 @@ test("Members support activeDeviceId and activeDeviceLabel binding and release w
     })
   );
 });
+
+test("Non-admin family member cannot escalate isAdmin, delete members, or delete/tamper others' messages; author cleanup of all fields succeeds", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").update({
+      memberUids: arrayUnion(BOB_UID),
+      updatedAt: serverTs(),
+    })
+  );
+
+  const bobMemberRef = aliceDb.collection("families").doc("fam_1").collection("members").doc("member_bob");
+  await assertSucceeds(
+    bobMemberRef.set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      name: "Bob",
+      roleLabel: "Hijo",
+      isAdmin: false,
+      avatarColorHex: "#1A73E8",
+      avatarEmoji: "🧑🏽",
+      isOnline: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Bob cannot promote himself to admin or delete a member
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      isAdmin: true,
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("members").doc("member_bob").delete()
+  );
+
+  // Alice sends a message with metadata
+  const msgRef = aliceDb.collection("families").doc("fam_1").collection("messages").doc("msg_cleanup");
+  await assertSucceeds(
+    msgRef.set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      chatId: "chat_familia",
+      senderId: "member_papa",
+      text: "Video secreto",
+      type: "VIDEO",
+      status: "SENT",
+      timestamp: Date.now(),
+      isEdited: false,
+      videoThumbnailData: "data:image/jpeg;base64,/9j/4AAQ=",
+      fileName: "privado.mp4",
+      fileMimeType: "video/mp4",
+      fileSizeBytes: 2048,
+      chunkCount: 1,
+      voiceDurationSec: 12,
+      forwardedFromName: "Abuela",
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Non-admin Bob can mark read, but CANNOT delete Alice's message or overwrite text/DELETED
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_cleanup").update({
+      readByMemberIds: arrayUnion("member_bob"),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_cleanup").update({
+      type: "DELETED",
+      text: "",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_cleanup").delete()
+  );
+
+  // Author Alice CAN delete for everyone and clear all residual metadata fields
+  const delVal = firebase.firestore.FieldValue.delete();
+  await assertSucceeds(
+    msgRef.update({
+      text: "",
+      type: "DELETED",
+      reactions: {},
+      pollOptions: [],
+      mediaData: delVal,
+      videoThumbnailData: delVal,
+      fileName: delVal,
+      fileMimeType: delVal,
+      fileSizeBytes: delVal,
+      chunkCount: delVal,
+      forwardedFromName: delVal,
+      replyToMessageId: delVal,
+      locationName: delVal,
+      locationAddress: delVal,
+      locationLat: delVal,
+      locationLng: delVal,
+      locationLiveUntil: delVal,
+      voiceDurationSec: delVal,
+      voiceWaveform: delVal,
+      pollQuestion: delVal,
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Authorized admin (Carol) can also delete another member's message for everyone
+  const msg2Ref = bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_bob_2");
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").update({
+      memberUids: arrayUnion(CAROL_ADMIN_UID),
+      adminUids: arrayUnion(CAROL_ADMIN_UID),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertSucceeds(
+    msg2Ref.set({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_ADMIN_UID],
+      authorUid: BOB_UID,
+      chatId: "chat_familia",
+      senderId: "member_bob",
+      text: "Mensaje de Bob",
+      type: "TEXT",
+      status: "SENT",
+      timestamp: Date.now(),
+      isEdited: false,
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
+  await assertSucceeds(
+    msg2Ref.update({
+      text: "",
+      type: "DELETED",
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+
 
 
 

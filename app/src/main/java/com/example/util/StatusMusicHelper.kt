@@ -1,5 +1,7 @@
 package com.example.util
 
+import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -7,7 +9,6 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class StatusMusicTrack(
@@ -248,16 +249,16 @@ object StatusMusicCatalog {
             .build()
     }
 
-    private val queryCache = ConcurrentHashMap<String, List<StatusMusicTrack>>()
+    private val queryCache = LruCache<String, List<StatusMusicTrack>>(50)
 
     suspend fun searchTracks(query: String): Result<List<StatusMusicTrack>> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim().ifBlank { MusicBrowseCategory.SUGGESTIONS.defaultQuery }
         val cacheKey = cleanQuery.lowercase()
-        queryCache[cacheKey]?.let { cached ->
+        queryCache.get(cacheKey)?.let { cached ->
             if (cached.isNotEmpty()) return@withContext Result.success(cached)
         }
 
-        runCatching {
+        try {
             val encodedTerm = URLEncoder.encode(cleanQuery, "UTF-8")
             val url = "https://itunes.apple.com/search?term=$encodedTerm&media=music&entity=song&limit=25&country=MX"
             val request = Request.Builder()
@@ -272,10 +273,14 @@ object StatusMusicCatalog {
                 val bodyStr = response.body?.string().orEmpty()
                 val parsed = parseItunesSearchJson(bodyStr)
                 if (parsed.isNotEmpty()) {
-                    queryCache[cacheKey] = parsed
+                    queryCache.put(cacheKey, parsed)
                 }
-                parsed
+                Result.success(parsed)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 

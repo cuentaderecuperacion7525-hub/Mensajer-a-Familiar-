@@ -14,6 +14,7 @@ import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
 import com.google.firebase.Firebase
 import com.google.firebase.messaging.messaging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.TimeUnit
@@ -46,10 +47,13 @@ object PushRegistrationManager {
         forceServerCheck: Boolean = false
     ): String? {
         val cachedToken = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
-        val token = runCatching { Firebase.messaging.token.await() }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: cachedToken
+        val token = try {
+            Firebase.messaging.token.await()?.takeIf { it.isNotBlank() } ?: cachedToken
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            cachedToken
+        }
 
         if (!token.isNullOrBlank()) {
             if (token != cachedToken) {
@@ -57,21 +61,28 @@ object PushRegistrationManager {
             }
             val signature = "$familyId::$memberId::$token"
             if (forceServerCheck || lastRegisteredSignature != signature) {
-                val registered = runCatching {
+                val registered = try {
                     cloudRepo.registerMemberFcmToken(
                         familyId = familyId,
                         memberId = memberId,
                         token = token,
                         callerUid = callerUid
                     ).isSuccess
-                }.getOrDefault(false)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    false
+                }
                 if (registered) {
                     lastRegisteredSignature = signature
                 }
             }
         }
-        runCatching {
+        try {
             Firebase.messaging.subscribeToTopic(topicForFamily(familyId)).await()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
         }
         return token
     }
@@ -85,17 +96,29 @@ object PushRegistrationManager {
     ) {
         resetRegistrationCache()
         val token = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
-            ?: runCatching { Firebase.messaging.token.await() }.getOrNull()
+            ?: try {
+                Firebase.messaging.token.await()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
         if (!token.isNullOrBlank()) {
-            runCatching {
+            try {
                 cloudRepo.unregisterMemberFcmToken(familyId, memberId, token)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
             }
         }
     }
 
     suspend fun unsubscribeFromFamilyTopic(familyId: String) {
-        runCatching {
+        try {
             Firebase.messaging.unsubscribeFromTopic(topicForFamily(familyId)).await()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
         }
     }
 

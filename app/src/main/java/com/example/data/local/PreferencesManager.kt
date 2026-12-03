@@ -75,13 +75,19 @@ class PreferencesManager(private val context: Context) {
         private const val BOOT_SESSION_KEY_MEMBER_ID = "active_member_id"
         private const val BOOT_SESSION_KEY_CACHED_MEMBERS_JSON = "cached_members_json"
         private const val BOOT_SESSION_KEY_BLOCKED_MAP_JSON = "blocked_members_map_json"
+        private const val BOOT_SESSION_KEY_NOTIF_ENABLED = "notifications_enabled"
+        private const val BOOT_SESSION_KEY_MUTED_CHATS_JSON = "muted_chat_ids_json"
 
         private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
         private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
         private const val DEVICE_KEY_BOUND_FAMILY_PREFIX = "bound_flag_"
+        private const val DEVICE_KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
+        private const val DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
 
         private val KEY_MASTER_PIN = stringPreferencesKey("master_pin")
         private val KEY_SWITCH_PIN = stringPreferencesKey("switch_pin")
+        private val KEY_MASTER_PIN_HASH = stringPreferencesKey("master_pin_hash")
+        private val KEY_SWITCH_PIN_HASH = stringPreferencesKey("switch_pin_hash")
         private val KEY_ACTIVE_MEMBER_ID = stringPreferencesKey("active_member_id")
         private val KEY_ACTIVE_FAMILY_ID = stringPreferencesKey("active_family_id")
         private val KEY_IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
@@ -111,12 +117,57 @@ class PreferencesManager(private val context: Context) {
         private val KEY_BLOCKED_MEMBERS_MAP_JSON = stringPreferencesKey("blocked_members_map_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
+        const val MAX_PIN_ATTEMPTS = 5
+        const val PIN_LOCKOUT_DURATION_MS = 30_000L
         const val DEFAULT_TURN_URL = "turn:openrelay.metered.ca:80"
         const val DEFAULT_TURN_USERNAME = "openrelayproject"
         const val DEFAULT_TURN_CREDENTIAL = "openrelayproject"
 
         fun chatClearedAtKey(memberId: String, chatId: String): String = "$memberId::$chatId"
         fun hiddenMessageKey(memberId: String, messageId: String): String = "$memberId::$messageId"
+
+        fun hashPinWithSalt(
+            pin: String,
+            saltBytes: ByteArray = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        ): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").apply {
+                update(saltBytes)
+                update(pin.toByteArray(Charsets.UTF_8))
+            }.digest()
+            val saltHex = saltBytes.joinToString("") { "%02x".format(it) }
+            val hashHex = digest.joinToString("") { "%02x".format(it) }
+            return "$saltHex:$hashHex"
+        }
+
+        fun verifyPinAgainstSaltedHash(enteredPin: String, storedHash: String?): Boolean {
+            if (enteredPin.length != 4 || !enteredPin.all(Char::isDigit) || storedHash.isNullOrBlank()) {
+                return false
+            }
+            val parts = storedHash.split(':')
+            if (parts.size != 2 || parts[0].length != 32 || parts[1].length != 64) return false
+            val salt = runCatching {
+                parts[0].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            }.getOrNull() ?: return false
+            val candidate = hashPinWithSalt(enteredPin, salt).toByteArray(Charsets.UTF_8)
+            val expected = storedHash.toByteArray(Charsets.UTF_8)
+            return java.security.MessageDigest.isEqual(candidate, expected)
+        }
+
+        fun constantTimePinEquals(a: String, b: String): Boolean {
+            if (a.length != 4 || b.length != 4) return false
+            return java.security.MessageDigest.isEqual(
+                a.toByteArray(Charsets.UTF_8),
+                b.toByteArray(Charsets.UTF_8)
+            )
+        }
+    }
+
+    val masterPinHashFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_MASTER_PIN_HASH]?.takeIf { it.isNotBlank() }
+    }
+
+    val switchPinHashFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SWITCH_PIN_HASH]?.takeIf { it.isNotBlank() }
     }
 
     val masterPinFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -212,6 +263,49 @@ class PreferencesManager(private val context: Context) {
         sp.edit().apply {
             keys.forEach { remove(it) }
         }.apply()
+    }
+
+    @Synchronized
+    fun getPinLockoutRemainingMs(nowMs: Long = System.currentTimeMillis()): Long {
+        val sp = devicePrefs()
+        val untilMs = sp.getLong(DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS, 0L)
+        if (untilMs <= 0L) return 0L
+        val remaining = untilMs - nowMs
+        if (remaining <= 0L) {
+            sp.edit()
+                .remove(DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS)
+                .putInt(DEVICE_KEY_PIN_FAILED_ATTEMPTS, 0)
+                .apply()
+            return 0L
+        }
+        return remaining
+    }
+
+    @Synchronized
+    fun recordFailedPinAttempt(nowMs: Long = System.currentTimeMillis()): Long {
+        val currentLockout = getPinLockoutRemainingMs(nowMs)
+        if (currentLockout > 0L) return currentLockout
+        val sp = devicePrefs()
+        val attempts = sp.getInt(DEVICE_KEY_PIN_FAILED_ATTEMPTS, 0) + 1
+        return if (attempts >= MAX_PIN_ATTEMPTS) {
+            val untilMs = nowMs + PIN_LOCKOUT_DURATION_MS
+            sp.edit()
+                .putInt(DEVICE_KEY_PIN_FAILED_ATTEMPTS, 0)
+                .putLong(DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS, untilMs)
+                .apply()
+            PIN_LOCKOUT_DURATION_MS
+        } else {
+            sp.edit().putInt(DEVICE_KEY_PIN_FAILED_ATTEMPTS, attempts).apply()
+            0L
+        }
+    }
+
+    @Synchronized
+    fun resetPinAttempts() {
+        devicePrefs().edit()
+            .remove(DEVICE_KEY_PIN_FAILED_ATTEMPTS)
+            .remove(DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS)
+            .apply()
     }
 
     private fun mirrorBootDisplayPrefs(
@@ -406,6 +500,20 @@ class PreferencesManager(private val context: Context) {
         return emptySet()
     }
 
+    fun getNotificationsEnabledSync(): Boolean? {
+        val sp = bootSessionPrefs()
+        return if (sp.contains(BOOT_SESSION_KEY_NOTIF_ENABLED)) {
+            sp.getBoolean(BOOT_SESSION_KEY_NOTIF_ENABLED, true)
+        } else {
+            null
+        }
+    }
+
+    fun getMutedChatIdsSync(): Set<String>? {
+        val raw = bootSessionPrefs().getString(BOOT_SESSION_KEY_MUTED_CHATS_JSON, null) ?: return null
+        return com.example.data.model.JsonHelpers.decodeStringList(raw).toSet()
+    }
+
     suspend fun setMemberBlocked(
         ownerMemberId: String,
         targetMemberId: String,
@@ -454,15 +562,40 @@ class PreferencesManager(private val context: Context) {
         com.example.data.model.JsonHelpers.decodeStringList(raw).toSet()
     }
 
-    suspend fun updateMasterPin(newPin: String) {
+    suspend fun migrateLegacyPlaintextPinsIfNeeded() {
         context.dataStore.edit { prefs ->
-            prefs[KEY_MASTER_PIN] = newPin
+            val legacyMaster = prefs[KEY_MASTER_PIN]
+            if (!legacyMaster.isNullOrBlank()) {
+                if (legacyMaster.length == 4 && legacyMaster.all(Char::isDigit) && prefs[KEY_MASTER_PIN_HASH].isNullOrBlank()) {
+                    prefs[KEY_MASTER_PIN_HASH] = hashPinWithSalt(legacyMaster)
+                }
+                prefs.remove(KEY_MASTER_PIN)
+            }
+            val legacySwitch = prefs[KEY_SWITCH_PIN]
+            if (!legacySwitch.isNullOrBlank()) {
+                if (legacySwitch.length == 4 && legacySwitch.all(Char::isDigit) && prefs[KEY_SWITCH_PIN_HASH].isNullOrBlank()) {
+                    prefs[KEY_SWITCH_PIN_HASH] = hashPinWithSalt(legacySwitch)
+                }
+                prefs.remove(KEY_SWITCH_PIN)
+            }
+        }
+    }
+
+    suspend fun updateMasterPin(newPin: String) {
+        if (newPin.length != 4 || !newPin.all(Char::isDigit)) return
+        val hashed = hashPinWithSalt(newPin)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_MASTER_PIN_HASH] = hashed
+            prefs.remove(KEY_MASTER_PIN)
         }
     }
 
     suspend fun updateSwitchPin(newPin: String) {
+        if (newPin.length != 4 || !newPin.all(Char::isDigit)) return
+        val hashed = hashPinWithSalt(newPin)
         context.dataStore.edit { prefs ->
-            prefs[KEY_SWITCH_PIN] = newPin
+            prefs[KEY_SWITCH_PIN_HASH] = hashed
+            prefs.remove(KEY_SWITCH_PIN)
         }
     }
 
@@ -658,6 +791,7 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
+        bootSessionPrefs().edit().putBoolean(BOOT_SESSION_KEY_NOTIF_ENABLED, enabled).apply()
         context.dataStore.edit { prefs ->
             prefs[KEY_NOTIFICATIONS_ENABLED] = enabled
         }
@@ -737,6 +871,7 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun toggleMutedChat(chatId: String): Boolean {
         var nowMuted = false
+        var encoded = "[]"
         context.dataStore.edit { prefs ->
             val current = com.example.data.model.JsonHelpers.decodeStringList(
                 prefs[KEY_MUTED_CHAT_IDS_JSON] ?: "[]"
@@ -748,8 +883,10 @@ class PreferencesManager(private val context: Context) {
                 current.add(chatId)
                 nowMuted = true
             }
-            prefs[KEY_MUTED_CHAT_IDS_JSON] = com.example.data.model.JsonHelpers.encodeStringList(current)
+            encoded = com.example.data.model.JsonHelpers.encodeStringList(current)
+            prefs[KEY_MUTED_CHAT_IDS_JSON] = encoded
         }
+        bootSessionPrefs().edit().putString(BOOT_SESSION_KEY_MUTED_CHATS_JSON, encoded).apply()
         return nowMuted
     }
 

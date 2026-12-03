@@ -943,4 +943,28 @@ class ExampleUnitTest {
     assertFalse(answeredNegotiating.isConnected)
     assertEquals(0, answeredNegotiating.durationSec)
   }
+
+  @Test
+  fun `salted SHA-256 PIN verification validates matches rejects mismatches and constantTimePinEquals works`() {
+    val saltedHash = com.example.data.local.PreferencesManager.hashPinWithSalt("7525")
+    assertTrue(saltedHash.contains(":"))
+    assertTrue(com.example.data.local.PreferencesManager.verifyPinAgainstSaltedHash("7525", saltedHash))
+    assertFalse(com.example.data.local.PreferencesManager.verifyPinAgainstSaltedHash("2580", saltedHash))
+    assertFalse(com.example.data.local.PreferencesManager.verifyPinAgainstSaltedHash("752", saltedHash))
+    assertFalse(com.example.data.local.PreferencesManager.verifyPinAgainstSaltedHash("7525", "invalid-hash"))
+    assertFalse(com.example.data.local.PreferencesManager.verifyPinAgainstSaltedHash("7525", null))
+
+    assertTrue(com.example.data.local.PreferencesManager.constantTimePinEquals("2580", "2580"))
+    assertFalse(com.example.data.local.PreferencesManager.constantTimePinEquals("2580", "2581"))
+    assertFalse(com.example.data.local.PreferencesManager.constantTimePinEquals("258", "258"))
+  }
+
+  @Test
+  fun `link preview helper strictly requires https and ignores cleartext http links`() {
+    assertNull(LinkPreviewHelper.extractFirstUrl("Visita http://inseguro.ejemplo.com/ruta"))
+    assertEquals(
+      "https://seguro.ejemplo.com/familia",
+      LinkPreviewHelper.extractFirstUrl("Mira http://inseguro.com o mejor https://seguro.ejemplo.com/familia.")
+    )
+  }
 }

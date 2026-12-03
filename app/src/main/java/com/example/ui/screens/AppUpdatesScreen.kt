@@ -218,7 +218,8 @@ fun AppUpdatesScreen(
                 if (allowed && waitingPermissionReturn && currentState is AppUpdateUiState.ReadyToInstall) {
                     waitingPermissionReturn = false
                     showPermissionDialog = false
-                    if (apkInspection?.blockingError == null) {
+                    val inspected = apkInspection
+                    if (inspected != null && inspected.isValidArchive && inspected.blockingError == null) {
                         AppUpdateChecker.launchApkInstaller(context, File(currentState.apkFilePath))
                             .onFailure { installErrorMsg = it.localizedMessage }
                     }
@@ -1185,7 +1186,10 @@ private fun ReadyToInstallDialogContent(
     onInstall: () -> Unit,
     onClose: () -> Unit
 ) {
-    val blockingMsg = inspection?.blockingError
+    val isInspecting = inspection == null
+    val blockingMsg = inspection?.blockingError ?: if (inspection != null && !inspection.isValidArchive) {
+        "No se pudo verificar la integridad del paquete descargado."
+    } else null
     val sigWarning = inspection?.signatureWarning
 
     Column(
@@ -1198,30 +1202,46 @@ private fun ReadyToInstallDialogContent(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(if (blockingMsg != null) amberHalo else greenHalo),
+                .background(
+                    when {
+                        blockingMsg != null -> amberHalo
+                        isInspecting -> UpdatesIconBoxBlueLight
+                        else -> greenHalo
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
-            if (blockingMsg != null) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = "Advertencia",
-                    tint = UpdatesWarningAmber,
-                    modifier = Modifier.size(34.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(UpdatesGreenCircle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Lista para instalar",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+            when {
+                isInspecting -> {
+                    CircularProgressIndicator(
+                        color = UpdatesBrandBlue,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(28.dp)
                     )
+                }
+                blockingMsg != null -> {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = "Advertencia",
+                        tint = UpdatesWarningAmber,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(UpdatesGreenCircle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Lista para instalar",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1229,7 +1249,11 @@ private fun ReadyToInstallDialogContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = if (blockingMsg != null) "No se pudo completar" else "Lista para instalar",
+            text = when {
+                isInspecting -> "Verificando paquete..."
+                blockingMsg != null -> "No se pudo completar"
+                else -> "Lista para instalar"
+            },
             style = MaterialTheme.typography.titleMedium.copy(
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Medium,
@@ -1242,7 +1266,11 @@ private fun ReadyToInstallDialogContent(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = blockingMsg ?: "Android te pedirá confirmar la instalación.",
+            text = when {
+                isInspecting -> "Comprobando firma, paquete y versión de FamiChat."
+                blockingMsg != null -> blockingMsg
+                else -> "Android te pedirá confirmar la instalación."
+            },
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = InterFontFamily,
                 fontSize = 13.sp,
@@ -1252,7 +1280,7 @@ private fun ReadyToInstallDialogContent(
             textAlign = TextAlign.Center
         )
 
-        if (!sigWarning.isNullOrBlank() && blockingMsg == null) {
+        if (!sigWarning.isNullOrBlank() && blockingMsg == null && !isInspecting) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = sigWarning,
@@ -1282,7 +1310,13 @@ private fun ReadyToInstallDialogContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        if (blockingMsg == null) {
+        if (isInspecting) {
+            DialogPrimaryPillButton(
+                text = "Cerrar",
+                onClick = onClose,
+                testTag = "updates_verifying_close_button"
+            )
+        } else if (blockingMsg == null) {
             DialogPrimaryPillButton(
                 text = "Instalar",
                 onClick = onInstall,

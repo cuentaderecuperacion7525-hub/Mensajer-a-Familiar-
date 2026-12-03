@@ -27,6 +27,7 @@ import androidx.core.content.FileProvider
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
@@ -515,6 +516,8 @@ object LocationHelper {
                     longitude = location.longitude
                 )
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -604,11 +607,12 @@ object DocumentMediaHelper {
     fun splitIntoChunks(dataUri: String): List<String> = dataUri.chunked(CHUNK_SIZE_CHARS)
 
     fun getCachedDocumentFile(context: Context, messageId: String, fileName: String?): File {
-        val cleanName = (fileName ?: "documento_$messageId")
+        val safeMsgId = messageId.replace(Regex("[^a-zA-Z0-9._\\-]"), "_").ifBlank { "id" }.take(64)
+        val cleanName = (fileName ?: "documento_$safeMsgId")
             .replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
-            .ifBlank { "documento_$messageId.bin" }
+            .ifBlank { "documento_$safeMsgId.bin" }
         val dir = File(context.cacheDir, "docs_cache").apply { mkdirs() }
-        return File(dir, "${messageId.takeLast(6)}_$cleanName")
+        return File(dir, "${safeMsgId}_$cleanName")
     }
 
     suspend fun readAndEncodeDocument(context: Context, uri: Uri): Result<EncodedDocumentPayload> =
@@ -763,27 +767,45 @@ object VideoMediaHelper {
         durationSec in 0..MAX_STATUS_VIDEO_DURATION_SEC
 
     fun getCachedVideoFile(context: Context, messageId: String, fileName: String?): File {
-        val cleanName = (fileName ?: "video_$messageId.mp4")
+        val safeMsgId = messageId.replace(Regex("[^a-zA-Z0-9._\\-]"), "_").ifBlank { "id" }.take(64)
+        val cleanName = (fileName ?: "video_$safeMsgId.mp4")
             .replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
             .let { if (it.contains('.')) it else "$it.mp4" }
         val dir = File(context.filesDir, "videos_cache").apply { mkdirs() }
-        return File(dir, "${messageId.takeLast(6)}_$cleanName")
+        return File(dir, "${safeMsgId}_$cleanName")
+    }
+
+    private fun legacyCachedVideoName(messageId: String, fileName: String?): String {
+        val cleanName = (fileName ?: "video_$messageId.mp4")
+            .replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
+            .let { if (it.contains('.')) it else "$it.mp4" }
+        return "${messageId.takeLast(6)}_$cleanName"
     }
 
     fun findExistingCachedVideoFile(context: Context, messageId: String, fileName: String?): File? {
         val primary = getCachedVideoFile(context, messageId, fileName)
         if (primary.exists() && primary.length() > 0L) return primary
+        val filesDirLegacy = File(File(context.filesDir, "videos_cache"), legacyCachedVideoName(messageId, fileName))
+        if (filesDirLegacy.exists() && filesDirLegacy.length() > 0L) return filesDirLegacy
         val legacyDir = File(context.cacheDir, "videos_cache")
-        val legacy = File(legacyDir, primary.name)
-        return if (legacy.exists() && legacy.length() > 0L) legacy else null
+        val legacyPrimary = File(legacyDir, primary.name)
+        if (legacyPrimary.exists() && legacyPrimary.length() > 0L) return legacyPrimary
+        val legacyOld = File(legacyDir, legacyCachedVideoName(messageId, fileName))
+        return if (legacyOld.exists() && legacyOld.length() > 0L) legacyOld else null
     }
 
     fun deleteCachedVideoFile(context: Context, messageId: String, fileName: String?) {
         runCatching {
             val primary = getCachedVideoFile(context, messageId, fileName)
-            if (primary.exists()) primary.delete()
-            val legacy = File(File(context.cacheDir, "videos_cache"), primary.name)
-            if (legacy.exists()) legacy.delete()
+            val legacyName = legacyCachedVideoName(messageId, fileName)
+            listOf(
+                primary,
+                File(File(context.filesDir, "videos_cache"), legacyName),
+                File(File(context.cacheDir, "videos_cache"), primary.name),
+                File(File(context.cacheDir, "videos_cache"), legacyName)
+            ).forEach { file ->
+                if (file.exists()) file.delete()
+            }
         }
     }
 

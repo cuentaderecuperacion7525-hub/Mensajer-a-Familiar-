@@ -740,10 +740,15 @@ class WebRtcCallManager(
         isVideoCall: Boolean,
         onOfferCreated: (String) -> Unit,
         onLocalIceCandidate: (IceCandidate) -> Unit,
-        onIceConnected: () -> Unit = {}
+        onIceConnected: () -> Unit = {},
+        onCallError: (String) -> Unit = {}
     ) {
         try {
-            val pc = createPeerConnectionAndTracks(isVideoCall, onLocalIceCandidate, onIceConnected) ?: return
+            val pc = createPeerConnectionAndTracks(isVideoCall, onLocalIceCandidate, onIceConnected)
+            if (pc == null) {
+                onCallError("No se pudo iniciar la conexión de la llamada.")
+                return
+            }
             isCallerRole = true
             onOfferCreatedCallback = onOfferCreated
             val constraints = MediaConstraints().apply {
@@ -758,21 +763,33 @@ class WebRtcCallManager(
             pc.createOffer(
                 object : SimpleSdpObserver() {
                     override fun onCreateSuccess(desc: SessionDescription?) {
-                        if (desc == null) return
+                        if (desc == null) {
+                            onCallError("No se pudo preparar la llamada.")
+                            return
+                        }
                         val tuned = SessionDescription(desc.type, tuneSdpForHdQuality(desc.description))
                         pc.setLocalDescription(
                             object : SimpleSdpObserver() {
                                 override fun onSetSuccess() {
                                     onOfferCreated(tuned.description)
                                 }
+
+                                override fun onSetFailure(error: String?) {
+                                    onCallError("Error al configurar la llamada.")
+                                }
                             },
                             tuned
                         )
+                    }
+
+                    override fun onCreateFailure(error: String?) {
+                        onCallError("Error al iniciar la llamada.")
                     }
                 },
                 constraints
             )
         } catch (_: Throwable) {
+            onCallError("No se pudo iniciar la llamada.")
         }
     }
 
@@ -782,10 +799,15 @@ class WebRtcCallManager(
         onAnswerCreated: (String) -> Unit,
         onLocalIceCandidate: (IceCandidate) -> Unit,
         onIceRestartRequested: () -> Unit = {},
-        onIceConnected: () -> Unit = {}
+        onIceConnected: () -> Unit = {},
+        onCallError: (String) -> Unit = {}
     ) {
         try {
-            val pc = createPeerConnectionAndTracks(isVideoCall, onLocalIceCandidate, onIceConnected) ?: return
+            val pc = createPeerConnectionAndTracks(isVideoCall, onLocalIceCandidate, onIceConnected)
+            if (pc == null) {
+                onCallError("No se pudo conectar la llamada.")
+                return
+            }
             isCallerRole = false
             onIceRestartRequestedCallback = onIceRestartRequested
             lastAppliedOfferSdp = offerSdp
@@ -807,7 +829,10 @@ class WebRtcCallManager(
                         pc.createAnswer(
                             object : SimpleSdpObserver() {
                                 override fun onCreateSuccess(desc: SessionDescription?) {
-                                    if (desc == null) return
+                                    if (desc == null) {
+                                        onCallError("No se pudo contestar la llamada.")
+                                        return
+                                    }
                                     val tuned = SessionDescription(desc.type, tuneSdpForHdQuality(desc.description))
                                     pc.setLocalDescription(
                                         object : SimpleSdpObserver() {
@@ -815,18 +840,31 @@ class WebRtcCallManager(
                                                 applyAdaptiveMediaBitrates()
                                                 onAnswerCreated(tuned.description)
                                             }
+
+                                            override fun onSetFailure(error: String?) {
+                                                onCallError("Error al conectar el audio o video.")
+                                            }
                                         },
                                         tuned
                                     )
+                                }
+
+                                override fun onCreateFailure(error: String?) {
+                                    onCallError("No se pudo responder la llamada.")
                                 }
                             },
                             constraints
                         )
                     }
+
+                    override fun onSetFailure(error: String?) {
+                        onCallError("Error de señalización en la llamada.")
+                    }
                 },
                 remoteOffer
             )
         } catch (_: Throwable) {
+            onCallError("No se pudo conectar la llamada.")
         }
     }
 
@@ -835,7 +873,8 @@ class WebRtcCallManager(
      */
     fun handleRemoteIceRestartOffer(
         offerSdp: String,
-        onAnswerCreated: (String) -> Unit
+        onAnswerCreated: (String) -> Unit,
+        onCallError: (String) -> Unit = {}
     ) {
         if (offerSdp.isBlank() || offerSdp == lastAppliedOfferSdp) return
         val pc = peerConnection ?: return
@@ -867,18 +906,31 @@ class WebRtcCallManager(
                                                 applyAdaptiveMediaBitrates()
                                                 onAnswerCreated(tuned.description)
                                             }
+
+                                            override fun onSetFailure(error: String?) {
+                                                onCallError("Se perdió la reconexión de la llamada.")
+                                            }
                                         },
                                         tuned
                                     )
+                                }
+
+                                override fun onCreateFailure(error: String?) {
+                                    onCallError("Se perdió la reconexión de la llamada.")
                                 }
                             },
                             constraints
                         )
                     }
+
+                    override fun onSetFailure(error: String?) {
+                        onCallError("Se perdió la reconexión de la llamada.")
+                    }
                 },
                 remoteOffer
             )
         } catch (_: Throwable) {
+            onCallError("Se perdió la reconexión de la llamada.")
         }
     }
 

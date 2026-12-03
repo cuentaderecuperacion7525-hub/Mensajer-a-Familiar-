@@ -1,5 +1,12 @@
 # Novedades de FamiChat
 
+## 2.9.4
+- Refuerzo integral de seguridad, permisos y estabilidad en toda la aplicación:
+  - Protección estricta en la nube para limitar cambios de configuración familiar, claves PIN, repositorio de actualizaciones y gestión de perfiles únicamente al propietario y administradores autorizados.
+  - Verificación más estricta de paquetes de actualización mediante HTTPS confiable antes de habilitar la instalación y bloqueo de enlaces inseguros o direcciones internas en vistas previas de enlaces.
+  - Protección reforzada de las claves PIN locales con cifrado SHA-256 y pausa temporal automática tras 5 intentos fallidos.
+  - Mayor estabilidad al iniciar y cerrar llamadas o videollamadas con manejo claro de errores de red, notificaciones más rápidas al abrir conversaciones y caché aislada por identificador completo para evitar cruces en documentos y videos.
+
 ## 2.9.3
 - Corrección integral de estabilidad, privacidad y experiencia de uso:
   - Bloqueo real y persistente de contactos en chats directos: se guarda por perfil activo, impide enviar o recibir llamadas/mensajes directos hasta desbloquear y silencia notificaciones entrantes del contacto bloqueado.

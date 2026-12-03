@@ -61,10 +61,13 @@ import com.google.firebase.firestore.FieldValue
 import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -80,6 +83,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -601,13 +605,53 @@ class FamilyViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val masterPin: StateFlow<String> = combine(activeFamily, prefs.masterPinFlow) { fam, localPin ->
-        fam?.masterPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: localPin
+    private val localMasterPinHash: StateFlow<String?> = prefs.masterPinHashFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val localSwitchPinHash: StateFlow<String?> = prefs.switchPinHashFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val masterPin: StateFlow<String> = activeFamily.map { fam ->
+        fam?.masterPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: PreferencesManager.DEFAULT_PIN
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_PIN)
 
-    val switchPin: StateFlow<String> = combine(activeFamily, prefs.switchPinFlow) { fam, localPin ->
-        fam?.switchPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: localPin
+    val switchPin: StateFlow<String> = activeFamily.map { fam ->
+        fam?.switchPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: PreferencesManager.DEFAULT_SWITCH_PIN
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_SWITCH_PIN)
+
+    private val _pinLockoutRemainingSec = MutableStateFlow(
+        ((prefs.getPinLockoutRemainingMs() + 999L) / 1000L).toInt().coerceAtLeast(0)
+    )
+    val pinLockoutRemainingSec: StateFlow<Int> = _pinLockoutRemainingSec.asStateFlow()
+    private var pinLockoutTickerJob: Job? = null
+
+    private fun startPinLockoutTicker() {
+        pinLockoutTickerJob?.cancel()
+        pinLockoutTickerJob = viewModelScope.launch {
+            while (true) {
+                val remainingMs = prefs.getPinLockoutRemainingMs()
+                val sec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(0)
+                _pinLockoutRemainingSec.value = sec
+                if (sec <= 0) break
+                delay(1_000L)
+            }
+        }
+    }
+
+    private fun isCallerAuthorizedAdmin(fam: FamilySpace? = activeFamily.value): Boolean {
+        if (activeMember.value?.isAdmin == true) return true
+        return fam != null && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids)
+    }
+
+    private fun computeExpectedAdminUids(
+        fam: FamilySpace,
+        membersList: List<FamilyMemberEntity>
+    ): List<String> = buildList {
+        if (fam.ownerUid.isNotBlank()) add(fam.ownerUid)
+        membersList
+            .filter { it.isAdmin && it.linkedAuthUid.isNotBlank() }
+            .forEach { add(it.linkedAuthUid) }
+    }.distinct().take(25)
 
     val isDarkTheme: StateFlow<Boolean> = prefs.isDarkThemeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -790,6 +834,7 @@ class FamilyViewModel(
     }
 
     private var callMonitorJob: Job? = null
+    private var callIceScope: CoroutineScope? = null
     private var recordingJob: Job? = null
     private var playbackJob: Job? = null
     private var presenceClearJob: Job? = null
@@ -797,6 +842,18 @@ class FamilyViewModel(
     private var lastSentPresenceKey: String = ""
     private var lastSentPresenceAt: Long = 0L
     private var lastSyncedMemberUids: Set<String> = emptySet()
+
+    private fun resetCallIceScope(): CoroutineScope {
+        callIceScope?.cancel()
+        return CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job])).also {
+            callIceScope = it
+        }
+    }
+
+    private fun cancelCallIceScope() {
+        callIceScope?.cancel()
+        callIceScope = null
+    }
 
     private val baseChatPreviews: Flow<List<ChatThreadUi>> = combine(
         rawChats,
@@ -985,7 +1042,11 @@ class FamilyViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        if (_pinLockoutRemainingSec.value > 0) {
+            startPinLockoutTicker()
+        }
         viewModelScope.launch(Dispatchers.IO) {
+            prefs.migrateLegacyPlaintextPinsIfNeeded()
             FamiChatNotificationHelper.ensureChannels(appContext)
             delay(4_000L)
             MediaCacheCleanupHelper.cleanupStaleCaches(appContext)
@@ -1312,10 +1373,13 @@ class FamilyViewModel(
             }
         }
 
-        // Automatically backfill new family UIDs onto existing docs only when a new phone joins (owner or admin device)
+        // Automatically backfill new family UIDs & adminUids onto existing docs when owner or admin device is active
         viewModelScope.launch {
-            combine(activeFamily, activeMember) { fam, member -> fam to member }.collect { (fam, member) ->
-                if (fam != null && (fam.ownerUid == currentUserId || member?.isAdmin == true)) {
+            var lastSyncedAdminUidsKey: String? = null
+            combine(activeFamily, activeMember, rawMembers) { fam, member, membersList ->
+                Triple(fam, member, membersList)
+            }.collect { (fam, member, membersList) ->
+                if (fam != null && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids || member?.isAdmin == true)) {
                     val uids = fam.memberUids.toSet()
                     val uidsHash = "${fam.id}:${uids.sorted().joinToString(",")}"
                     val savedHash = prefs.lastSyncedUidsHashFlow.first()
@@ -1325,6 +1389,20 @@ class FamilyViewModel(
                         prefs.setLastSyncedUidsHash(uidsHash)
                     } else if (uidsHash == savedHash) {
                         lastSyncedMemberUids = uids
+                    }
+                    if (membersList.isNotEmpty() && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids)) {
+                        val expectedAdmins = computeExpectedAdminUids(fam, membersList)
+                        val adminKey = "${fam.id}:${expectedAdmins.sorted().joinToString(",")}"
+                        if (expectedAdmins.isNotEmpty() &&
+                            expectedAdmins.toSet() != fam.adminUids.toSet() &&
+                            adminKey != lastSyncedAdminUidsKey
+                        ) {
+                            lastSyncedAdminUidsKey = adminKey
+                            val res = cloudRepo.updateFamilySettings(fam.id, mapOf("adminUids" to expectedAdmins))
+                            if (res.isFailure) {
+                                lastSyncedAdminUidsKey = null
+                            }
+                        }
                     }
                 }
             }
@@ -2126,8 +2204,7 @@ class FamilyViewModel(
 
     fun releaseMemberDevice(memberId: String) {
         val famId = _activeFamilyId.value ?: return
-        val callerIsAdmin = activeMember.value?.isAdmin == true
-        if (!callerIsAdmin) {
+        if (!isCallerAuthorizedAdmin()) {
             showMessage("Solo el administrador puede liberar dispositivos.")
             return
         }
@@ -2373,32 +2450,79 @@ class FamilyViewModel(
         }
     }
 
-    fun verifyPin(entered: String): Boolean = entered == masterPin.value
+    fun verifyPin(entered: String): Boolean {
+        if (prefs.getPinLockoutRemainingMs() > 0L) {
+            startPinLockoutTicker()
+            return false
+        }
+        val famMaster = activeFamily.value?.masterPin?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val localHash = localMasterPinHash.value
+        val matches = when {
+            famMaster != null -> PreferencesManager.constantTimePinEquals(entered, famMaster)
+            !localHash.isNullOrBlank() -> PreferencesManager.verifyPinAgainstSaltedHash(entered, localHash)
+            else -> PreferencesManager.constantTimePinEquals(entered, PreferencesManager.DEFAULT_PIN)
+        }
+        if (matches) {
+            prefs.resetPinAttempts()
+            pinLockoutTickerJob?.cancel()
+            _pinLockoutRemainingSec.value = 0
+            return true
+        }
+        val lockoutMs = prefs.recordFailedPinAttempt()
+        if (lockoutMs > 0L) {
+            startPinLockoutTicker()
+        }
+        return false
+    }
 
-    fun verifySwitchKey(entered: String): Boolean =
-        matchesSwitchKey(entered = entered, activeSwitchPin = switchPin.value)
+    fun verifySwitchKey(entered: String): Boolean {
+        if (prefs.getPinLockoutRemainingMs() > 0L) {
+            startPinLockoutTicker()
+            return false
+        }
+        val famSwitch = activeFamily.value?.switchPin?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val localHash = localSwitchPinHash.value
+        val matches = when {
+            famSwitch != null -> matchesSwitchKey(entered = entered, activeSwitchPin = famSwitch)
+            !localHash.isNullOrBlank() -> PreferencesManager.verifyPinAgainstSaltedHash(entered, localHash)
+            else -> matchesSwitchKey(entered = entered, activeSwitchPin = PreferencesManager.DEFAULT_SWITCH_PIN)
+        }
+        if (matches) {
+            prefs.resetPinAttempts()
+            pinLockoutTickerJob?.cancel()
+            _pinLockoutRemainingSec.value = 0
+            return true
+        }
+        val lockoutMs = prefs.recordFailedPinAttempt()
+        if (lockoutMs > 0L) {
+            startPinLockoutTicker()
+        }
+        return false
+    }
 
     fun updateMasterPin(newPin: String) {
         if (newPin.length != 4 || !newPin.all(Char::isDigit)) {
             showMessage("El PIN debe tener exactamente 4 dígitos")
             return
         }
-        val fam = activeFamily.value
+        val fam = activeFamily.value ?: return
         val famId = _activeFamilyId.value ?: return
+        if (!isCallerAuthorizedAdmin(fam)) {
+            showMessage("Solo el administrador puede cambiar la contraseña")
+            return
+        }
         viewModelScope.launch {
-            prefs.updateMasterPin(newPin)
-            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
-            if (isAuthorizedAdmin) {
-                val updates = mutableMapOf<String, Any>("masterPin" to newPin)
-                val currentFamSwitch = fam!!.switchPin
-                if (currentFamSwitch.length != 4 || !currentFamSwitch.all(Char::isDigit)) {
-                    updates["switchPin"] = switchPin.value
-                }
-                val res = cloudRepo.updateFamilySettings(famId, updates)
-                if (res.isSuccess) showMessage("Contraseña de Administrador actualizada")
-                else showMessage("Contraseña guardada localmente")
+            val updates = mutableMapOf<String, Any>("masterPin" to newPin)
+            val currentFamSwitch = fam.switchPin
+            if (currentFamSwitch.length != 4 || !currentFamSwitch.all(Char::isDigit)) {
+                updates["switchPin"] = switchPin.value
+            }
+            val res = cloudRepo.updateFamilySettings(famId, updates)
+            if (res.isSuccess) {
+                prefs.updateMasterPin(newPin)
+                showMessage("Contraseña de Administrador actualizada")
             } else {
-                showMessage("Contraseña actualizada en este dispositivo")
+                showMessage("No se pudo actualizar la contraseña en la nube")
             }
         }
     }
@@ -2408,22 +2532,24 @@ class FamilyViewModel(
             showMessage("La clave de Switch debe tener exactamente 4 dígitos")
             return
         }
-        val fam = activeFamily.value
+        val fam = activeFamily.value ?: return
         val famId = _activeFamilyId.value ?: return
+        if (!isCallerAuthorizedAdmin(fam)) {
+            showMessage("Solo el administrador puede cambiar la clave de Switch")
+            return
+        }
         viewModelScope.launch {
-            prefs.updateSwitchPin(newPin)
-            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
-            if (isAuthorizedAdmin) {
-                val updates = mutableMapOf<String, Any>("switchPin" to newPin)
-                val currentFamMaster = fam!!.masterPin
-                if (currentFamMaster.length != 4 || !currentFamMaster.all(Char::isDigit)) {
-                    updates["masterPin"] = masterPin.value
-                }
-                val res = cloudRepo.updateFamilySettings(famId, updates)
-                if (res.isSuccess) showMessage("Clave de cambio de perfil actualizada")
-                else showMessage("Clave de Switch guardada localmente")
+            val updates = mutableMapOf<String, Any>("switchPin" to newPin)
+            val currentFamMaster = fam.masterPin
+            if (currentFamMaster.length != 4 || !currentFamMaster.all(Char::isDigit)) {
+                updates["masterPin"] = masterPin.value
+            }
+            val res = cloudRepo.updateFamilySettings(famId, updates)
+            if (res.isSuccess) {
+                prefs.updateSwitchPin(newPin)
+                showMessage("Clave de cambio de perfil actualizada")
             } else {
-                showMessage("Clave de cambio de perfil actualizada en este dispositivo")
+                showMessage("No se pudo actualizar la clave de Switch en la nube")
             }
         }
     }
@@ -2575,6 +2701,11 @@ class FamilyViewModel(
     }
 
     fun saveUpdateRepoSlug(rawInput: String, triggerCheck: Boolean = false) {
+        val fam = activeFamily.value
+        if (fam != null && !isCallerAuthorizedAdmin(fam)) {
+            showMessage("Solo el administrador puede configurar el repositorio de actualizaciones")
+            return
+        }
         val trimmed = rawInput.trim()
         val normalized = if (trimmed.isEmpty()) "" else AppUpdateChecker.normalizeRepoSlug(trimmed)
         if (trimmed.isNotEmpty() && normalized.isEmpty()) {
@@ -2582,12 +2713,14 @@ class FamilyViewModel(
             return
         }
         viewModelScope.launch {
-            prefs.setUpdateRepoSlug(normalized)
-            val fam = activeFamily.value
-            val isAuthorizedAdmin = fam != null && (fam.ownerUid == currentUserId || activeMember.value?.isAdmin == true)
-            if (isAuthorizedAdmin) {
-                cloudRepo.updateFamilySettings(fam!!.id, mapOf("updateRepoSlug" to normalized))
+            if (fam != null) {
+                val res = cloudRepo.updateFamilySettings(fam.id, mapOf("updateRepoSlug" to normalized))
+                if (res.isFailure) {
+                    showMessage("No se pudo guardar el repositorio en la nube")
+                    return@launch
+                }
             }
+            prefs.setUpdateRepoSlug(normalized)
             showMessage(
                 if (normalized.isEmpty()) "Repositorio de actualizaciones borrado"
                 else "Repositorio de actualizaciones guardado"
@@ -2721,7 +2854,7 @@ class FamilyViewModel(
         removePhoto: Boolean = false
     ) {
         val famId = _activeFamilyId.value ?: return
-        val callerIsAdmin = activeMember.value?.isAdmin == true
+        val callerIsAdmin = isCallerAuthorizedAdmin()
         val validationError = validateMemberBeforeSave(
             existingMembers = rawMembers.value,
             editingId = existingId,
@@ -2767,7 +2900,19 @@ class FamilyViewModel(
                 activeDeviceLabel = existing?.activeDeviceLabel.orEmpty(),
                 authorUid = existing?.authorUid ?: currentUserId
             )
-            cloudRepo.upsertMember(famId, member, uids, currentUserId, isCreate)
+            val upsertRes = cloudRepo.upsertMember(famId, member, uids, currentUserId, isCreate)
+            if (upsertRes.isFailure) {
+                showMessage("No se pudo guardar el perfil de $trimmedName")
+                return@launch
+            }
+            val fam = activeFamily.value
+            if (fam != null && member.linkedAuthUid.isNotBlank()) {
+                val updatedMembers = rawMembers.value.filterNot { it.id == member.id } + member
+                val expectedAdmins = computeExpectedAdminUids(fam, updatedMembers)
+                if (expectedAdmins.toSet() != fam.adminUids.toSet()) {
+                    cloudRepo.updateFamilySettings(famId, mapOf("adminUids" to expectedAdmins))
+                }
+            }
 
             if (isCreate) {
                 val mainGroup = rawChats.value.firstOrNull { it.type == ChatType.GROUP }
@@ -2985,6 +3130,10 @@ class FamilyViewModel(
 
     fun deleteFamilyMember(memberId: String) {
         val famId = _activeFamilyId.value ?: return
+        if (!isCallerAuthorizedAdmin()) {
+            showMessage("Solo el administrador puede eliminar miembros")
+            return
+        }
         val uids = currentMemberUids()
         viewModelScope.launch {
             val adminsCount = members.value.count { it.isAdmin }
@@ -2997,7 +3146,19 @@ class FamilyViewModel(
                 showMessage("No puedes eliminar el perfil con sesión activa")
                 return@launch
             }
-            cloudRepo.deleteMember(famId, memberId)
+            val delRes = cloudRepo.deleteMember(famId, memberId)
+            if (delRes.isFailure) {
+                showMessage("No se pudo eliminar a ${target.name}")
+                return@launch
+            }
+            val fam = activeFamily.value
+            if (fam != null && target.isAdmin && target.linkedAuthUid.isNotBlank()) {
+                val remaining = rawMembers.value.filterNot { it.id == memberId }
+                val expectedAdmins = computeExpectedAdminUids(fam, remaining)
+                if (expectedAdmins.toSet() != fam.adminUids.toSet()) {
+                    cloudRepo.updateFamilySettings(famId, mapOf("adminUids" to expectedAdmins))
+                }
+            }
             rawChats.value.forEach { chat ->
                 val ids = JsonHelpers.decodeStringList(chat.participantIdsJson)
                 if (ids.contains(memberId)) {
@@ -3055,9 +3216,17 @@ class FamilyViewModel(
 
     fun deleteGroup(groupId: String) {
         val famId = _activeFamilyId.value ?: return
+        if (!isCallerAuthorizedAdmin()) {
+            showMessage("Solo el administrador puede eliminar grupos")
+            return
+        }
         viewModelScope.launch {
-            cloudRepo.deleteChat(famId, groupId)
-            showMessage("Grupo eliminado")
+            val res = cloudRepo.deleteChat(famId, groupId)
+            if (res.isSuccess) {
+                showMessage("Grupo eliminado")
+            } else {
+                showMessage("No se pudo eliminar el grupo")
+            }
         }
     }
 
@@ -3668,10 +3837,11 @@ class FamilyViewModel(
     fun deleteMessagesForEveryone(messageIds: List<String>) {
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
+        val callerIsAdmin = isCallerAuthorizedAdmin()
         viewModelScope.launch {
             messageIds.forEach { id ->
                 val msg = allMessages.value.find { it.id == id } ?: return@forEach
-                if (msg.senderId == currentId || activeMember.value?.isAdmin == true) {
+                if (msg.senderId == currentId || callerIsAdmin) {
                     liveLocationJobs.remove(id)?.cancel()
                     cloudRepo.updateMessageFields(
                         famId,
@@ -3681,7 +3851,17 @@ class FamilyViewModel(
                             "type" to MessageType.DELETED.name,
                             "reactions" to emptyMap<String, String>(),
                             "pollOptions" to emptyList<Map<String, Any>>(),
+                            "replyToMessageId" to FieldValue.delete(),
+                            "forwardedFromName" to FieldValue.delete(),
                             "mediaData" to FieldValue.delete(),
+                            "videoThumbnailData" to FieldValue.delete(),
+                            "fileName" to FieldValue.delete(),
+                            "fileMimeType" to FieldValue.delete(),
+                            "fileSizeBytes" to FieldValue.delete(),
+                            "chunkCount" to FieldValue.delete(),
+                            "voiceDurationSec" to FieldValue.delete(),
+                            "voiceWaveform" to FieldValue.delete(),
+                            "locationName" to FieldValue.delete(),
                             "locationAddress" to FieldValue.delete(),
                             "locationLat" to FieldValue.delete(),
                             "locationLng" to FieldValue.delete(),
@@ -3689,6 +3869,9 @@ class FamilyViewModel(
                             "pollQuestion" to FieldValue.delete()
                         )
                     )
+                    if (msg.type == MessageType.VIDEO) {
+                        VideoMediaHelper.deleteCachedVideoFile(appContext, id, msg.fileName)
+                    }
                     if (msg.chunkCount > 0 || msg.type == MessageType.VIDEO || msg.type == MessageType.DOCUMENT) {
                         cloudRepo.deleteMediaChunksForMessage(famId, id, msg.chunkCount, currentUserId)
                     }
@@ -3912,8 +4095,48 @@ class FamilyViewModel(
         }
     }
 
-    private fun sendCalleeIceRestartRequest(famId: String, callId: String, meId: String) {
+    private fun handleCallSetupError(famId: String, callId: String, errorMessage: String) {
         viewModelScope.launch {
+            if (_activeCall.value?.callId != callId) return@launch
+            callMonitorJob?.cancel()
+            cancelCallIceScope()
+            voiceAudio.stopRingtone()
+            FamiChatCallService.stop(appContext)
+            webRtcCallManager.closeSession()
+            val cur = _activeCall.value
+            _activeCall.value = null
+            FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
+            FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
+            showMessage(errorMessage)
+            if (cur != null) {
+                val finalStatus = if (cur.isConnected || cur.isAccepted) {
+                    CallSignalStatus.ENDED
+                } else {
+                    CallSignalStatus.MISSED
+                }
+                val finalDir = if (cur.isConnected || cur.isAccepted) {
+                    if (cur.isOutgoing) CallDirection.OUTGOING else CallDirection.INCOMING
+                } else {
+                    CallDirection.MISSED
+                }
+                cloudRepo.updateCallStatus(
+                    familyId = famId,
+                    callId = callId,
+                    signalStatus = finalStatus,
+                    durationSec = cur.durationSec,
+                    directionName = finalDir.name
+                )
+            }
+        }
+    }
+
+    private fun sendCalleeIceRestartRequest(
+        famId: String,
+        callId: String,
+        meId: String,
+        iceScope: CoroutineScope? = callIceScope
+    ) {
+        (iceScope ?: return).launch {
             cloudRepo.addCallIceCandidate(
                 familyId = famId,
                 callId = callId,
@@ -3993,9 +4216,11 @@ class FamilyViewModel(
         voiceAudio.startRingtone(isIncoming = false)
         FamiChatCallService.start(appContext, title, callType == CallType.VIDEO)
 
+        val activeIceScope = resetCallIceScope()
         viewModelScope.launch {
             val createRes = cloudRepo.createCall(famId, record, currentMemberUids(), currentUserId)
             if (createRes.isFailure) {
+                cancelCallIceScope()
                 voiceAudio.stopRingtone()
                 FamiChatCallService.stop(appContext)
                 webRtcCallManager.closeSession()
@@ -4005,15 +4230,19 @@ class FamilyViewModel(
                 showMessage("No se pudo iniciar la llamada. Revisa tu conexión e intenta de nuevo.")
                 return@launch
             }
+            if (_activeCall.value?.callId != callId) {
+                cancelCallIceScope()
+                return@launch
+            }
             webRtcCallManager.startCallerSession(
                 isVideoCall = callType == CallType.VIDEO,
                 onOfferCreated = { offerSdp ->
-                    viewModelScope.launch {
+                    activeIceScope.launch {
                         cloudRepo.updateCallSdpOffer(famId, callId, offerSdp)
                     }
                 },
                 onLocalIceCandidate = { cand ->
-                    viewModelScope.launch {
+                    activeIceScope.launch {
                         cloudRepo.addCallIceCandidate(
                             familyId = famId,
                             callId = callId,
@@ -4031,7 +4260,8 @@ class FamilyViewModel(
                         )
                     }
                 },
-                onIceConnected = { markCallMediaConnected(callId) }
+                onIceConnected = { markCallMediaConnected(callId) },
+                onCallError = { errMsg -> handleCallSetupError(famId, callId, errMsg) }
             )
             monitorCallLifecycle(famId, callId, isOutgoing = true)
         }
@@ -4047,6 +4277,7 @@ class FamilyViewModel(
         val canUseCamera = call.callType == CallType.VIDEO && hasCameraPermission()
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
+        val activeIceScope = resetCallIceScope()
         val resolvedTitle = caller?.name ?: call.title
         _activeCall.value = ActiveCallUiState(
             callId = call.id,
@@ -4072,6 +4303,10 @@ class FamilyViewModel(
                 connectedAt = System.currentTimeMillis(),
                 directionName = CallDirection.INCOMING.name
             )
+            if (_activeCall.value?.callId != call.id) {
+                cancelCallIceScope()
+                return@launch
+            }
             var lastHandledOfferSdp: String? = null
             fun tryAnswerOffer(offerSdp: String?) {
                 if (offerSdp.isNullOrBlank() || offerSdp == lastHandledOfferSdp) return
@@ -4082,12 +4317,12 @@ class FamilyViewModel(
                         isVideoCall = call.callType == CallType.VIDEO,
                         offerSdp = offerSdp,
                         onAnswerCreated = { answerSdp ->
-                            viewModelScope.launch {
+                            activeIceScope.launch {
                                 cloudRepo.updateCallSdpAnswer(famId, call.id, answerSdp)
                             }
                         },
                         onLocalIceCandidate = { cand ->
-                            viewModelScope.launch {
+                            activeIceScope.launch {
                                 cloudRepo.addCallIceCandidate(
                                     familyId = famId,
                                     callId = call.id,
@@ -4106,18 +4341,20 @@ class FamilyViewModel(
                             }
                         },
                         onIceRestartRequested = {
-                            sendCalleeIceRestartRequest(famId, call.id, meId)
+                            sendCalleeIceRestartRequest(famId, call.id, meId, activeIceScope)
                         },
-                        onIceConnected = { markCallMediaConnected(call.id) }
+                        onIceConnected = { markCallMediaConnected(call.id) },
+                        onCallError = { errMsg -> handleCallSetupError(famId, call.id, errMsg) }
                     )
                 } else {
                     webRtcCallManager.handleRemoteIceRestartOffer(
                         offerSdp = offerSdp,
                         onAnswerCreated = { answerSdp ->
-                            viewModelScope.launch {
+                            activeIceScope.launch {
                                 cloudRepo.updateCallSdpAnswer(famId, call.id, answerSdp)
                             }
-                        }
+                        },
+                        onCallError = { errMsg -> handleCallSetupError(famId, call.id, errMsg) }
                     )
                 }
             }
@@ -4128,6 +4365,7 @@ class FamilyViewModel(
 
     fun declineIncomingCall(call: CallRecordEntity) {
         val famId = _activeFamilyId.value ?: return
+        cancelCallIceScope()
         voiceAudio.stopRingtone()
         FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
         FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
@@ -4198,6 +4436,7 @@ class FamilyViewModel(
                         }
                         CallSignalStatus.DECLINED -> {
                             candidateWatcher.cancel()
+                            cancelCallIceScope()
                             voiceAudio.stopRingtone()
                             FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                             FamiChatCallService.stop(appContext)
@@ -4208,6 +4447,7 @@ class FamilyViewModel(
                         }
                         CallSignalStatus.ENDED, CallSignalStatus.MISSED -> {
                             candidateWatcher.cancel()
+                            cancelCallIceScope()
                             voiceAudio.stopRingtone()
                             FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                             FamiChatCallService.stop(appContext)
@@ -4238,6 +4478,7 @@ class FamilyViewModel(
                     if (ringElapsed >= 45) {
                         watcher.cancel()
                         candidateWatcher.cancel()
+                        cancelCallIceScope()
                         voiceAudio.stopRingtone()
                         FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                         FamiChatCallService.stop(appContext)
@@ -4310,6 +4551,7 @@ class FamilyViewModel(
 
     fun endActiveCall() {
         callMonitorJob?.cancel()
+        cancelCallIceScope()
         voiceAudio.stopRingtone()
         FamiChatCallService.stop(appContext)
         webRtcCallManager.closeSession()
@@ -5092,6 +5334,7 @@ class FamilyViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        cancelCallIceScope()
         liveLocationJobs.values.forEach { it.cancel() }
         liveLocationJobs.clear()
         FamiChatCallService.stop(appContext)

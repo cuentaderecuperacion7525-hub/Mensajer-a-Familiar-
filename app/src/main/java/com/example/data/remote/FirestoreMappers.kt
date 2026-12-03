@@ -28,12 +28,14 @@ internal object FirestoreMappers {
     fun toFamilySpace(doc: DocumentSnapshot): FamilySpace? {
         if (!doc.exists()) return null
         val uids = (doc.get("memberUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val adminUids = (doc.get("adminUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
         return FamilySpace(
             id = doc.id,
             ownerUid = doc.getString("ownerUid") ?: "",
             name = doc.getString("name") ?: "Mi Familia",
             inviteCode = doc.getString("inviteCode") ?: "",
             memberUids = uids,
+            adminUids = adminUids,
             masterPin = doc.getString("masterPin") ?: "7525",
             switchPin = doc.getString("switchPin") ?: "2580",
             updateRepoSlug = doc.getString("updateRepoSlug") ?: ""

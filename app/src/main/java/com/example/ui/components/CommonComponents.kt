@@ -315,12 +315,14 @@ fun PinVerificationDialog(
     title: String = "Contraseña de Papá",
     subtitle: String = "Ingresa el PIN de 4 dígitos para entrar",
     pinLength: Int = 4,
+    lockoutSecondsRemaining: Int = 0,
     onVerify: (String) -> Boolean,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var entered by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
+    val isLockedOut = lockoutSecondsRemaining > 0
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -374,14 +376,14 @@ fun PinVerificationDialog(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isError -> MaterialTheme.colorScheme.error
+                                        isLockedOut || isError -> MaterialTheme.colorScheme.error
                                         filled -> MaterialTheme.colorScheme.primary
                                         else -> MaterialTheme.colorScheme.surfaceVariant
                                     }
                                 )
                                 .border(
                                     width = 1.dp,
-                                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                                    color = if (isLockedOut || isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
                                     shape = CircleShape
                                 )
                         )
@@ -389,7 +391,14 @@ fun PinVerificationDialog(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                if (isError) {
+                if (isLockedOut) {
+                    Text(
+                        text = "Demasiados intentos. Espera ${lockoutSecondsRemaining}s.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                } else if (isError) {
                     Text(
                         text = "Clave incorrecta. Intenta de nuevo.",
                         style = MaterialTheme.typography.labelSmall,
@@ -420,7 +429,7 @@ fun PinVerificationDialog(
                                             .size(58.dp)
                                             .clip(CircleShape)
                                             .minimumInteractiveComponentSize()
-                                            .clickable {
+                                            .clickable(enabled = !isLockedOut) {
                                                 if (entered.isNotEmpty()) {
                                                     entered = entered.dropLast(1)
                                                     isError = false
@@ -437,11 +446,13 @@ fun PinVerificationDialog(
                                     }
                                     else -> Surface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                            alpha = if (isLockedOut) 0.35f else 0.7f
+                                        ),
                                         modifier = Modifier
                                             .size(58.dp)
                                             .clip(CircleShape)
-                                            .clickable {
+                                            .clickable(enabled = !isLockedOut) {
                                                 if (entered.length < pinLength) {
                                                     isError = false
                                                     val next = entered + key
@@ -461,7 +472,12 @@ fun PinVerificationDialog(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = key,
-                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isLockedOut) {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
                                             )
                                         }
                                     }

@@ -127,7 +127,8 @@ fun AdminPanelScreen(
     onUpdateSwitchPin: (String) -> Unit,
     onUpdateRepoSlug: (String) -> Unit,
     onChangeFamilySpace: () -> Unit,
-    onReleaseMemberDevice: (String) -> Unit = {}
+    onReleaseMemberDevice: (String) -> Unit = {},
+    onVerifyMasterPin: (String) -> Boolean = { it == currentMasterPin }
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -258,7 +259,8 @@ fun AdminPanelScreen(
                         onUpdateMasterPin = onUpdateMasterPin,
                         onUpdateSwitchPin = onUpdateSwitchPin,
                         onUpdateRepoSlug = onUpdateRepoSlug,
-                        onChangeFamilySpace = onChangeFamilySpace
+                        onChangeFamilySpace = onChangeFamilySpace,
+                        onVerifyMasterPin = onVerifyMasterPin
                     )
                 }
             }
@@ -546,7 +548,8 @@ private fun AdminPinSettings(
     onUpdateMasterPin: (String) -> Unit,
     onUpdateSwitchPin: (String) -> Unit,
     onUpdateRepoSlug: (String) -> Unit,
-    onChangeFamilySpace: () -> Unit
+    onChangeFamilySpace: () -> Unit,
+    onVerifyMasterPin: (String) -> Boolean
 ) {
     var currentInput by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
@@ -719,7 +722,7 @@ private fun AdminPinSettings(
                 Button(
                     onClick = {
                         when {
-                            currentInput != currentMasterPin -> feedback = "El PIN actual no coincide."
+                            !onVerifyMasterPin(currentInput) -> feedback = "El PIN actual no coincide."
                             newPin.length != 4 -> feedback = "El nuevo PIN debe tener exactamente 4 dígitos."
                             newPin != confirmPin -> feedback = "Los nuevos PIN no coinciden."
                             else -> {

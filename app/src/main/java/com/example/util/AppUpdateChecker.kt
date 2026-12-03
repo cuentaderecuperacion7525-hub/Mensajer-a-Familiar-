@@ -278,7 +278,7 @@ object AppUpdateChecker {
         if (slug.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("Canal no configurado"))
         }
-        runCatching {
+        return@withContext try {
             val request = Request.Builder()
                 .url("https://api.github.com/repos/$slug/releases?per_page=15")
                 .header("Accept", "application/vnd.github+json")
@@ -293,6 +293,7 @@ object AppUpdateChecker {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         if (obj.optBoolean("draft", false)) continue
+                        if (size >= 15) break
                         val tag = obj.optString("tag_name", "").trim()
                         if (tag.isEmpty()) continue
                         val title = obj.optString("name", tag)
@@ -303,8 +304,12 @@ object AppUpdateChecker {
                     }
                 }
                 if (entries.isEmpty()) error("Sin historial")
-                entries
+                Result.success(entries)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -377,10 +382,10 @@ object AppUpdateChecker {
         apkFile: File,
         installedVersionCode: Int
     ): ApkInspectionResult {
-        if (!apkFile.exists() || apkFile.length() <= 0L) {
+        if (!apkFile.exists() || apkFile.length() <= 0L || !hasValidZipMagic(apkFile)) {
             return ApkInspectionResult(
                 isValidArchive = false,
-                blockingError = "El archivo APK descargado no existe o está vacío."
+                blockingError = "El archivo APK descargado no existe o está dañado."
             )
         }
         return runCatching {
@@ -411,7 +416,7 @@ object AppUpdateChecker {
             val apkSha = extractPackageSha256(archiveInfo)
             val installedSha = getInstalledSigningSha256(context)
 
-            val wrongPackage = !apkPkg.isNullOrBlank() && apkPkg != context.packageName
+            val wrongPackage = apkPkg.isNullOrBlank() || apkPkg != context.packageName
             val isDowngrade = apkVerCode < installedVersionCode.toLong()
             val sigConflict = !apkSha.isNullOrBlank() &&
                 !installedSha.isNullOrBlank() &&
@@ -419,7 +424,7 @@ object AppUpdateChecker {
 
             val blockingError = when {
                 wrongPackage ->
-                    "El APK descargado pertenece a otro paquete ($apkPkg) y no puede actualizar a FamiChat."
+                    "El APK descargado pertenece a otro paquete (${apkPkg ?: "desconocido"}) y no puede actualizar a FamiChat."
                 isDowngrade ->
                     "El APK descargado (comp. $apkVerCode) es anterior a la versión instalada (comp. $installedVersionCode). Android no permite instalar una versión menor encima."
                 else -> null
@@ -442,7 +447,10 @@ object AppUpdateChecker {
                 signatureWarning = signatureWarning
             )
         }.getOrElse {
-            ApkInspectionResult(isValidArchive = true)
+            ApkInspectionResult(
+                isValidArchive = false,
+                blockingError = "No se pudo verificar la integridad del paquete descargado."
+            )
         }
     }
 
@@ -724,6 +732,8 @@ object AppUpdateChecker {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastException = e
         }
@@ -762,6 +772,8 @@ object AppUpdateChecker {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastException = e
         }
@@ -815,7 +827,7 @@ object AppUpdateChecker {
                             client.newCall(req).execute().use { r ->
                                 if (r.isSuccessful) extractApkUrlFromHtml(r.body?.string().orEmpty(), slug) else null
                             }
-                        }.getOrNull()
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                         if (!htmlApk.isNullOrBlank()) {
                             val tagFromUrl = htmlApk.substringAfter("/releases/download/", "")
                                 .substringBefore("/")
@@ -836,6 +848,8 @@ object AppUpdateChecker {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastException = e
         }
@@ -1337,13 +1351,15 @@ object AppUpdateChecker {
             }
             onProgress(100, completedSize, if (expectedTotalBytes > 0L) expectedTotalBytes else completedSize, "Descarga completa")
             targetFile
+        }.onFailure {
+            if (it is CancellationException) throw it
         }
     }
 
     fun openDownloadInBrowser(context: Context, release: AppReleaseInfo?): Result<Unit> = runCatching {
-        val targetUrl = release?.downloadUrl?.takeIf { it.startsWith("http") }
-            ?: release?.releasePageUrl?.takeIf { it.startsWith("http") }
-            ?: error("No hay enlace disponible para abrir en el navegador.")
+        val targetUrl = release?.downloadUrl?.takeIf { isTrustedDownloadUrl(it) }
+            ?: release?.releasePageUrl?.takeIf { isTrustedDownloadUrl(it) }
+            ?: error("No hay un enlace HTTPS verificado disponible para abrir en el navegador.")
         val hostActivity = findActivity(context)
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             if (hostActivity == null) {
@@ -1383,8 +1399,8 @@ object AppUpdateChecker {
     }
 
     fun launchApkInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
-        require(apkFile.exists() && apkFile.length() > 0L) {
-            "No se encontró el archivo de actualización descargado."
+        require(apkFile.exists() && apkFile.length() > 0L && hasValidZipMagic(apkFile)) {
+            "No se encontró un paquete de actualización válido."
         }
         val hostActivity = findActivity(context)
         val launchCtx = hostActivity ?: context

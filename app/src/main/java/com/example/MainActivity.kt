@@ -691,6 +691,7 @@ fun FamiChatApp(
     val turnUsername by vm.turnUsername.collectAsStateWithLifecycle()
     val turnCredential by vm.turnCredential.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val pinLockoutRemainingSec by vm.pinLockoutRemainingSec.collectAsStateWithLifecycle()
     val occupiedMemberPrompt by vm.occupiedProfilePrompt.collectAsStateWithLifecycle()
     val globalSnackbarHostState = remember { SnackbarHostState() }
 
@@ -1195,7 +1196,7 @@ fun FamiChatApp(
                         safePopBack(Routes.CHAT)
                     }
                     LaunchedEffect(chatId, member.id) {
-                        delay(3500L)
+                        delay(10_000L)
                         vm.showMessage("No se pudo abrir el chat en este momento.")
                         vm.closeChat()
                         safePopBack(Routes.CHAT)
@@ -1204,7 +1205,17 @@ fun FamiChatApp(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = "Sincronizando conversación...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 } else {
                     val chatMessages = remember(
@@ -1342,7 +1353,8 @@ fun FamiChatApp(
                     onUpdateSwitchPin = vm::updateSwitchPin,
                     onUpdateRepoSlug = { vm.saveUpdateRepoSlug(it, triggerCheck = false) },
                     onChangeFamilySpace = vm::clearActiveFamilySpace,
-                    onReleaseMemberDevice = vm::releaseMemberDevice
+                    onReleaseMemberDevice = vm::releaseMemberDevice,
+                    onVerifyMasterPin = vm::verifyPin
                 )
             }
         }
@@ -1352,6 +1364,7 @@ fun FamiChatApp(
                 title = "Contraseña de ${protectedMember.name}",
                 subtitle = "Ingresa el PIN de ${masterPin.length} dígitos para entrar",
                 pinLength = masterPin.length,
+                lockoutSecondsRemaining = pinLockoutRemainingSec,
                 onVerify = vm::verifyPin,
                 onSuccess = {
                     pendingProtectedMember = null
@@ -1372,6 +1385,7 @@ fun FamiChatApp(
                 title = "Cambiar de perfil (Switch)",
                 subtitle = "Ingresa la clave de ${switchPin.length} dígitos autorizada por el administrador",
                 pinLength = switchPin.length,
+                lockoutSecondsRemaining = pinLockoutRemainingSec,
                 onVerify = vm::verifySwitchKey,
                 onSuccess = {
                     showSwitchKeyDialog = false

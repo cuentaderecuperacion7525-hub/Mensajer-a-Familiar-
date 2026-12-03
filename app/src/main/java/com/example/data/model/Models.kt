@@ -29,6 +29,7 @@ data class FamilySpace(
     val name: String = "",
     val inviteCode: String = "",
     val memberUids: List<String> = emptyList(),
+    val adminUids: List<String> = emptyList(),
     val masterPin: String = "7525",
     val switchPin: String = "2580",
     val updateRepoSlug: String = ""
