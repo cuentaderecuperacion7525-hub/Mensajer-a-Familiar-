@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.8.99
+- Mejoras en fotos, videos y menú de mensajes en el chat:
+  - Mantener presionada cualquier foto, video, documento, ubicación, enlace o encuesta en el chat abre directamente el menú de opciones (eliminar, responder, reenviar, fijar, etc.), mientras que un toque rápido abre el contenido como de costumbre.
+  - El visor de imágenes y videos a pantalla completa ahora respeta la barra de estado y la barra de gestos o navegación de Android, mostrando por completo los botones «Guardar en galería» y «Compartir» sin recortarse ni partir texto en dos líneas.
+
 ## 2.8.98
 - Corrección de escritura y mayúsculas automáticas en toda la aplicación:
   - Los chats familiares, búsqueda en conversaciones, pies de foto o video, respuestas rápidas, encuestas, textos de Momentos y avisos del tablón ahora activan mayúscula automática al iniciar el texto, después de punto o signos de cierre y con autocorrección del teclado.

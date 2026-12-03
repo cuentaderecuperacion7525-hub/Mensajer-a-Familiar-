@@ -1,8 +1,11 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -11,14 +14,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,9 +33,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +73,7 @@ import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -79,8 +89,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +112,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -109,8 +122,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.data.model.ChatMessageEntity
@@ -322,7 +335,10 @@ fun ChatMessageBubble(
                             if (isMultiSelectMode) onToggleSelect()
                             else onLongPress()
                         },
-                        onLongClick = onLongPress
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress()
+                        }
                     )
                     .testTag("message_bubble_${message.id}")
             ) {
@@ -364,7 +380,16 @@ fun ChatMessageBubble(
                             .fillMaxWidth()
                             .padding(bottom = 6.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onReplyClick(repliedMessage.id) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (isMultiSelectMode) onToggleSelect()
+                                    else onReplyClick(repliedMessage.id)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPress()
+                                }
+                            )
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                             Box(
@@ -455,18 +480,24 @@ fun ChatMessageBubble(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (isMultiSelectMode) onToggleSelect()
-                                        else {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)).apply {
-                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                )
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isMultiSelectMode) onToggleSelect()
+                                            else {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)).apply {
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
                                             }
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPress()
                                         }
-                                    }
+                                    )
                                     .testTag("link_preview_${message.id}")
                             ) {
                                 Row(
@@ -534,10 +565,16 @@ fun ChatMessageBubble(
                                     .fillMaxWidth()
                                     .height(190.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        if (isMultiSelectMode) onToggleSelect()
-                                        else onImageClick(message.mediaUri)
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isMultiSelectMode) onToggleSelect()
+                                            else onImageClick(message.mediaUri)
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPress()
+                                        }
+                                    )
                             )
                         }
                         if (message.text.isNotBlank()) {
@@ -558,10 +595,16 @@ fun ChatMessageBubble(
                                 .height(185.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFF0F172A))
-                                .clickable {
-                                    if (isMultiSelectMode) onToggleSelect()
-                                    else onVideoClick(message)
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isMultiSelectMode) onToggleSelect()
+                                        else onVideoClick(message)
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPress()
+                                    }
+                                )
                                 .testTag("video_card_${message.id}"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -765,23 +808,29 @@ fun ChatMessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (isMultiSelectMode) {
-                                        onToggleSelect()
-                                    } else if (onDocumentClick != null) {
-                                        onDocumentClick(message)
-                                    } else {
-                                        scope.launch {
-                                            DocumentMediaHelper.openDocumentExternally(
-                                                context = context,
-                                                messageId = message.id,
-                                                fileName = docName,
-                                                mimeType = message.fileMimeType,
-                                                mediaData = message.mediaUri
-                                            )
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isMultiSelectMode) {
+                                            onToggleSelect()
+                                        } else if (onDocumentClick != null) {
+                                            onDocumentClick(message)
+                                        } else {
+                                            scope.launch {
+                                                DocumentMediaHelper.openDocumentExternally(
+                                                    context = context,
+                                                    messageId = message.id,
+                                                    fileName = docName,
+                                                    mimeType = message.fileMimeType,
+                                                    mediaData = message.mediaUri
+                                                )
+                                            }
                                         }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPress()
                                     }
-                                }
+                                )
                                 .testTag("document_card_${message.id}")
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
@@ -860,16 +909,22 @@ fun ChatMessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (isMultiSelectMode) onToggleSelect()
-                                    else LocationHelper.openInMaps(
-                                        context = context,
-                                        name = locTitle,
-                                        address = locAddr,
-                                        lat = message.locationLat,
-                                        lng = message.locationLng
-                                    )
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isMultiSelectMode) onToggleSelect()
+                                        else LocationHelper.openInMaps(
+                                            context = context,
+                                            name = locTitle,
+                                            address = locAddr,
+                                            lat = message.locationLat,
+                                            lng = message.locationLng
+                                        )
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPress()
+                                    }
+                                )
                         ) {
                             Column {
                                 Box(
@@ -1054,9 +1109,15 @@ fun ChatMessageBubble(
                                     .fillMaxWidth()
                                     .padding(vertical = 3.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (isMultiSelectMode) onToggleSelect() else onVotePoll(opt.id)
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isMultiSelectMode) onToggleSelect() else onVotePoll(opt.id)
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPress()
+                                        }
+                                    )
                                     .testTag("poll_option_${message.id}_${opt.id}")
                             ) {
                                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -1477,48 +1538,87 @@ fun ImagePreviewSendDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FullScreenImageDialog(
     imageUri: String,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val parentDarkTheme = LocalDarkTheme.current
     val scope = rememberCoroutineScope()
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    if (!view.isInEditMode) {
+        DisposableEffect(parentDarkTheme) {
+            val window = (view.context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !parentDarkTheme
+                controller?.isAppearanceLightNavigationBars = !parentDarkTheme
+            }
+        }
+    }
+
+    BackHandler(enabled = true) { onDismiss() }
+
+    Surface(
+        color = Color.Black,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(40f)
+            .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            AsyncImage(
-                model = ImageCompressionHelper.resolveCoilModel(imageUri),
-                contentDescription = "Imagen ampliada",
-                contentScale = ContentScale.Fit,
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(onClick = onDismiss)
-                    .padding(16.dp)
-            )
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "Cerrar vista previa", tint = Color.White)
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                        .testTag("close_fullscreen_image_button")
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cerrar vista previa", tint = Color.White)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = ImageCompressionHelper.resolveCoilModel(imageUri),
+                    contentDescription = "Imagen ampliada",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1536,9 +1636,10 @@ fun FullScreenImageDialog(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
                         onClick = {
@@ -1549,11 +1650,14 @@ fun FullScreenImageDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("save_image_gallery_button")
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("save_image_gallery_button")
                     ) {
                         Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar en galería")
+                        Text("Guardar en galería", maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1565,11 +1669,16 @@ fun FullScreenImageDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("share_image_external_button")
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("share_image_external_button")
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartir", color = Color.White)
+                        Text("Compartir", color = Color.White, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1644,6 +1753,7 @@ fun VideoPreviewSendDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FullScreenVideoDialog(
     videoFile: File,
@@ -1651,55 +1761,87 @@ fun FullScreenVideoDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val parentDarkTheme = LocalDarkTheme.current
     val scope = rememberCoroutineScope()
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    if (!view.isInEditMode) {
+        DisposableEffect(parentDarkTheme) {
+            val window = (view.context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !parentDarkTheme
+                controller?.isAppearanceLightNavigationBars = !parentDarkTheme
+            }
+        }
+    }
+
+    BackHandler(enabled = true) { onDismiss() }
+
+    Surface(
+        color = Color.Black,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(40f)
+            .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        val controller = MediaController(ctx)
-                        controller.setAnchorView(this)
-                        setMediaController(controller)
-                        setVideoPath(videoFile.absolutePath)
-                        setOnPreparedListener { mp ->
-                            mp.isLooping = true
-                            start()
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            feedbackBanner = "No se pudo reproducir este archivo de video."
-                            true
-                        }
-                    }
-                },
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.Center)
-            )
-
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "Cerrar reproductor de video", tint = Color.White)
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                        .testTag("close_fullscreen_video_button")
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cerrar reproductor de video", tint = Color.White)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            val controller = MediaController(ctx)
+                            controller.setAnchorView(this)
+                            setMediaController(controller)
+                            setVideoPath(videoFile.absolutePath)
+                            setOnPreparedListener { mp ->
+                                mp.isLooping = true
+                                start()
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                feedbackBanner = "No se pudo reproducir este archivo de video."
+                                true
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1707,7 +1849,8 @@ fun FullScreenVideoDialog(
                     Text(
                         text = caption,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White
+                        color = Color.White,
+                        textAlign = TextAlign.Center
                     )
                 }
                 if (feedbackBanner != null) {
@@ -1723,9 +1866,10 @@ fun FullScreenVideoDialog(
                         )
                     }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
                         onClick = {
@@ -1736,11 +1880,14 @@ fun FullScreenVideoDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("save_video_gallery_button")
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("save_video_gallery_button")
                     ) {
                         Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar en galería")
+                        Text("Guardar en galería", maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -1752,11 +1899,16 @@ fun FullScreenVideoDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("share_video_external_button")
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("share_video_external_button")
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartir", color = Color.White)
+                        Text("Compartir", color = Color.White, maxLines = 1, softWrap = false)
                     }
                 }
             }

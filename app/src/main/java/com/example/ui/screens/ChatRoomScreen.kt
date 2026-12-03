@@ -542,6 +542,14 @@ fun ChatRoomScreen(
         ChatWallpaperPalette.resolveColor(selectedWallpaperKey, isDark)
     }
 
+    LaunchedEffect(viewerImageUri, viewerVideoFile) {
+        if (viewerImageUri != null || viewerVideoFile != null) {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     if (showChatInfoDialog) {
         ContactInfoScreen(
             chatUi = chatUi,
@@ -2088,6 +2096,7 @@ fun ChatRoomScreen(
                 showPollDialog = false
             }
         )
+    }
     }
 }
 
