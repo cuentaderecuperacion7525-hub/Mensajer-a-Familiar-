@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.2
+- Corrección de desplazamiento al hacer zoom en fotos:
+  - Al ampliar una imagen en el visor a pantalla completa, el movimiento y arrastre ahora está limitado a los bordes de la foto para evitar que se desplace demasiado y deje ver el fondo oscuro.
+
 ## 2.9.1
 - Mejoras en el visor de fotos a pantalla completa:
   - La barra superior con la flecha para regresar y el menú de tres puntitos inicia oculta y aparece o se oculta suavemente al tocar la imagen.

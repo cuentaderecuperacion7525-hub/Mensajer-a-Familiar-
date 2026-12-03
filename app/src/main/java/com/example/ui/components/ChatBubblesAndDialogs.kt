@@ -1609,10 +1609,14 @@ fun FullScreenImageDialog(
                         detectTransformGestures { _, pan, zoom, _ ->
                             val nextScale = (photoScale * zoom).coerceIn(1f, 5f)
                             photoScale = nextScale
-                            photoOffset = if (nextScale > 1f) {
-                                photoOffset + pan
+                            if (nextScale <= 1.05f) {
+                                photoOffset = Offset.Zero
                             } else {
-                                Offset.Zero
+                                val maxX = (size.width * (nextScale - 1f)) / 2f
+                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                val targetX = (photoOffset.x + pan.x).coerceIn(-maxX, maxX)
+                                val targetY = (photoOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                photoOffset = Offset(targetX, targetY)
                             }
                         }
                     }
