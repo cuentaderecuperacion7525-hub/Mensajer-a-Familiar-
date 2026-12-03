@@ -4,7 +4,12 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -14,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,6 +114,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1550,6 +1557,10 @@ fun FullScreenImageDialog(
     val scope = rememberCoroutineScope()
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
     var showOptionsMenu by remember { mutableStateOf(false) }
+    var showHeaderBar by remember { mutableStateOf(false) }
+
+    var photoScale by remember { mutableFloatStateOf(1f) }
+    var photoOffset by remember { mutableStateOf(Offset.Zero) }
 
     if (!view.isInEditMode) {
         DisposableEffect(parentDarkTheme) {
@@ -1572,7 +1583,11 @@ fun FullScreenImageDialog(
     }
 
     BackHandler(enabled = true) {
-        if (showOptionsMenu) showOptionsMenu = false else onDismiss()
+        if (showOptionsMenu) showOptionsMenu = false
+        else if (photoScale > 1.05f) {
+            photoScale = 1f
+            photoOffset = Offset.Zero
+        } else onDismiss()
     }
 
     Surface(
@@ -1582,120 +1597,157 @@ fun FullScreenImageDialog(
             .zIndex(40f)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .background(Color.White.copy(alpha = 0.14f), CircleShape)
-                        .testTag("close_fullscreen_image_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Volver",
-                        tint = Color.White
-                    )
-                }
-
-                Box {
-                    IconButton(
-                        onClick = { showOptionsMenu = true },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .background(Color.White.copy(alpha = 0.14f), CircleShape)
-                            .testTag("fullscreen_image_more_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Opciones de imagen",
-                            tint = Color.White
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showOptionsMenu,
-                        onDismissRequest = { showOptionsMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Guardar en galería") },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Download, contentDescription = null)
-                            },
-                            onClick = {
-                                showOptionsMenu = false
-                                scope.launch {
-                                    val res = ImageGalleryAndShareHelper.saveImageToGallery(context, imageUri)
-                                    feedbackBanner = res.getOrElse {
-                                        it.localizedMessage ?: "No se pudo guardar la foto"
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("save_image_gallery_button")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Compartir") },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Share, contentDescription = null)
-                            },
-                            onClick = {
-                                showOptionsMenu = false
-                                scope.launch {
-                                    val res = ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
-                                    res.onFailure { err ->
-                                        feedbackBanner = err.localizedMessage ?: "No se pudo compartir la foto"
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("share_image_external_button")
-                        )
-                    }
-                }
-            }
-
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .fillMaxSize()
+                    .pointerInput(imageUri) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (photoScale * zoom).coerceIn(1f, 5f)
+                            photoScale = nextScale
+                            photoOffset = if (nextScale > 1f) {
+                                photoOffset + pan
+                            } else {
+                                Offset.Zero
+                            }
+                        }
+                    }
+                    .pointerInput(imageUri) {
+                        detectTapGestures(
+                            onTap = {
+                                if (photoScale <= 1.05f) {
+                                    showHeaderBar = !showHeaderBar
+                                } else {
+                                    photoScale = 1f
+                                    photoOffset = Offset.Zero
+                                }
+                            },
+                            onDoubleTap = {
+                                photoScale = if (photoScale > 1.2f) 1f else 2.5f
+                                photoOffset = Offset.Zero
+                            }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = ImageCompressionHelper.resolveCoilModel(imageUri),
                     contentDescription = "Imagen ampliada",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = photoScale,
+                            scaleY = photoScale,
+                            translationX = photoOffset.x,
+                            translationY = photoOffset.y
+                        )
                 )
+            }
 
-                if (feedbackBanner != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50.dp),
-                        color = Color.White.copy(alpha = 0.92f),
+            AnimatedVisibility(
+                visible = showHeaderBar,
+                enter = fadeIn(animationSpec = tween(150)),
+                exit = fadeOut(animationSpec = tween(150)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                            .minimumInteractiveComponentSize()
+                            .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                            .testTag("close_fullscreen_image_button")
                     ) {
-                        Text(
-                            text = feedbackBanner!!,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFF0F172A),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = Color.White
                         )
                     }
+
+                    Box {
+                        IconButton(
+                            onClick = { showOptionsMenu = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                .testTag("fullscreen_image_more_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "Opciones de imagen",
+                                tint = Color.White
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Guardar en galería") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Download, contentDescription = null)
+                                },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    scope.launch {
+                                        val res = ImageGalleryAndShareHelper.saveImageToGallery(context, imageUri)
+                                        feedbackBanner = res.getOrElse {
+                                            it.localizedMessage ?: "No se pudo guardar la foto"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("save_image_gallery_button")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Compartir") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    scope.launch {
+                                        val res = ImageGalleryAndShareHelper.shareImageExternally(context, imageUri)
+                                        res.onFailure { err ->
+                                            feedbackBanner = err.localizedMessage ?: "No se pudo compartir la foto"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("share_image_external_button")
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (feedbackBanner != null) {
+                Surface(
+                    shape = RoundedCornerShape(50.dp),
+                    color = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                ) {
+                    Text(
+                        text = feedbackBanner!!,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF0F172A),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                 }
             }
         }

@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.1
+- Mejoras en el visor de fotos a pantalla completa:
+  - La barra superior con la flecha para regresar y el menú de tres puntitos inicia oculta y aparece o se oculta suavemente al tocar la imagen.
+  - Al tocar la imagen ya no se sale al chat: ahora puedes hacer zoom con dos dedos (pellizcar), moverte libremente por la foto ampliada o dar doble toque para acercar/alejar, y la imagen se muestra en su tamaño y proporción original completa.
+
 ## 2.9.0
 - Visor de fotos y videos a pantalla completa más limpio:
   - Se reemplazó la «X» por una flecha hacia la izquierda en la esquina superior izquierda para regresar.
