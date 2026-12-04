@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.7
+- Mejoras de comodidad al escribir y enviar mensajes en el chat:
+  - Se aumentó ligeramente el tamaño de la letra al redactar en el cuadro de mensaje del chat (`17 sp`) para leer lo que escribes con mayor facilidad sin afectar el resto de la aplicación.
+  - Nuevo sonido corto y suave al enviar mensajes, audios, fotos, videos, documentos, ubicaciones o encuestas, respetando automáticamente el modo silencio, vibración o llamadas activas.
+
 ## 2.9.6
 - Corrección urgente del cierre inmediato al abrir detectado en la versión 2.9.5:
   - Se desactivó la reducción agresiva de código y recursos en la compilación de lanzamiento (que había vuelto a activarse en la 2.9.5 y recortaba componentes necesarios al iniciar), restaurando el arranque inmediato y estable sin afectar nada de lo que ya funcionaba.

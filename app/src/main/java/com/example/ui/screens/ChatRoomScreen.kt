@@ -197,6 +197,7 @@ import com.example.ui.viewmodel.ChatThreadUi
 import com.example.ui.viewmodel.VoiceRecordingState
 import com.example.util.CameraCaptureHelper
 import com.example.util.ChatDateGrouper
+import com.example.util.ChatSoundHelper
 import com.example.util.MessageFormatter
 import com.example.util.StatusReplyCodec
 import com.example.util.TimeFormatters
@@ -369,6 +370,7 @@ fun ChatRoomScreen(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
             if (uri != null) {
+                ChatSoundHelper.playSendSound(context)
                 onSendDocument(uri, replyingTo?.id)
                 replyingTo = null
             }
@@ -1339,6 +1341,7 @@ fun ChatRoomScreen(
                                     }
                                     IconButton(
                                         onClick = {
+                                            ChatSoundHelper.playSendSound(context)
                                             onSendVoiceRecording(replyingTo?.id)
                                             replyingTo = null
                                         },
@@ -1385,6 +1388,10 @@ fun ChatRoomScreen(
                                         )
                                     }
 
+                                    val composerTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 17.sp,
+                                        lineHeight = 23.sp
+                                    )
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1394,7 +1401,7 @@ fun ChatRoomScreen(
                                         if (inputTextValue.text.isEmpty()) {
                                             Text(
                                                 text = "Mensaje",
-                                                style = MaterialTheme.typography.bodyLarge,
+                                                style = composerTextStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1430,7 +1437,7 @@ fun ChatRoomScreen(
                                                     capitalization = KeyboardCapitalization.Sentences,
                                                     autoCorrectEnabled = true
                                                 ),
-                                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                textStyle = composerTextStyle.copy(
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 ),
                                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1580,6 +1587,7 @@ fun ChatRoomScreen(
                                                     onEditMessage(editing.id, rawText)
                                                     editingMessage = null
                                                 } else {
+                                                    ChatSoundHelper.playSendSound(context)
                                                     onSendText(rawText, replyingTo?.id)
                                                     replyingTo = null
                                                 }
@@ -2104,6 +2112,7 @@ fun ChatRoomScreen(
             imageUri = uri,
             onDismiss = { pendingImageUri = null },
             onSend = { caption ->
+                ChatSoundHelper.playSendSound(context)
                 onSendImage(uri, caption, replyingTo?.id)
                 replyingTo = null
                 pendingImageUri = null
@@ -2116,6 +2125,7 @@ fun ChatRoomScreen(
             videoUri = uri,
             onDismiss = { pendingVideoUri = null },
             onSend = { caption ->
+                ChatSoundHelper.playSendSound(context)
                 onSendVideo(uri, caption, replyingTo?.id)
                 replyingTo = null
                 pendingVideoUri = null
@@ -2139,6 +2149,7 @@ fun ChatRoomScreen(
         LocationPickerDialog(
             onDismiss = { showLocationDialog = false },
             onSendLocation = { name, address, lat, lng, liveDurationMinutes ->
+                ChatSoundHelper.playSendSound(context)
                 onSendLocation(name, address, lat, lng, replyingTo?.id, liveDurationMinutes)
                 replyingTo = null
                 showLocationDialog = false
@@ -2150,6 +2161,7 @@ fun ChatRoomScreen(
         PollCreatorDialog(
             onDismiss = { showPollDialog = false },
             onCreatePoll = { q, opts ->
+                ChatSoundHelper.playSendSound(context)
                 onSendPoll(q, opts)
                 showPollDialog = false
             }

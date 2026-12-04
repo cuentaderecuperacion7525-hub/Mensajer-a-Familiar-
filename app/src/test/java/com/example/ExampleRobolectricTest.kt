@@ -5282,5 +5282,100 @@ class ExampleRobolectricTest {
 
     controller.pause().stop().destroy()
   }
+
+  @Test
+  fun `chat room composer uses slightly larger 17sp text size and sends message cleanly with sound`() {
+    val me = FamilyMemberEntity(
+      id = "m_me",
+      name = "José",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A73E8",
+      avatarEmoji = "👨🏽"
+    )
+    val mama = FamilyMemberEntity(
+      id = "m_mama",
+      name = "Ana",
+      roleLabel = "Mamá",
+      isAdmin = false,
+      avatarColorHex = "#E91E63",
+      avatarEmoji = "👩🏽"
+    )
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "direct_mama",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = mama.name,
+        avatarColorHex = mama.avatarColorHex,
+        avatarEmoji = mama.avatarEmoji,
+        participantIdsJson = "[\"m_me\",\"m_mama\"]",
+        updatedAt = System.currentTimeMillis()
+      ),
+      displayTitle = mama.name,
+      displayEmoji = mama.avatarEmoji,
+      displayColorHex = mama.avatarColorHex,
+      isOnline = true,
+      subtitleStatus = "En línea",
+      lastMessagePreview = "Hola",
+      lastMessageTime = "10:00",
+      unreadCount = 0,
+      lastMessageStatus = null,
+      isLastMessageFromMe = true,
+      participants = listOf(me, mama)
+    )
+
+    var sentText: String? = null
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.ChatRoomScreen(
+          chatUi = chatUi,
+          activeMember = me,
+          allMembers = listOf(me, mama),
+          messages = emptyList(),
+          voiceRecording = com.example.ui.viewmodel.VoiceRecordingState(),
+          playingVoiceMessageId = null,
+          playingVoiceProgress = 0f,
+          snackbarMessage = null,
+          onClearSnackbar = {},
+          onBack = {},
+          onSendText = { txt, _ -> sentText = txt },
+          onSendImage = { _, _, _ -> },
+          onSendLocation = { _, _, _, _, _, _ -> },
+          onSendPoll = { _, _ -> },
+          onVotePoll = { _, _ -> },
+          onEditMessage = { _, _ -> },
+          onToggleReaction = { _, _ -> },
+          onTogglePin = {},
+          onDeleteForMe = {},
+          onDeleteForEveryone = {},
+          onStartVoiceRecording = {},
+          onCancelVoiceRecording = {},
+          onSendVoiceRecording = {},
+          onToggleVoicePlay = {},
+          onStartCall = {},
+          onTypingChange = {},
+          onToggleTheme = {},
+          onGoToHomePanel = {},
+          onSwitchProfile = {}
+        )
+      }
+    }
+
+    val placeholderLayoutResults = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    composeTestRule.onNodeWithText("Mensaje").fetchSemanticsNode()
+      .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
+      .action?.invoke(placeholderLayoutResults)
+    assertEquals(17f, placeholderLayoutResults.first().layoutInput.style.fontSize.value, 0.01f)
+
+    composeTestRule.onNodeWithTag("chat_message_input").performTextInput("Hola familia")
+    val inputLayoutResults = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    composeTestRule.onNodeWithTag("chat_message_input").fetchSemanticsNode()
+      .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
+      .action?.invoke(inputLayoutResults)
+    assertEquals(17f, inputLayoutResults.first().layoutInput.style.fontSize.value, 0.01f)
+
+    composeTestRule.onNodeWithTag("send_message_button").performClick()
+    assertEquals("Hola familia", sentText)
+  }
 }
 

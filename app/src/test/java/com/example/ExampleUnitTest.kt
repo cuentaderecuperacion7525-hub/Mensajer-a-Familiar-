@@ -981,4 +981,38 @@ class ExampleUnitTest {
     assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesSwitchKey(entered = "0000", activeSwitchPin = saltedSwitch))
     assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesSwitchKey(entered = "••••", activeSwitchPin = "••••"))
   }
+
+  @Test
+  fun `chat sound helper generates smooth send pop waveform and respects silent or call modes`() {
+    val samples = com.example.util.ChatSoundHelper.buildSendPopPcmSamples()
+    assertTrue(samples.isNotEmpty())
+    assertEquals(0, samples.first().toInt())
+    assertEquals(0, samples.last().toInt())
+    assertTrue(samples.maxOf { kotlin.math.abs(it.toInt()) } in 1_000..20_000)
+
+    assertTrue(
+      com.example.util.ChatSoundHelper.shouldPlaySendSound(
+        ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
+        audioMode = android.media.AudioManager.MODE_NORMAL
+      )
+    )
+    assertFalse(
+      com.example.util.ChatSoundHelper.shouldPlaySendSound(
+        ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE,
+        audioMode = android.media.AudioManager.MODE_NORMAL
+      )
+    )
+    assertFalse(
+      com.example.util.ChatSoundHelper.shouldPlaySendSound(
+        ringerMode = android.media.AudioManager.RINGER_MODE_SILENT,
+        audioMode = android.media.AudioManager.MODE_NORMAL
+      )
+    )
+    assertFalse(
+      com.example.util.ChatSoundHelper.shouldPlaySendSound(
+        ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
+        audioMode = android.media.AudioManager.MODE_IN_COMMUNICATION
+      )
+    )
+  }
 }
