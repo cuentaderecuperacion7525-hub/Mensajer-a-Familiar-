@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.6
+- Corrección urgente del cierre inmediato al abrir detectado en la versión 2.9.5:
+  - Se desactivó la reducción agresiva de código y recursos en la compilación de lanzamiento (que había vuelto a activarse en la 2.9.5 y recortaba componentes necesarios al iniciar), restaurando el arranque inmediato y estable sin afectar nada de lo que ya funcionaba.
+  - Se mantienen intactas todas las mejoras de seguridad, privacidad y manejo de sesión.
+
 ## 2.9.5
 - Seguridad, privacidad y estabilidad reforzadas en toda la aplicación:
   - Cifrado con sal aleatoria (SHA-256) para las claves PIN en la nube y bloqueo estricto de suplantación o edición no autorizada de mensajes, llamadas y perfiles en Firestore.

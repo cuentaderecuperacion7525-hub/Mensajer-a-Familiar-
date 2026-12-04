@@ -5254,5 +5254,33 @@ class ExampleRobolectricTest {
     assertEquals("mi_user", savedUser)
     assertEquals("mi_pass", savedCred)
   }
+
+  @Test
+  fun `mainActivity cold launch initializes splash theme prefs and compose root without crashing`() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+    com.example.util.StartupTimelineTracker.resetForTest(context)
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+      com.google.firebase.FirebaseApp.initializeApp(
+        context,
+        com.google.firebase.FirebaseOptions.Builder()
+          .setApplicationId("com.aistudio.nidofamiliar.mrxqkp")
+          .setProjectId("studio-5138141273-4196b")
+          .setApiKey("test-api-key")
+          .build()
+      )
+    }
+
+    val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+    val activity = controller.setup().get()
+    assertFalse(activity.isFinishing)
+    assertFalse(activity.isDestroyed)
+
+    val snapshot = com.example.util.StartupTimelineTracker.readSnapshot(context)
+    assertEquals(1, snapshot.onCreateCount)
+    assertTrue(snapshot.events.any { it.label.startsWith("onCreate") })
+    assertTrue(snapshot.events.any { it.label == "Tema aplicado" })
+
+    controller.pause().stop().destroy()
+  }
 }
 
