@@ -5376,6 +5376,12 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("send_message_button").performClick()
     assertEquals("Hola familia", sentText)
+
+    val rawHeader = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+      .resources.openRawResource(R.raw.send_message_pop).use { stream ->
+        ByteArray(4).also { stream.read(it) }
+      }
+    assertEquals("RIFF", String(rawHeader, Charsets.US_ASCII))
   }
 }
 

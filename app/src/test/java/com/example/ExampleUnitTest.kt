@@ -983,35 +983,56 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun `chat sound helper generates smooth send pop waveform and respects silent or call modes`() {
-    val samples = com.example.util.ChatSoundHelper.buildSendPopPcmSamples()
-    assertTrue(samples.isNotEmpty())
-    assertEquals(0, samples.first().toInt())
-    assertEquals(0, samples.last().toInt())
-    assertTrue(samples.maxOf { kotlin.math.abs(it.toInt()) } in 1_000..20_000)
-
-    assertTrue(
-      com.example.util.ChatSoundHelper.shouldPlaySendSound(
+  fun `chat sound helper selects audible stream and respects silent vibrate or active call modes`() {
+    assertEquals(
+      com.example.util.SendSoundStream.MEDIA,
+      com.example.util.ChatSoundHelper.selectSendSoundStream(
         ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
-        audioMode = android.media.AudioManager.MODE_NORMAL
+        audioMode = android.media.AudioManager.MODE_NORMAL,
+        mediaVolume = 8,
+        notificationVolume = 5
+      )
+    )
+    assertEquals(
+      com.example.util.SendSoundStream.NOTIFICATION,
+      com.example.util.ChatSoundHelper.selectSendSoundStream(
+        ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
+        audioMode = android.media.AudioManager.MODE_NORMAL,
+        mediaVolume = 0,
+        notificationVolume = 6
+      )
+    )
+    assertEquals(
+      com.example.util.SendSoundStream.NONE,
+      com.example.util.ChatSoundHelper.selectSendSoundStream(
+        ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
+        audioMode = android.media.AudioManager.MODE_NORMAL,
+        mediaVolume = 0,
+        notificationVolume = 0
       )
     )
     assertFalse(
       com.example.util.ChatSoundHelper.shouldPlaySendSound(
         ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE,
-        audioMode = android.media.AudioManager.MODE_NORMAL
+        audioMode = android.media.AudioManager.MODE_NORMAL,
+        mediaVolume = 10,
+        notificationVolume = 10
       )
     )
     assertFalse(
       com.example.util.ChatSoundHelper.shouldPlaySendSound(
         ringerMode = android.media.AudioManager.RINGER_MODE_SILENT,
-        audioMode = android.media.AudioManager.MODE_NORMAL
+        audioMode = android.media.AudioManager.MODE_NORMAL,
+        mediaVolume = 10,
+        notificationVolume = 10
       )
     )
     assertFalse(
       com.example.util.ChatSoundHelper.shouldPlaySendSound(
         ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL,
-        audioMode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        audioMode = android.media.AudioManager.MODE_IN_COMMUNICATION,
+        mediaVolume = 10,
+        notificationVolume = 10
       )
     )
   }

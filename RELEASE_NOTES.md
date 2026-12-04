@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.8
+- Corrección de volumen y reproducción del sonido al enviar mensajes:
+  - Se reemplazó el tono breve de sistema por un audio WAV precargado (`SoundPool`) claramente audible que utiliza el canal de Multimedia o Notificaciones según tu volumen activo, sin cortes al iniciar y respetando siempre el modo silencio, vibración y llamadas en curso.
+
 ## 2.9.7
 - Mejoras de comodidad al escribir y enviar mensajes en el chat:
   - Se aumentó ligeramente el tamaño de la letra al redactar en el cuadro de mensaje del chat (`17 sp`) para leer lo que escribes con mayor facilidad sin afectar el resto de la aplicación.

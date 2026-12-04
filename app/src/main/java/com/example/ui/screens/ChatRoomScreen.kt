@@ -267,6 +267,9 @@ fun ChatRoomScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val isImeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(Unit) {
+        ChatSoundHelper.preload(context)
+    }
 
     val membersMap = remember(allMembers) { allMembers.associateBy { it.id } }
     val currentDayKey = TimeFormatters.chatDayKey(System.currentTimeMillis())
