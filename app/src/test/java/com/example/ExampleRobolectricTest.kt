@@ -3585,19 +3585,13 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
-  fun `status composer shows gallery permission prompt when denied and opens camera roll dropdown when granted`() {
+  fun `status composer uses zero permission system photo picker alongside camera roll dropdown`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     val cameraCacheDir = java.io.File(app.cacheDir, "camera_photos").apply { mkdirs() }
     val samplePhoto = java.io.File(cameraCacheDir, "test_status_roll.jpg").apply {
       writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
     }
     try {
-      org.robolectric.Shadows.shadowOf(app).denyPermissions(
-        android.Manifest.permission.READ_MEDIA_IMAGES,
-        android.Manifest.permission.READ_MEDIA_VIDEO,
-        android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-      )
-
       composeTestRule.setContent {
         com.example.ui.theme.FamiChatTheme(darkTheme = false) {
           com.example.ui.components.StatusComposerScreen(
@@ -3611,24 +3605,13 @@ class ExampleRobolectricTest {
       }
       composeTestRule.waitForIdle()
 
-      // Denied state displays permission CTA alongside Cámara + Galería fallback
+      // Photo tab immediately offers Cámara + Galería (PickVisualMedia) with zero storage permissions
       composeTestRule.onNodeWithTag("status_tab_photo").performClick()
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("status_take_photo_button").assertIsDisplayed()
       composeTestRule.onNodeWithTag("status_pick_gallery_button").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("status_request_gallery_permission_button").assertIsDisplayed()
-
-      // Grant permissions and reopen composer -> direct camera roll hides permission CTA & Recientes opens dropdown
-      org.robolectric.Shadows.shadowOf(app).grantPermissions(
-        android.Manifest.permission.READ_MEDIA_IMAGES,
-        android.Manifest.permission.READ_MEDIA_VIDEO
-      )
-      composeTestRule.onNodeWithTag("status_tab_video").performClick()
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("status_tab_photo").performClick()
-      composeTestRule.waitForIdle()
-
       composeTestRule.onNodeWithTag("status_request_gallery_permission_button").assertDoesNotExist()
+
       composeTestRule.onNodeWithTag("status_gallery_title_recents").performClick()
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("status_album_dropdown").assertIsDisplayed()
@@ -3640,16 +3623,7 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
-  fun `status composer video tab prompts for video access when only partial photo access was granted`() {
-    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    org.robolectric.Shadows.shadowOf(app).denyPermissions(
-      android.Manifest.permission.READ_MEDIA_IMAGES,
-      android.Manifest.permission.READ_MEDIA_VIDEO
-    )
-    org.robolectric.Shadows.shadowOf(app).grantPermissions(
-      android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-    )
-
+  fun `status composer video tab uses system video picker and record button without storage permissions`() {
     composeTestRule.setContent {
       com.example.ui.theme.FamiChatTheme(darkTheme = false) {
         com.example.ui.components.StatusComposerScreen(
@@ -3668,8 +3642,7 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("status_record_video_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("status_pick_video_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("status_request_gallery_permission_button").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Permitir acceso a videos").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("status_request_gallery_permission_button").assertDoesNotExist()
   }
 
   @Test
@@ -4592,6 +4565,34 @@ class ExampleRobolectricTest {
     assertEquals("Amor Eterno", unpacked.musicTrack?.title)
     assertEquals(listOf("m_mama", "m_papa"), unpacked.overlayBundle?.audienceMemberIds)
     assertEquals("Recuerdo", unpacked.overlayBundle?.texts?.firstOrNull()?.text)
+  }
+
+  @Test
+  fun `status music codec preserves restricted audience even when overlay payload exceeds cap`() {
+    val hugePoints = (0 until 8_000).map { idx ->
+      com.example.util.StatusDrawingPoint(xNorm = (idx % 100) / 100f, yNorm = (idx % 50) / 100f)
+    }
+    val hugeBundle = com.example.util.StatusOverlayBundle(
+      strokes = listOf(
+        com.example.util.StatusDrawingStroke(
+          id = "huge_stroke",
+          points = hugePoints
+        )
+      ),
+      audienceMemberIds = listOf("m_admin", "m_esposa")
+    )
+    val packed = com.example.util.StatusMusicCodec.packFullStatusFields(
+      mediaType = "VIDEO",
+      rawMediaData = "video_ref",
+      rawVideoThumbnailData = "x".repeat(149_900),
+      musicTrack = null,
+      overlayBundle = hugeBundle
+    )
+    val unpacked = com.example.util.StatusMusicCodec.unpackFullStatusFields(
+      rawMediaData = packed.first,
+      rawVideoThumbnailData = packed.second
+    )
+    assertEquals(listOf("m_admin", "m_esposa"), unpacked.overlayBundle?.audienceMemberIds)
   }
 
   @Test

@@ -251,15 +251,9 @@ fun AdminPanelScreen(
                         onDelete = onDeleteGroup
                     )
                     2 -> AdminPinSettings(
-                        familyName = familyName,
-                        inviteCode = inviteCode,
-                        currentMasterPin = currentMasterPin,
                         currentSwitchPin = currentSwitchPin,
-                        currentUpdateRepo = currentUpdateRepo,
                         onUpdateMasterPin = onUpdateMasterPin,
                         onUpdateSwitchPin = onUpdateSwitchPin,
-                        onUpdateRepoSlug = onUpdateRepoSlug,
-                        onChangeFamilySpace = onChangeFamilySpace,
                         onVerifyMasterPin = onVerifyMasterPin
                     )
                 }
@@ -540,15 +534,9 @@ private fun AdminGroupsList(
 
 @Composable
 private fun AdminPinSettings(
-    familyName: String,
-    inviteCode: String,
-    currentMasterPin: String,
     currentSwitchPin: String,
-    currentUpdateRepo: String,
     onUpdateMasterPin: (String) -> Unit,
     onUpdateSwitchPin: (String) -> Unit,
-    onUpdateRepoSlug: (String) -> Unit,
-    onChangeFamilySpace: () -> Unit,
     onVerifyMasterPin: (String) -> Boolean
 ) {
     var currentInput by remember { mutableStateOf("") }

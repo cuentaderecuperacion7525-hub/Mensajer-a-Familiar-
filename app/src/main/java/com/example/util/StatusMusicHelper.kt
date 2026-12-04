@@ -154,12 +154,25 @@ object StatusMusicCodec {
                     if (isNotEmpty()) append("$LAYER_SEP$layerJson") else append("$LAYER_PREFIX$layerJson")
                 }
             }.ifEmpty { null }
+            val safeStandalone = when {
+                metaStandalone == null -> null
+                metaStandalone.length <= MAX_VIDEO_THUMB_CHARS -> metaStandalone
+                !layerJson.isNullOrBlank() && (LAYER_PREFIX.length + layerJson.length) <= MAX_VIDEO_THUMB_CHARS ->
+                    "$LAYER_PREFIX$layerJson"
+                cleanBundle?.audienceMemberIds != null -> {
+                    val audienceOnly = StatusEditorCodec.encodeBundle(
+                        StatusOverlayBundle(audienceMemberIds = cleanBundle.audienceMemberIds)
+                    )
+                    "$LAYER_PREFIX$audienceOnly".takeIf { it.length <= MAX_VIDEO_THUMB_CHARS }
+                }
+                else -> null
+            }
 
             packedThumb = when {
-                thumbBase == null -> metaStandalone?.take(MAX_VIDEO_THUMB_CHARS)
+                thumbBase == null -> safeStandalone
                 metaSuffix.isEmpty() -> thumbBase.take(MAX_VIDEO_THUMB_CHARS)
                 thumbBase.length + metaSuffix.length <= MAX_VIDEO_THUMB_CHARS -> "$thumbBase$metaSuffix"
-                else -> metaStandalone?.take(MAX_VIDEO_THUMB_CHARS)
+                else -> safeStandalone
             }
         }
 

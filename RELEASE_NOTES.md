@@ -1,5 +1,13 @@
 # Novedades de FamiChat
 
+## 2.9.5
+- Seguridad, privacidad y estabilidad reforzadas en toda la aplicación:
+  - Cifrado con sal aleatoria (SHA-256) para las claves PIN en la nube y bloqueo estricto de suplantación o edición no autorizada de mensajes, llamadas y perfiles en Firestore.
+  - Respeto estricto de la privacidad en Momentos privados: solo los familiares seleccionados pueden descargar y visualizar cada estado restringido.
+  - Eliminación completa de permisos amplios de galería (`READ_MEDIA_*` y almacenamiento): fotos y videos se eligen con el selector seguro del sistema sin pedir acceso a toda tu biblioteca.
+  - Protección de bloqueo real en segundo plano: no se envían confirmaciones de lectura/entrega ni notificaciones de contactos bloqueados, y las ubicaciones en vivo actualizan su vencimiento automáticamente.
+  - Mejor manejo de sesión al cerrar cuenta, limpieza de fragmentos en la nube al borrar o cancelar archivos, liberación de reproductores de audio/video y menor tamaño de instalación.
+
 ## 2.9.4
 - Refuerzo integral de seguridad, permisos y estabilidad en toda la aplicación:
   - Protección estricta en la nube para limitar cambios de configuración familiar, claves PIN, repositorio de actualizaciones y gestión de perfiles únicamente al propietario y administradores autorizados.

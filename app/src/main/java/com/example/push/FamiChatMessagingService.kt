@@ -1,5 +1,6 @@
 package com.example.push
 
+import android.util.Log
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.authStateFlow
@@ -9,6 +10,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,27 +32,33 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val prefs = PreferencesManager(appContext)
         PushRegistrationManager.resetRegistrationCache()
         serviceScope.launch {
-            prefs.setFcmToken(token)
-            val currentUid = Firebase.auth.currentUser?.uid
-                ?: withTimeoutOrNull(2_000L) {
-                    Firebase.auth.authStateFlow().first { it != null }?.uid
+            try {
+                prefs.setFcmToken(token)
+                val currentUid = Firebase.auth.currentUser?.uid
+                    ?: withTimeoutOrNull(2_000L) {
+                        Firebase.auth.authStateFlow().first { it != null }?.uid
+                    }
+                    ?: return@launch
+                val snapshot = prefs.readInitialSessionSnapshotSync()
+                val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first() ?: return@launch
+                val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return@launch
+                if (currentUid.isNotBlank()) {
+                    val repo = FamilyCloudRepository(appContext)
+                    repo.registerMemberFcmToken(famId, memberId, token, callerUid = currentUid)
+                    PushRegistrationManager.syncFcmTokenAndTopic(
+                        context = appContext,
+                        cloudRepo = repo,
+                        prefs = prefs,
+                        familyId = famId,
+                        memberId = memberId,
+                        callerUid = currentUid,
+                        forceServerCheck = true
+                    )
                 }
-                ?: return@launch
-            val snapshot = prefs.readInitialSessionSnapshotSync()
-            val famId = snapshot?.activeFamilyId ?: prefs.activeFamilyIdFlow.first() ?: return@launch
-            val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return@launch
-            if (currentUid.isNotBlank()) {
-                val repo = FamilyCloudRepository(appContext)
-                repo.registerMemberFcmToken(famId, memberId, token, callerUid = currentUid)
-                PushRegistrationManager.syncFcmTokenAndTopic(
-                    context = appContext,
-                    cloudRepo = repo,
-                    prefs = prefs,
-                    familyId = famId,
-                    memberId = memberId,
-                    callerUid = currentUid,
-                    forceServerCheck = true
-                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e("FamiChatFCM", "Failed to sync refreshed FCM token", t)
             }
         }
     }

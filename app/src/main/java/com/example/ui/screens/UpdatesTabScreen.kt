@@ -82,6 +82,7 @@ fun hasUnviewedFamilyStatuses(
 ): Boolean {
     return statuses.any { st ->
         st.memberId != activeMemberId &&
+            com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, activeMemberId) &&
             !JsonHelpers.decodeStringList(st.viewedByMemberIdsJson).contains(activeMemberId)
     }
 }

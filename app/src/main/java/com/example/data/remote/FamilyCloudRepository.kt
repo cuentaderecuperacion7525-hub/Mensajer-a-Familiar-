@@ -171,6 +171,17 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         val fRef = familyRef(familyId)
         val invRef = db.collection("familyInvites").document(inviteCode)
 
+        val masterPinStored = if (com.example.data.local.PreferencesManager.isSaltedPinHash(defaultMasterPin)) {
+            defaultMasterPin
+        } else {
+            com.example.data.local.PreferencesManager.hashPinWithSalt(defaultMasterPin)
+        }
+        val switchPinStored = if (com.example.data.local.PreferencesManager.isSaltedPinHash(defaultSwitchPin)) {
+            defaultSwitchPin
+        } else {
+            com.example.data.local.PreferencesManager.hashPinWithSalt(defaultSwitchPin)
+        }
+
         batch.set(
             fRef,
             mapOf(
@@ -179,8 +190,8 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 "inviteCode" to inviteCode,
                 "memberUids" to memberUids,
                 "adminUids" to memberUids,
-                "masterPin" to defaultMasterPin,
-                "switchPin" to defaultSwitchPin,
+                "masterPin" to masterPinStored,
+                "switchPin" to switchPinStored,
                 "updateRepoSlug" to "",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -625,6 +636,14 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             try {
                 val docs = fRef.collection(colName).whereArrayContains("memberUids", myUid).get().await()
                 val candidates = docs.documents.filter { doc ->
+                    if (colName == "statuses") {
+                        val explicitRestricted = doc.getBoolean("isAudienceRestricted") == true
+                        val unpackedAudience = com.example.util.StatusMusicCodec.unpackFullStatusFields(
+                            doc.getString("mediaData"),
+                            doc.getString("videoThumbnailData")
+                        ).overlayBundle?.audienceMemberIds != null
+                        if (explicitRestricted || unpackedAudience) return@filter false
+                    }
                     val existingUids = (doc.get("memberUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
                     allFamilyUids.any { it !in existingUids }
                 }
@@ -968,6 +987,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             } else {
                 docRef.update(
                     mapOf(
+                        "linkedAuthUid" to "",
                         "activeDeviceId" to "",
                         "activeDeviceLabel" to "",
                         "isOnline" to false,

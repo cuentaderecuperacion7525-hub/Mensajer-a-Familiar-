@@ -129,7 +129,8 @@ data class CallRecordEntity(
     val connectedAt: Long = 0L,
     val offerSdp: String? = null,
     val answerSdp: String? = null,
-    val authorUid: String = ""
+    val authorUid: String = "",
+    val participantUids: List<String> = emptyList()
 )
 
 data class CallIceCandidateEntity(

@@ -612,11 +612,23 @@ class FamilyViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val masterPin: StateFlow<String> = activeFamily.map { fam ->
-        fam?.masterPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: PreferencesManager.DEFAULT_PIN
+        val raw = fam?.masterPin
+        when {
+            raw.isNullOrBlank() -> PreferencesManager.DEFAULT_PIN
+            PreferencesManager.isSaltedPinHash(raw) -> "••••"
+            raw.length == 4 && raw.all(Char::isDigit) -> raw
+            else -> PreferencesManager.DEFAULT_PIN
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_PIN)
 
     val switchPin: StateFlow<String> = activeFamily.map { fam ->
-        fam?.switchPin?.takeIf { it.length == 4 && it.all(Char::isDigit) } ?: PreferencesManager.DEFAULT_SWITCH_PIN
+        val raw = fam?.switchPin
+        when {
+            raw.isNullOrBlank() -> PreferencesManager.DEFAULT_SWITCH_PIN
+            PreferencesManager.isSaltedPinHash(raw) -> "••••"
+            raw.length == 4 && raw.all(Char::isDigit) -> raw
+            else -> PreferencesManager.DEFAULT_SWITCH_PIN
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_SWITCH_PIN)
 
     private val _pinLockoutRemainingSec = MutableStateFlow(
@@ -1572,6 +1584,7 @@ class FamilyViewModel(
                         val chat = chatMap[msg.chatId] ?: return@forEach
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
                         if (participants.contains(meId) &&
+                            !blockedMemberIds.value.contains(msg.senderId) &&
                             msg.senderId != meId &&
                             msg.type != MessageType.DELETED &&
                             msg.status == MessageStatus.SENT &&
@@ -1605,9 +1618,10 @@ class FamilyViewModel(
                         ) {
                             val senderName = memberMap[msg.senderId]?.name ?: "Familiar"
                             val chatTitle = if (chat.type == ChatType.GROUP) chat.title else senderName
+                            val cleanCaption = MessageFormatter.stripMarkdownForPreview(msg.text).ifBlank { null }
                             val body = when (msg.type) {
-                                MessageType.IMAGE -> if (msg.text.isNotBlank()) "📷 ${msg.text}" else "📷 Foto"
-                                MessageType.VIDEO -> if (msg.text.isNotBlank()) "🎬 ${msg.text}" else "🎬 Video"
+                                MessageType.IMAGE -> cleanCaption?.let { "📷 $it" } ?: "📷 Foto"
+                                MessageType.VIDEO -> cleanCaption?.let { "🎬 $it" } ?: "🎬 Video"
                                 MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(msg.voiceDurationSec)})"
                                 MessageType.LOCATION -> "📍 ${msg.locationName ?: "Ubicación"}"
                                 MessageType.DOCUMENT -> "📄 ${msg.fileName ?: "Documento"}"
@@ -2455,10 +2469,13 @@ class FamilyViewModel(
             startPinLockoutTicker()
             return false
         }
-        val famMaster = activeFamily.value?.masterPin?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val rawMaster = activeFamily.value?.masterPin
         val localHash = localMasterPinHash.value
         val matches = when {
-            famMaster != null -> PreferencesManager.constantTimePinEquals(entered, famMaster)
+            PreferencesManager.isSaltedPinHash(rawMaster) ->
+                PreferencesManager.verifyPinAgainstSaltedHash(entered, rawMaster)
+            rawMaster != null && rawMaster.length == 4 && rawMaster.all(Char::isDigit) ->
+                PreferencesManager.constantTimePinEquals(entered, rawMaster)
             !localHash.isNullOrBlank() -> PreferencesManager.verifyPinAgainstSaltedHash(entered, localHash)
             else -> PreferencesManager.constantTimePinEquals(entered, PreferencesManager.DEFAULT_PIN)
         }
@@ -2480,10 +2497,11 @@ class FamilyViewModel(
             startPinLockoutTicker()
             return false
         }
-        val famSwitch = activeFamily.value?.switchPin?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val rawSwitch = activeFamily.value?.switchPin
         val localHash = localSwitchPinHash.value
         val matches = when {
-            famSwitch != null -> matchesSwitchKey(entered = entered, activeSwitchPin = famSwitch)
+            PreferencesManager.isValidCloudPinOrHash(rawSwitch) ->
+                matchesSwitchKey(entered = entered, activeSwitchPin = rawSwitch!!)
             !localHash.isNullOrBlank() -> PreferencesManager.verifyPinAgainstSaltedHash(entered, localHash)
             else -> matchesSwitchKey(entered = entered, activeSwitchPin = PreferencesManager.DEFAULT_SWITCH_PIN)
         }
@@ -2512,10 +2530,13 @@ class FamilyViewModel(
             return
         }
         viewModelScope.launch {
-            val updates = mutableMapOf<String, Any>("masterPin" to newPin)
+            val hashedNewPin = PreferencesManager.hashPinWithSalt(newPin)
+            val updates = mutableMapOf<String, Any>("masterPin" to hashedNewPin)
             val currentFamSwitch = fam.switchPin
-            if (currentFamSwitch.length != 4 || !currentFamSwitch.all(Char::isDigit)) {
-                updates["switchPin"] = switchPin.value
+            if (!PreferencesManager.isValidCloudPinOrHash(currentFamSwitch)) {
+                val fallbackSwitch = switchPin.value.takeIf { it.length == 4 && it.all(Char::isDigit) }
+                    ?: PreferencesManager.DEFAULT_SWITCH_PIN
+                updates["switchPin"] = PreferencesManager.hashPinWithSalt(fallbackSwitch)
             }
             val res = cloudRepo.updateFamilySettings(famId, updates)
             if (res.isSuccess) {
@@ -2539,10 +2560,13 @@ class FamilyViewModel(
             return
         }
         viewModelScope.launch {
-            val updates = mutableMapOf<String, Any>("switchPin" to newPin)
+            val hashedNewPin = PreferencesManager.hashPinWithSalt(newPin)
+            val updates = mutableMapOf<String, Any>("switchPin" to hashedNewPin)
             val currentFamMaster = fam.masterPin
-            if (currentFamMaster.length != 4 || !currentFamMaster.all(Char::isDigit)) {
-                updates["masterPin"] = masterPin.value
+            if (!PreferencesManager.isValidCloudPinOrHash(currentFamMaster)) {
+                val fallbackMaster = masterPin.value.takeIf { it.length == 4 && it.all(Char::isDigit) }
+                    ?: PreferencesManager.DEFAULT_PIN
+                updates["masterPin"] = PreferencesManager.hashPinWithSalt(fallbackMaster)
             }
             val res = cloudRepo.updateFamilySettings(famId, updates)
             if (res.isSuccess) {
@@ -3384,6 +3408,9 @@ class FamilyViewModel(
                             )
                             val chunkRes = cloudRepo.uploadMediaChunk(famId, chunkEntity, uids, currentUserId)
                             if (chunkRes.isFailure) {
+                                if (idx > 0) {
+                                    cloudRepo.deleteMediaChunksForMessage(famId, msgId, idx, currentUserId)
+                                }
                                 _activeUploadLabel.value = null
                                 _activeUploadProgress.value = null
                                 showMessage("Error al subir fragmento ${idx + 1}/${chunks.size} del archivo")
@@ -3423,6 +3450,9 @@ class FamilyViewModel(
                         markDeliveredIfRecipientOnline(famId, chatId, msgId, currentId)
                         showMessage("Documento enviado: ${payload.fileName}")
                     } else {
+                        if (isChunked) {
+                            cloudRepo.deleteMediaChunksForMessage(famId, msgId, chunks.size, currentUserId)
+                        }
                         showMessage("No se pudo enviar el documento")
                     }
                 },
@@ -3464,6 +3494,9 @@ class FamilyViewModel(
                             )
                             val chunkRes = cloudRepo.uploadMediaChunk(famId, chunkEntity, uids, currentUserId)
                             if (chunkRes.isFailure) {
+                                if (idx > 0) {
+                                    cloudRepo.deleteMediaChunksForMessage(famId, msgId, idx, currentUserId)
+                                }
                                 _activeUploadLabel.value = null
                                 _activeUploadProgress.value = null
                                 showMessage("No se pudo subir el video (${idx + 1}/${chunks.size})")
@@ -3504,6 +3537,9 @@ class FamilyViewModel(
                         markDeliveredIfRecipientOnline(famId, chatId, msgId, currentId)
                         showMessage("Video enviado")
                     } else {
+                        if (chunks.isNotEmpty()) {
+                            cloudRepo.deleteMediaChunksForMessage(famId, msgId, chunks.size, currentUserId)
+                        }
                         showMessage("No se pudo enviar el video")
                     }
                 },
@@ -4177,6 +4213,17 @@ class FamilyViewModel(
             members.value.find { it.id == targets.firstOrNull() }?.phoneNumber ?: ""
         } else ""
 
+        val resolvedTargets = targets.ifEmpty { listOf(meId) }
+        val targetMembers = resolvedTargets.mapNotNull { tId -> members.value.find { it.id == tId } }
+        val scopedParticipantUids = if (
+            targetMembers.size == resolvedTargets.size &&
+            targetMembers.all { it.linkedAuthUid.isNotBlank() }
+        ) {
+            (listOf(currentUserId) + targetMembers.map { it.linkedAuthUid }).distinct()
+        } else {
+            emptyList()
+        }
+
         val callId = "call_${UUID.randomUUID().toString().replace("-", "").take(10)}"
         val record = CallRecordEntity(
             id = callId,
@@ -4190,9 +4237,10 @@ class FamilyViewModel(
             durationSec = 0,
             timestamp = System.currentTimeMillis(),
             callStatus = CallSignalStatus.RINGING,
-            targetMemberIdsJson = JsonHelpers.encodeStringList(targets.ifEmpty { listOf(meId) }),
+            targetMemberIdsJson = JsonHelpers.encodeStringList(resolvedTargets),
             connectedAt = 0L,
-            authorUid = currentUserId
+            authorUid = currentUserId,
+            participantUids = scopedParticipantUids
         )
 
         val canUseCamera = callType == CallType.VIDEO && hasCameraPermission()
@@ -4863,8 +4911,9 @@ class FamilyViewModel(
                         overlayBundle = request.overlayBundle?.takeIf { !it.isEmptyEdits() },
                         visibleToMemberIds = request.visibleToMemberIds
                     )
+                    val statusUids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
                     val res = withTimeoutOrNull(18_000L) {
-                        cloudRepo.createStatus(famId, status, currentMemberUids(), currentUserId)
+                        cloudRepo.createStatus(famId, status, statusUids, currentUserId)
                     }
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     return if (res != null && res.isSuccess) {
@@ -4916,8 +4965,9 @@ class FamilyViewModel(
                         visibleToMemberIds = request.visibleToMemberIds
                     )
                     _statusPublishState.value = StatusPublishUiState.Publishing(StatusComposerMode.PHOTO, 0.72f)
+                    val statusUids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
                     val res = withTimeoutOrNull(22_000L) {
-                        cloudRepo.createStatus(famId, status, currentMemberUids(), currentUserId)
+                        cloudRepo.createStatus(famId, status, statusUids, currentUserId)
                     }
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     return if (res != null && res.isSuccess) {
@@ -4968,7 +5018,7 @@ class FamilyViewModel(
                         return false
                     }
 
-                    val uids = currentMemberUids()
+                    val uids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
                     val chunks = payload.chunks
                     if (chunks.isNotEmpty()) {
                         for ((idx, chunkData) in chunks.withIndex()) {
@@ -4989,6 +5039,9 @@ class FamilyViewModel(
                             }
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
                             if (chunkRes == null || chunkRes.isFailure) {
+                                if (idx > 0) {
+                                    cloudRepo.deleteMediaChunksForMessage(famId, statusId, idx, currentUserId)
+                                }
                                 _mediaTransferProgress.value = _mediaTransferProgress.value - statusId
                                 _statusPublishState.value = StatusPublishUiState.Error(
                                     friendlyPublishError(chunkRes?.exceptionOrNull(), isTimeout = chunkRes == null)
@@ -5031,6 +5084,9 @@ class FamilyViewModel(
                         _statusPublishState.value = StatusPublishUiState.Publishing(StatusComposerMode.VIDEO, 1f)
                         true
                     } else {
+                        if (chunks.isNotEmpty()) {
+                            cloudRepo.deleteMediaChunksForMessage(famId, statusId, chunks.size, currentUserId)
+                        }
                         _statusPublishState.value = StatusPublishUiState.Error(
                             friendlyPublishError(res?.exceptionOrNull(), isTimeout = res == null)
                         )
@@ -5183,10 +5239,35 @@ class FamilyViewModel(
         }
     }
 
+    private fun resolveStatusAudienceMemberUids(visibleToMemberIds: List<String>?): List<String> {
+        val baseUids = currentMemberUids()
+        if (visibleToMemberIds == null) return baseUids
+        val distinctIds = visibleToMemberIds.distinct()
+        if (distinctIds.isEmpty()) return listOf(currentUserId)
+        val selectedMembers = distinctIds.mapNotNull { mId -> members.value.find { it.id == mId } }
+        return if (
+            selectedMembers.size == distinctIds.size &&
+            selectedMembers.all { it.linkedAuthUid.isNotBlank() }
+        ) {
+            (listOf(currentUserId) + selectedMembers.map { it.linkedAuthUid }).distinct()
+        } else {
+            baseUids
+        }
+    }
+
     fun deleteStatus(statusId: String) {
         val famId = _activeFamilyId.value ?: return
+        val existingStatus = statuses.value.find { it.id == statusId }
         viewModelScope.launch {
             VideoMediaHelper.deleteCachedVideoFile(appContext, statusId, "estado_${statusId}.mp4")
+            if (existingStatus != null && (existingStatus.chunkCount > 0 || existingStatus.isVideo)) {
+                cloudRepo.deleteMediaChunksForMessage(
+                    familyId = famId,
+                    messageId = statusId,
+                    totalChunks = existingStatus.chunkCount,
+                    callerUid = currentUserId
+                )
+            }
             cloudRepo.deleteStatus(famId, statusId)
             showMessage("Estado eliminado")
         }
@@ -5258,6 +5339,10 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
         if (source.type == MessageType.DELETED) return
+        if (isDirectPartnerBlocked(targetChatId)) {
+            showMessage("Desbloquea este contacto para reenviar mensajes")
+            return
+        }
         val originalSender = members.value.find { it.id == source.senderId }?.name ?: "Familiar"
         val cleanPollJson = if (source.type == MessageType.POLL) {
             val resetOpts = JsonHelpers.decodePollOptions(source.pollOptionsJson)
@@ -5293,6 +5378,7 @@ class FamilyViewModel(
             authorUid = currentUserId
         )
         viewModelScope.launch {
+            var uploadedChunksCount = 0
             if (source.chunkCount > 0) {
                 val chunksRes = cloudRepo.fetchMediaChunks(
                     familyId = famId,
@@ -5300,31 +5386,45 @@ class FamilyViewModel(
                     totalChunks = source.chunkCount,
                     callerUid = currentUserId
                 )
-                chunksRes.onSuccess { fullData ->
-                    val newChunks = DocumentMediaHelper.splitIntoChunks(fullData)
-                    val uids = currentMemberUids()
-                    newChunks.forEachIndexed { idx, chunkStr ->
-                        cloudRepo.uploadMediaChunk(
-                            familyId = famId,
-                            chunk = MediaChunkEntity(
-                                id = "${msgId}_c$idx",
-                                messageId = msgId,
-                                chunkIndex = idx,
-                                totalChunks = newChunks.size,
-                                data = chunkStr,
-                                authorUid = currentUserId
-                            ),
-                            memberUids = uids,
-                            callerUid = currentUserId
-                        )
+                val fullData = chunksRes.getOrElse {
+                    showMessage("No se pudo descargar el contenido multimedia para reenviar")
+                    return@launch
+                }
+                val newChunks = DocumentMediaHelper.splitIntoChunks(fullData)
+                val uids = currentMemberUids()
+                for ((idx, chunkStr) in newChunks.withIndex()) {
+                    val chunkRes = cloudRepo.uploadMediaChunk(
+                        familyId = famId,
+                        chunk = MediaChunkEntity(
+                            id = "${msgId}_c$idx",
+                            messageId = msgId,
+                            chunkIndex = idx,
+                            totalChunks = newChunks.size,
+                            data = chunkStr,
+                            authorUid = currentUserId
+                        ),
+                        memberUids = uids,
+                        callerUid = currentUserId
+                    )
+                    if (chunkRes.isFailure) {
+                        if (uploadedChunksCount > 0) {
+                            cloudRepo.deleteMediaChunksForMessage(famId, msgId, uploadedChunksCount, currentUserId)
+                        }
+                        showMessage("Error al copiar los datos multimedia del mensaje reenviado")
+                        return@launch
                     }
+                    uploadedChunksCount++
                 }
             }
-            val res = cloudRepo.createMessage(famId, forwarded, currentMemberUids(), currentUserId)
+            val finalMsg = if (uploadedChunksCount > 0) forwarded.copy(chunkCount = uploadedChunksCount) else forwarded
+            val res = cloudRepo.createMessage(famId, finalMsg, currentMemberUids(), currentUserId)
             if (res.isSuccess) {
                 markDeliveredIfRecipientOnline(famId, targetChatId, msgId, currentId)
                 showMessage("Mensaje reenviado")
             } else {
+                if (uploadedChunksCount > 0) {
+                    cloudRepo.deleteMediaChunksForMessage(famId, msgId, uploadedChunksCount, currentUserId)
+                }
                 showMessage("No se pudo reenviar el mensaje")
             }
         }
@@ -5343,8 +5443,13 @@ class FamilyViewModel(
     }
 
     companion object {
-        fun matchesSwitchKey(entered: String, activeSwitchPin: String): Boolean =
-            activeSwitchPin.length == 4 && entered == activeSwitchPin
+        fun matchesSwitchKey(entered: String, activeSwitchPin: String): Boolean = when {
+            PreferencesManager.isSaltedPinHash(activeSwitchPin) ->
+                PreferencesManager.verifyPinAgainstSaltedHash(entered, activeSwitchPin)
+            activeSwitchPin.length == 4 && activeSwitchPin.all(Char::isDigit) ->
+                PreferencesManager.constantTimePinEquals(entered, activeSwitchPin)
+            else -> false
+        }
 
         fun filterPendingStatusBatchRequests(
             requests: List<StatusPublishRequest>,

@@ -197,11 +197,16 @@ fun FamilyStatusStrip(
     onOpenMemberStatuses: (MemberStatusGroup) -> Unit
 ) {
     val membersMap = remember(allMembers) { allMembers.associateBy { it.id } }
-    val myStatuses = remember(statuses, activeMember.id) {
-        statuses.filter { it.memberId == activeMember.id }
+    val visibleStatuses = remember(statuses, activeMember.id) {
+        statuses.filter { st ->
+            com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, activeMember.id)
+        }
     }
-    val otherGroups = remember(statuses, membersMap, activeMember.id) {
-        statuses
+    val myStatuses = remember(visibleStatuses, activeMember.id) {
+        visibleStatuses.filter { it.memberId == activeMember.id }
+    }
+    val otherGroups = remember(visibleStatuses, membersMap, activeMember.id) {
+        visibleStatuses
             .filter { it.memberId != activeMember.id }
             .groupBy { it.memberId }
             .mapNotNull { (memberId, list) ->
@@ -606,7 +611,17 @@ fun StatusViewerDialog(
                         }
                     }
                 }
-                mp.setOnErrorListener { _, _, _ -> true }
+                mp.setOnErrorListener { failedMp, _, _ ->
+                    if (statusMusicPlayer === failedMp) {
+                        statusMusicPlayer = null
+                        isStatusMusicPrepared = false
+                    }
+                    runCatching {
+                        failedMp.reset()
+                        failedMp.release()
+                    }
+                    true
+                }
                 mp.prepareAsync()
             }.onFailure {
                 runCatching { mp.release() }

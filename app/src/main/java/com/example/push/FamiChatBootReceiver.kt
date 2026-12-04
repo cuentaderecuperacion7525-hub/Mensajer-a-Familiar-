@@ -3,12 +3,14 @@ package com.example.push
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -68,6 +70,10 @@ class FamiChatBootReceiver : BroadcastReceiver() {
                     FamiChatRealtimeService.stop(appContext)
                     FamiChatNotificationHelper.cancelRealtimeReactivationNotification(appContext)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e("FamiChatBootReceiver", "Boot restore failed", t)
             } finally {
                 pendingResult.finish()
             }

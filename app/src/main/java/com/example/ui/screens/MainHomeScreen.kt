@@ -319,10 +319,15 @@ fun MainHomeScreen(
         }
     )
 
-    val viewingStatusGroup = remember(viewingStatusMemberId, statuses, allMembers) {
+    val viewingStatusGroup = remember(viewingStatusMemberId, statuses, allMembers, activeMember.id) {
         val targetId = viewingStatusMemberId ?: return@remember null
         val member = allMembers.find { it.id == targetId } ?: return@remember null
-        val list = statuses.filter { it.memberId == targetId }.sortedBy { it.createdAt }
+        val list = statuses
+            .filter {
+                it.memberId == targetId &&
+                    com.example.util.StatusEditorCodec.isStatusVisibleToMember(it, activeMember.id)
+            }
+            .sortedBy { it.createdAt }
         if (list.isEmpty()) null else MemberStatusGroup(member, list, hasUnviewed = false)
     }
 

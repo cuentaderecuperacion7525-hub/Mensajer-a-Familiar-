@@ -995,8 +995,218 @@ test("Non-admin family member cannot escalate isAdmin, delete members, or delete
   );
 });
 
+test("Salted SHA-256 PIN hashes are accepted while malformed hashes are rejected", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const validSalt = "0123456789abcdef0123456789abcdef";
+  const validHash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+  const saltedPin = `${validSalt}:${validHash}`;
 
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").update({
+      masterPin: saltedPin,
+      switchPin: saltedPin,
+      updatedAt: serverTs(),
+    })
+  );
 
+  await assertFails(
+    aliceDb.collection("families").doc("fam_1").update({
+      masterPin: "not-a-valid-hash",
+      updatedAt: serverTs(),
+    })
+  );
+});
 
+test("Claimed non-admin member profile cannot be hijacked by another non-admin; non-author cannot tamper message payload or non-poll pollOptions", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
 
+  await assertSucceeds(bobDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(BOB_UID), updatedAt: serverTs() }));
+  await assertSucceeds(carolDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(CAROL_ADMIN_UID), updatedAt: serverTs() }));
 
+  // Unclaimed non-admin profile can be claimed by Bob once
+  const bobMemberRef = aliceDb.collection("families").doc("fam_1").collection("members").doc("member_bob");
+  await assertSucceeds(
+    bobMemberRef.set({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_ADMIN_UID],
+      authorUid: ALICE_UID,
+      name: "Bob",
+      roleLabel: "Hijo",
+      isAdmin: false,
+      avatarColorHex: "#1A73E8",
+      avatarEmoji: "🧑🏽",
+      isOnline: false,
+      lastSeenText: "Desconectado",
+      liveStatus: "LAST_SEEN",
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Carol (another non-admin) CANNOT overwrite Bob's claimed profile or hijack linkedAuthUid
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      linkedAuthUid: CAROL_ADMIN_UID,
+      name: "Hijacked",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Non-author cannot overwrite pollOptions on TEXT message or edit mediaData
+  const docMsgRef = aliceDb.collection("families").doc("fam_1").collection("messages").doc("msg_protected");
+  await assertSucceeds(
+    docMsgRef.set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      chatId: "chat_familia",
+      senderId: "member_papa",
+      text: "Original",
+      type: "TEXT",
+      status: "SENT",
+      timestamp: Date.now(),
+      isEdited: false,
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_protected").update({
+      mediaData: "data:text/plain;base64,hack",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_protected").update({
+      pollOptions: ["Option Hack"],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Non-author CAN vote on an actual POLL message
+  const pollRef = aliceDb.collection("families").doc("fam_1").collection("messages").doc("msg_poll_1");
+  await assertSucceeds(
+    pollRef.set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      chatId: "chat_familia",
+      senderId: "member_papa",
+      text: "¿Pizza o Tacos?",
+      type: "POLL",
+      status: "SENT",
+      timestamp: Date.now(),
+      isEdited: false,
+      pollQuestion: "¿Pizza o Tacos?",
+      pollOptions: ["opt_1|Pizza|", "opt_2|Tacos|"],
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("messages").doc("msg_poll_1").update({
+      pollOptions: ["opt_1|Pizza|member_bob", "opt_2|Tacos|"],
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+test("Private status (isAudienceRestricted=true) blocks uninvited family member get and joining member sync", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
+
+  await assertSucceeds(bobDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(BOB_UID), updatedAt: serverTs() }));
+  await assertSucceeds(carolDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(CAROL_ADMIN_UID), updatedAt: serverTs() }));
+
+  const now = Date.now();
+  const privStatusRef = aliceDb.collection("families").doc("fam_1").collection("statuses").doc("st_priv_1");
+  await assertSucceeds(
+    privStatusRef.set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      memberId: "member_papa",
+      text: "Solo para Bob",
+      backgroundHex: "#128C7E",
+      timestamp: now,
+      expiresAt: now + 86400000,
+      viewedByMemberIds: ["member_papa"],
+      isAudienceRestricted: true,
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Invited Bob can read and mark viewed
+  await assertSucceeds(bobDb.collection("families").doc("fam_1").collection("statuses").doc("st_priv_1").get());
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("statuses").doc("st_priv_1").update({
+      viewedByMemberIds: arrayUnion("member_bob"),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Uninvited Carol cannot read or self-sync into memberUids
+  await assertFails(carolDb.collection("families").doc("fam_1").collection("statuses").doc("st_priv_1").get());
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("statuses").doc("st_priv_1").update({
+      memberUids: arrayUnion(CAROL_ADMIN_UID),
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+test("Calls enforce participantUids on signaling updates while allowing non-participant reading", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
+
+  await assertSucceeds(bobDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(BOB_UID), updatedAt: serverTs() }));
+  await assertSucceeds(carolDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(CAROL_ADMIN_UID), updatedAt: serverTs() }));
+
+  const callRef = aliceDb.collection("families").doc("fam_1").collection("calls").doc("call_scoped");
+  await assertSucceeds(
+    callRef.set({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_ADMIN_UID],
+      authorUid: ALICE_UID,
+      chatId: "chat_familia",
+      title: "Llamada con Bob",
+      callerMemberId: "member_papa",
+      targetMemberIds: ["member_bob"],
+      participantUids: [ALICE_UID, BOB_UID],
+      avatarColorHex: "#1A73E8",
+      avatarEmoji: "📞",
+      callType: "VOICE",
+      callStatus: "RINGING",
+      direction: "OUTGOING",
+      durationSec: 0,
+      timestamp: Date.now(),
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Carol (not in participantUids and not admin) cannot hijack call signaling
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("calls").doc("call_scoped").update({
+      callStatus: "DECLINED",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Target participant Bob can accept/answer call
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("calls").doc("call_scoped").update({
+      callStatus: "CONNECTED",
+      answerSdp: "v=0\r\n",
+      connectedAt: Date.now(),
+      updatedAt: serverTs(),
+    })
+  );
+});

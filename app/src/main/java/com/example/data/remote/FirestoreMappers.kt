@@ -295,6 +295,7 @@ internal object FirestoreMappers {
         val signal = runCatching { CallSignalStatus.valueOf(doc.getString("callStatus") ?: "ENDED") }.getOrDefault(CallSignalStatus.ENDED)
         val dir = runCatching { CallDirection.valueOf(doc.getString("direction") ?: "OUTGOING") }.getOrDefault(CallDirection.OUTGOING)
         val targets = (doc.get("targetMemberIds") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val participantUids = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
         return CallRecordEntity(
             id = doc.id,
             chatId = doc.getString("chatId") ?: "",
@@ -311,7 +312,8 @@ internal object FirestoreMappers {
             connectedAt = doc.getLong("connectedAt") ?: 0L,
             offerSdp = doc.getString("offerSdp"),
             answerSdp = doc.getString("answerSdp"),
-            authorUid = doc.getString("authorUid") ?: ""
+            authorUid = doc.getString("authorUid") ?: "",
+            participantUids = participantUids
         )
     }
 
@@ -329,6 +331,7 @@ internal object FirestoreMappers {
             "title" to call.title.take(60),
             "callerMemberId" to call.callerId,
             "targetMemberIds" to targets,
+            "participantUids" to call.participantUids.takeIf { it.isNotEmpty() }?.take(25),
             "avatarColorHex" to call.avatarColorHex.take(16),
             "avatarEmoji" to call.avatarEmoji.take(16),
             "callType" to call.callType.name,
@@ -494,6 +497,7 @@ internal object FirestoreMappers {
             "timestamp" to status.createdAt,
             "expiresAt" to status.expiresAt,
             "viewedByMemberIds" to viewed,
+            "isAudienceRestricted" to (status.visibleToMemberIds != null),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isCreate) map["createdAt"] = FieldValue.serverTimestamp()

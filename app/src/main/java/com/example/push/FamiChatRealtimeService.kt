@@ -190,6 +190,7 @@ class FamiChatRealtimeService : Service() {
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
                         if (participants.contains(meId) &&
                             msg.senderId != meId &&
+                            !blockedIds.contains(msg.senderId) &&
                             msg.type != MessageType.DELETED &&
                             msg.status == MessageStatus.SENT &&
                             deliveredAttemptedIds.add(msg.id)
@@ -243,8 +244,14 @@ class FamiChatRealtimeService : Service() {
                         val senderName = memberMap[msg.senderId]?.name ?: "Familiar"
                         val chatTitle = if (chat.type == ChatType.GROUP) chat.title else senderName
                         val body = when (msg.type) {
-                            MessageType.IMAGE -> if (msg.text.isNotBlank()) "📷 ${msg.text}" else "📷 Foto"
-                            MessageType.VIDEO -> if (msg.text.isNotBlank()) "🎬 ${msg.text}" else "🎬 Video"
+                            MessageType.IMAGE -> {
+                                val caption = MessageFormatter.stripMarkdownForPreview(msg.text)
+                                if (caption.isNotBlank()) "📷 $caption" else "📷 Foto"
+                            }
+                            MessageType.VIDEO -> {
+                                val caption = MessageFormatter.stripMarkdownForPreview(msg.text)
+                                if (caption.isNotBlank()) "🎬 $caption" else "🎬 Video"
+                            }
                             MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(msg.voiceDurationSec)})"
                             MessageType.LOCATION -> "📍 ${msg.locationName ?: "Ubicación"}"
                             MessageType.DOCUMENT -> "📄 ${msg.fileName ?: "Documento"}"

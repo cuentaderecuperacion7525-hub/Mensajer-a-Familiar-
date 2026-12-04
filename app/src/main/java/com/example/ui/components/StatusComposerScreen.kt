@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import android.Manifest
 import android.app.Activity
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -166,63 +165,6 @@ private class CaptureStatusVideoContract(
 private fun isPermissionGranted(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-private fun hasFullPhotoAccess(context: Context): Boolean = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-        isPermissionGranted(context, Manifest.permission.READ_MEDIA_IMAGES)
-    else ->
-        isPermissionGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
-}
-
-private fun hasFullVideoAccess(context: Context): Boolean = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-        isPermissionGranted(context, Manifest.permission.READ_MEDIA_VIDEO)
-    else ->
-        isPermissionGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
-}
-
-private fun hasPhotoGalleryAccess(context: Context): Boolean = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-        hasFullPhotoAccess(context) ||
-            isPermissionGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-    else ->
-        hasFullPhotoAccess(context)
-}
-
-private fun hasVideoGalleryAccess(context: Context): Boolean = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-        hasFullVideoAccess(context) ||
-            isPermissionGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-    else ->
-        hasFullVideoAccess(context)
-}
-
-private fun hasPartialMediaAccess(context: Context, isVideo: Boolean): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-    val hasFull = if (isVideo) hasFullVideoAccess(context) else hasFullPhotoAccess(context)
-    return !hasFull &&
-        isPermissionGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-}
-
-private fun requiredGalleryPermissions(): Array<String> = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-        arrayOf(
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-        )
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-    else ->
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-}
-
-private fun primaryGalleryPermission(isVideo: Boolean): String = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-        if (isVideo) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_MEDIA_IMAGES
-    else ->
-        Manifest.permission.READ_EXTERNAL_STORAGE
-}
-
 @Composable
 fun StatusComposerScreen(
     publishState: StatusPublishUiState,
@@ -283,14 +225,6 @@ fun StatusComposerScreen(
     var mediaStorePhotos by remember { mutableStateOf<List<LocalGalleryMediaItem>>(emptyList()) }
     var mediaStoreVideos by remember { mutableStateOf<List<LocalGalleryMediaItem>>(emptyList()) }
 
-    var photoAccessGranted by remember { mutableStateOf(hasPhotoGalleryAccess(context)) }
-    var videoAccessGranted by remember { mutableStateOf(hasVideoGalleryAccess(context)) }
-    var partialPhotoAccess by remember { mutableStateOf(hasPartialMediaAccess(context, isVideo = false)) }
-    var partialVideoAccess by remember { mutableStateOf(hasPartialMediaAccess(context, isVideo = true)) }
-    var hasPromptedPhotoPermission by rememberSaveable { mutableStateOf(false) }
-    var hasPromptedVideoPermission by rememberSaveable { mutableStateOf(false) }
-    var manualPermissionIsVideo by remember { mutableStateOf<Boolean?>(null) }
-    var hadRationaleBeforeManualRequest by remember { mutableStateOf(false) }
     var hadCameraRationaleBeforeRequest by remember { mutableStateOf(false) }
     var galleryRefreshTick by remember { mutableIntStateOf(0) }
 
@@ -302,10 +236,6 @@ fun StatusComposerScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                photoAccessGranted = hasPhotoGalleryAccess(context)
-                videoAccessGranted = hasVideoGalleryAccess(context)
-                partialPhotoAccess = hasPartialMediaAccess(context, isVideo = false)
-                partialVideoAccess = hasPartialMediaAccess(context, isVideo = true)
                 if (inlineWarningOpensSettings && isPermissionGranted(context, Manifest.permission.CAMERA)) {
                     inlineWarningMsg = null
                     inlineWarningOpensSettings = false
@@ -317,53 +247,6 @@ fun StatusComposerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val galleryPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        val prevIsVideo = manualPermissionIsVideo
-        manualPermissionIsVideo = null
-        photoAccessGranted = hasPhotoGalleryAccess(context)
-        videoAccessGranted = hasVideoGalleryAccess(context)
-        partialPhotoAccess = hasPartialMediaAccess(context, isVideo = false)
-        partialVideoAccess = hasPartialMediaAccess(context, isVideo = true)
-        galleryRefreshTick++
-
-        if (prevIsVideo != null) {
-            val grantedNow = if (prevIsVideo) videoAccessGranted else photoAccessGranted
-            if (!grantedNow) {
-                val activity = context as? Activity
-                val primaryPerm = primaryGalleryPermission(prevIsVideo)
-                val showRationaleNow = activity != null &&
-                    ActivityCompat.shouldShowRequestPermissionRationale(activity, primaryPerm)
-                if (activity != null && !hadRationaleBeforeManualRequest && !showRationaleNow) {
-                    runCatching {
-                        activity.startActivity(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null)
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun requestGalleryAccess(isVideo: Boolean, userInitiated: Boolean) {
-        if (userInitiated) {
-            val activity = context as? Activity
-            val primaryPerm = primaryGalleryPermission(isVideo)
-            hadRationaleBeforeManualRequest = activity != null &&
-                ActivityCompat.shouldShowRequestPermissionRationale(activity, primaryPerm)
-            manualPermissionIsVideo = isVideo
-        } else {
-            manualPermissionIsVideo = null
-        }
-        runCatching {
-            galleryPermissionLauncher.launch(requiredGalleryPermissions())
-        }
-    }
-
     LaunchedEffect(inlineWarningMsg, inlineWarningOpensSettings) {
         if (inlineWarningMsg != null) {
             delay(if (inlineWarningOpensSettings) 5500L else 2800L)
@@ -372,35 +255,18 @@ fun StatusComposerScreen(
         }
     }
 
-    // Automatically request combined photo+video gallery permission & load device camera roll
-    LaunchedEffect(currentMode, photoAccessGranted, videoAccessGranted, galleryRefreshTick) {
-        photoAccessGranted = hasPhotoGalleryAccess(context)
-        videoAccessGranted = hasVideoGalleryAccess(context)
-        partialPhotoAccess = hasPartialMediaAccess(context, isVideo = false)
-        partialVideoAccess = hasPartialMediaAccess(context, isVideo = true)
-
+    // Load app-private camera photos and recorded videos cleanly without broad storage permissions
+    LaunchedEffect(currentMode, galleryRefreshTick) {
         when (currentMode) {
             StatusComposerMode.PHOTO -> {
                 val loadedPhotos = loadAppAccessiblePhotos(context)
                 if (!isActive) return@LaunchedEffect
                 mediaStorePhotos = loadedPhotos
-                val needsPrompt = !photoAccessGranted ||
-                    (!hasFullPhotoAccess(context) && loadedPhotos.isEmpty())
-                if (needsPrompt && !hasPromptedPhotoPermission) {
-                    hasPromptedPhotoPermission = true
-                    requestGalleryAccess(isVideo = false, userInitiated = false)
-                }
             }
             StatusComposerMode.VIDEO -> {
                 val loadedVideos = loadAppAccessibleVideos(context)
                 if (!isActive) return@LaunchedEffect
                 mediaStoreVideos = loadedVideos
-                val needsPrompt = !videoAccessGranted ||
-                    (!hasFullVideoAccess(context) && loadedVideos.isEmpty())
-                if (needsPrompt && !hasPromptedVideoPermission) {
-                    hasPromptedVideoPermission = true
-                    requestGalleryAccess(isVideo = true, userInitiated = false)
-                }
             }
             StatusComposerMode.TEXT -> Unit
         }
@@ -822,10 +688,7 @@ fun StatusComposerScreen(
                 MediaGalleryComposerPage(
                     isVideo = isVideoGallery,
                     items = if (isVideoGallery) combinedVideos else combinedPhotos,
-                    hasGalleryPermission = if (isVideoGallery) videoAccessGranted else photoAccessGranted,
-                    hasPartialAccess = if (isVideoGallery) partialVideoAccess else partialPhotoAccess,
                     onCloseClick = { handleBackOrClose() },
-                    onRequestPermission = { requestGalleryAccess(isVideo = isVideoGallery, userInitiated = true) },
                     onOpenPicker = {
                         appendMediaOnReturn = false
                         if (isVideoGallery) {
@@ -951,10 +814,7 @@ fun StatusComposerScreen(
 private fun MediaGalleryComposerPage(
     isVideo: Boolean,
     items: List<LocalGalleryMediaItem>,
-    hasGalleryPermission: Boolean,
-    hasPartialAccess: Boolean,
     onCloseClick: () -> Unit,
-    onRequestPermission: () -> Unit,
     onOpenPicker: () -> Unit,
     onOpenCamera: () -> Unit,
     onItemClick: (LocalGalleryMediaItem) -> Unit,
@@ -987,8 +847,6 @@ private fun MediaGalleryComposerPage(
             items
         }
     }
-
-    val showDirectCameraRoll = hasGalleryPermission && displayedItems.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -1028,12 +886,8 @@ private fun MediaGalleryComposerPage(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             if (!isVideo) {
-                                if (items.isNotEmpty() || hasGalleryPermission) {
-                                    showAlbumMenu = true
-                                } else {
-                                    onOpenPicker()
-                                }
-                            } else if (!hasGalleryPermission) {
+                                showAlbumMenu = true
+                            } else {
                                 onOpenPicker()
                             }
                         }
@@ -1124,23 +978,6 @@ private fun MediaGalleryComposerPage(
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
-                        if (hasPartialAccess) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Permitir más fotos…",
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 14.sp,
-                                        color = Color(0xFF8AB4F8)
-                                    )
-                                },
-                                onClick = {
-                                    showAlbumMenu = false
-                                    onRequestPermission()
-                                }
-                            )
-                        }
-
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1171,47 +1008,6 @@ private fun MediaGalleryComposerPage(
                 .fillMaxWidth()
                 .testTag(if (isVideo) "status_video_gallery_grid" else "status_photo_gallery_grid")
         ) {
-            if (hasPartialAccess && displayedItems.isNotEmpty()) {
-                item(key = "partial_access_banner", span = { GridItemSpan(3) }) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = GalleryTileBg,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
-                            .clickable { onRequestPermission() }
-                            .testTag("status_partial_gallery_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (isVideo) {
-                                    "Mostrando videos seleccionados"
-                                } else {
-                                    "Mostrando fotos seleccionadas"
-                                },
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.5.sp,
-                                color = Color.White.copy(alpha = 0.78f)
-                            )
-                            Text(
-                                text = "Permitir más",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF8AB4F8)
-                            )
-                        }
-                    }
-                }
-            }
-
             // Cell 0: Camera / Record
             item(key = "tile_camera") {
                 Box(
@@ -1245,45 +1041,43 @@ private fun MediaGalleryComposerPage(
                 }
             }
 
-            // Fallback System Photo Picker tile only when gallery access isn't granted or camera roll is empty
-            if (!showDirectCameraRoll) {
-                item(key = "tile_system_picker") {
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(GalleryTileBg)
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                            .clickable { onOpenPicker() }
-                            .testTag(if (isVideo) "status_pick_video_button" else "status_pick_gallery_button"),
-                        contentAlignment = Alignment.Center
+            // Always show System Photo Picker tile (zero-permission PickVisualMedia)
+            item(key = "tile_system_picker") {
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GalleryTileBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .clickable { onOpenPicker() }
+                        .testTag(if (isVideo) "status_pick_video_button" else "status_pick_gallery_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoLibrary,
-                                contentDescription = "Elegir de galería",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Text(
-                                text = if (isVideo) "Elegir video" else "Galería",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoLibrary,
+                            contentDescription = "Elegir de galería",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = if (isVideo) "Elegir video" else "Galería",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
-            // Real thumbnails (newest first) directly alongside Cámara / Grabar
+            // Recent app-captured items (newest first) alongside Cámara / Galería
             items(displayedItems, key = { it.uri.toString() }) { item ->
                 GalleryRealMediaTile(
                     item = item,
@@ -1292,67 +1086,13 @@ private fun MediaGalleryComposerPage(
                 )
             }
 
-            if (!hasGalleryPermission || (hasPartialAccess && displayedItems.isEmpty())) {
-                val partialEmpty = hasGalleryPermission && hasPartialAccess && displayedItems.isEmpty()
-                item(key = "gallery_permission_prompt", span = { GridItemSpan(3) }) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = GalleryTileBg,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 14.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = when {
-                                    partialEmpty && isVideo ->
-                                        "No hay videos en la selección actual. Permite acceso completo o selecciona videos del teléfono."
-                                    partialEmpty ->
-                                        "No hay fotos en la selección actual. Permite acceso completo o selecciona más fotos."
-                                    isVideo ->
-                                        "Permite el acceso para ver los videos del teléfono directamente aquí."
-                                    else ->
-                                        "Permite el acceso para ver el carrete de fotos del teléfono directamente aquí."
-                                },
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp,
-                                color = Color.White.copy(alpha = 0.76f),
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = onRequestPermission,
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = DialogBluePrimary,
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .testTag("status_request_gallery_permission_button")
-                            ) {
-                                Text(
-                                    text = if (isVideo) "Permitir acceso a videos" else "Permitir acceso al carrete",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (displayedItems.isEmpty()) {
+            if (displayedItems.isEmpty()) {
                 item(key = "picker_hint", span = { GridItemSpan(3) }) {
                     Text(
                         text = if (isVideo) {
-                            "No hay videos recientes. Toca «Elegir video» o «Grabar»."
+                            "Elige un video con «Elegir video» o graba uno nuevo con «Grabar»."
                         } else {
-                            "No hay fotos recientes en esta carpeta. Toca «Galería» o «Cámara»."
+                            "Elige una foto desde «Galería» o toma una nueva con «Cámara»."
                         },
                         fontFamily = InterFontFamily,
                         fontSize = 13.sp,
@@ -1621,56 +1361,7 @@ private suspend fun loadAppAccessiblePhotos(context: Context): List<LocalGallery
         val result = mutableListOf<LocalGalleryMediaItem>()
         val seen = HashSet<String>()
 
-        // 1. Device MediaStore photos (newest first, up to 240 items, grouped by album bucket)
-        runCatching {
-            val imageCollection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            }
-            val projection = arrayOf(
-                MediaStore.Images.Media._ID,
-                MediaStore.Images.Media.DATE_ADDED,
-                MediaStore.Images.Media.DATE_MODIFIED,
-                MediaStore.Images.Media.SIZE,
-                MediaStore.Images.Media.BUCKET_DISPLAY_NAME
-            )
-            context.contentResolver.query(
-                imageCollection,
-                projection,
-                null,
-                null,
-                "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                val dateCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
-                val modCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-                val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
-                val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-                while (cursor.moveToNext() && result.size < 240) {
-                    val id = cursor.getLong(idCol)
-                    val uri = ContentUris.withAppendedId(imageCollection, id)
-                    val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
-                    val dateModified = if (modCol >= 0) cursor.getLong(modCol) else 0L
-                    val effectiveDate = maxOf(dateAdded, dateModified)
-                    val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
-                    val rawBucket = if (bucketCol >= 0) cursor.getString(bucketCol) else null
-                    val bucketName = rawBucket?.trim().orEmpty().ifBlank { "Cámara" }
-                    if (seen.add(uri.toString())) {
-                        result.add(
-                            LocalGalleryMediaItem(
-                                uri = uri,
-                                dateAddedSec = effectiveDate,
-                                sizeBytes = size,
-                                bucketName = bucketName
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. App's camera photo cache (recently captured photos)
+        // App's private camera photo cache (recently captured photos)
         runCatching {
             val dir = File(context.cacheDir, "camera_photos")
             if (dir.exists()) {
@@ -1702,59 +1393,7 @@ private suspend fun loadAppAccessibleVideos(context: Context): List<LocalGallery
         val result = mutableListOf<LocalGalleryMediaItem>()
         val seen = HashSet<String>()
 
-        runCatching {
-            val videoCollection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            } else {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            }
-            val projection = arrayOf(
-                MediaStore.Video.Media._ID,
-                MediaStore.Video.Media.DATE_ADDED,
-                MediaStore.Video.Media.DATE_MODIFIED,
-                MediaStore.Video.Media.DURATION,
-                MediaStore.Video.Media.SIZE
-            )
-            context.contentResolver.query(
-                videoCollection,
-                projection,
-                null,
-                null,
-                "${MediaStore.Video.Media.DATE_MODIFIED} DESC, ${MediaStore.Video.Media._ID} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val dateCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
-                val modCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
-                val durCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
-                val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
-                while (cursor.moveToNext() && result.size < 120) {
-                    val id = cursor.getLong(idCol)
-                    val uri = ContentUris.withAppendedId(videoCollection, id)
-                    val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
-                    val dateModified = if (modCol >= 0) cursor.getLong(modCol) else 0L
-                    val effectiveDate = maxOf(dateAdded, dateModified)
-                    val durMs = if (durCol >= 0) cursor.getLong(durCol) else 0L
-                    val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
-                    val durSec = if (durMs > 0L) (durMs / 1000L).toInt().coerceAtLeast(1) else 0
-                    if (seen.add(uri.toString())) {
-                        val overSize = size > VideoMediaHelper.MAX_VIDEO_BYTES
-                        val overDuration = !VideoMediaHelper.isStatusVideoDurationAllowed(durSec)
-                        result.add(
-                            LocalGalleryMediaItem(
-                                uri = uri,
-                                dateAddedSec = effectiveDate,
-                                durationSec = durSec,
-                                sizeBytes = size,
-                                isOverLimit = overSize || overDuration,
-                                isOverDurationLimit = overDuration
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        // App's recorded camera videos cache (excluding assembled playback cache entries)
+        // App's private recorded camera videos cache (excluding assembled playback cache entries)
         runCatching {
             val dir = File(context.cacheDir, "videos_cache")
             if (dir.exists()) {

@@ -385,13 +385,24 @@ class MainActivity : ComponentActivity() {
                 }
             ) {
                 var signedInOverride by remember { mutableStateOf<FirebaseUser?>(null) }
+                var isExplicitSignedOut by remember { mutableStateOf(false) }
                 val signedInUser = currentUser ?: signedInOverride
+                LaunchedEffect(signedInUser?.uid) {
+                    if (signedInUser != null) {
+                        isExplicitSignedOut = false
+                    }
+                }
                 if (signedInUser == null) {
-                    var isAuthLoading by remember { mutableStateOf(true) }
+                    var isAuthLoading by remember { mutableStateOf(!isExplicitSignedOut) }
                     var authError by remember { mutableStateOf<String?>(null) }
                     var authRetryTick by remember { mutableStateOf(0) }
 
-                    LaunchedEffect(authRetryTick) {
+                    LaunchedEffect(authRetryTick, isExplicitSignedOut) {
+                        if (isExplicitSignedOut) {
+                            isAuthLoading = false
+                            isStartupReadyForSplash = true
+                            return@LaunchedEffect
+                        }
                         isAuthLoading = true
                         authError = null
                         try {
@@ -421,7 +432,8 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier.padding(horizontal = 24.dp)
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_famichat_logo),
@@ -429,11 +441,24 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.size(72.dp)
                                 )
                                 Text(
-                                    text = authError ?: "No se pudo conectar",
-                                    color = MaterialTheme.colorScheme.error
+                                    text = if (isExplicitSignedOut) {
+                                        "Cerraste sesión en este dispositivo."
+                                    } else {
+                                        authError ?: "No se pudo conectar"
+                                    },
+                                    color = if (isExplicitSignedOut) {
+                                        MaterialTheme.colorScheme.onBackground
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    }
                                 )
-                                Button(onClick = { authRetryTick++ }) {
-                                    Text("Reintentar")
+                                Button(
+                                    onClick = {
+                                        isExplicitSignedOut = false
+                                        authRetryTick++
+                                    }
+                                ) {
+                                    Text(if (isExplicitSignedOut) "Volver a conectar" else "Reintentar")
                                 }
                             }
                         }
@@ -482,8 +507,9 @@ class MainActivity : ComponentActivity() {
                             isStartupReadyForSplash = true
                         },
                         onSignOutGoogle = {
+                            isExplicitSignedOut = true
+                            signedInOverride = null
                             scope.launch {
-                                signedInOverride = null
                                 prefs.setActiveMemberId(null)
                                 prefs.setActiveFamilyId(null)
                                 GoogleAuthHelper.signOut(appContext)
@@ -787,9 +813,11 @@ fun FamiChatApp(
         }
     }
 
-    LaunchedEffect(pendingNotificationChatId, activeMember?.id, chatPreviews.size) {
+    val hasPendingNotificationChat = pendingNotificationChatId != null &&
+        chatPreviews.any { it.chat.id == pendingNotificationChatId }
+    LaunchedEffect(pendingNotificationChatId, activeMember?.id, hasPendingNotificationChat) {
         val targetChatId = pendingNotificationChatId ?: return@LaunchedEffect
-        if (activeMember != null && chatPreviews.any { it.chat.id == targetChatId }) {
+        if (activeMember != null && hasPendingNotificationChat) {
             vm.selectTab(MainTab.CHATS)
             vm.openChat(targetChatId)
             navController.navigate(Routes.chat(targetChatId)) {
@@ -1335,35 +1363,41 @@ fun FamiChatApp(
             }
 
             composable(Routes.ADMIN) {
-                AdminPanelScreen(
-                    members = members,
-                    chats = rawChats,
-                    currentMemberId = activeMember?.id,
-                    familyName = activeFamily?.name.orEmpty(),
-                    inviteCode = activeFamily?.inviteCode.orEmpty(),
-                    currentMasterPin = masterPin,
-                    currentSwitchPin = switchPin,
-                    currentUpdateRepo = updateRepoSlug,
-                    onBack = { safePopBack(Routes.ADMIN) },
-                    onSaveMember = vm::saveFamilyMember,
-                    onDeleteMember = vm::deleteFamilyMember,
-                    onSaveGroup = vm::saveGroup,
-                    onDeleteGroup = vm::deleteGroup,
-                    onUpdateMasterPin = vm::updateMasterPin,
-                    onUpdateSwitchPin = vm::updateSwitchPin,
-                    onUpdateRepoSlug = { vm.saveUpdateRepoSlug(it, triggerCheck = false) },
-                    onChangeFamilySpace = vm::clearActiveFamilySpace,
-                    onReleaseMemberDevice = vm::releaseMemberDevice,
-                    onVerifyMasterPin = vm::verifyPin
-                )
+                if (activeMember?.isAdmin != true) {
+                    LaunchedEffect(activeMember?.id) {
+                        safePopBack(Routes.ADMIN)
+                    }
+                } else {
+                    AdminPanelScreen(
+                        members = members,
+                        chats = rawChats,
+                        currentMemberId = activeMember?.id,
+                        familyName = activeFamily?.name.orEmpty(),
+                        inviteCode = activeFamily?.inviteCode.orEmpty(),
+                        currentMasterPin = masterPin,
+                        currentSwitchPin = switchPin,
+                        currentUpdateRepo = updateRepoSlug,
+                        onBack = { safePopBack(Routes.ADMIN) },
+                        onSaveMember = vm::saveFamilyMember,
+                        onDeleteMember = vm::deleteFamilyMember,
+                        onSaveGroup = vm::saveGroup,
+                        onDeleteGroup = vm::deleteGroup,
+                        onUpdateMasterPin = vm::updateMasterPin,
+                        onUpdateSwitchPin = vm::updateSwitchPin,
+                        onUpdateRepoSlug = { vm.saveUpdateRepoSlug(it, triggerCheck = false) },
+                        onChangeFamilySpace = vm::clearActiveFamilySpace,
+                        onReleaseMemberDevice = vm::releaseMemberDevice,
+                        onVerifyMasterPin = vm::verifyPin
+                    )
+                }
             }
         }
 
         pendingProtectedMember?.let { protectedMember ->
             PinVerificationDialog(
                 title = "Contraseña de ${protectedMember.name}",
-                subtitle = "Ingresa el PIN de ${masterPin.length} dígitos para entrar",
-                pinLength = masterPin.length,
+                subtitle = "Ingresa el PIN de 4 dígitos para entrar",
+                pinLength = 4,
                 lockoutSecondsRemaining = pinLockoutRemainingSec,
                 onVerify = vm::verifyPin,
                 onSuccess = {
@@ -1383,8 +1417,8 @@ fun FamiChatApp(
         if (showSwitchKeyDialog) {
             PinVerificationDialog(
                 title = "Cambiar de perfil (Switch)",
-                subtitle = "Ingresa la clave de ${switchPin.length} dígitos autorizada por el administrador",
-                pinLength = switchPin.length,
+                subtitle = "Ingresa la clave de 4 dígitos autorizada por el administrador",
+                pinLength = 4,
                 lockoutSecondsRemaining = pinLockoutRemainingSec,
                 onVerify = vm::verifySwitchKey,
                 onSuccess = {

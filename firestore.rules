@@ -25,7 +25,10 @@ service cloud.firestore {
     }
 
     function isValidPin(pin) {
-      return pin is string && pin.size() == 4 && pin.matches('^[0-9]{4}$');
+      return pin is string && (
+        (pin.size() == 4 && pin.matches('^[0-9]{4}$')) ||
+        (pin.size() == 97 && pin.matches('^[0-9a-f]{32}:[0-9a-f]{64}$'))
+      );
     }
 
     function isValidInviteCode(code) {
@@ -81,14 +84,15 @@ service cloud.firestore {
     }
 
     function isJoiningMemberSync(familyId) {
-      return isFamilyMemberByDoc(familyId) &&
+      return isSignedIn() &&
              !(request.auth.uid in existing().memberUids) &&
              request.auth.uid in incoming().memberUids &&
              incoming().memberUids.hasAll(existing().memberUids) &&
              incoming().memberUids.size() == existing().memberUids.size() + 1 &&
              incoming().authorUid == existing().authorUid &&
              incoming().createdAt == existing().createdAt &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+             isFamilyMemberByDoc(familyId);
     }
 
     // --- Validation Blueprints ---
@@ -219,6 +223,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
              isValidId(data.callerMemberId) &&
              isValidStringList(data.targetMemberIds, 25) &&
+             (!('participantUids' in data) || data.participantUids == null || isValidStringList(data.participantUids, 25)) &&
              data.avatarColorHex is string && data.avatarColorHex.size() >= 1 && data.avatarColorHex.size() <= 16 &&
              data.avatarEmoji is string && data.avatarEmoji.size() >= 1 && data.avatarEmoji.size() <= 16 &&
              data.callType in ['VOICE', 'VIDEO'] &&
@@ -299,6 +304,7 @@ service cloud.firestore {
              data.timestamp is int && data.timestamp > 0 &&
              data.expiresAt is int && data.expiresAt > data.timestamp &&
              (!('viewedByMemberIds' in data) || data.viewedByMemberIds == null || isValidStringList(data.viewedByMemberIds, 25)) &&
+             (!('isAudienceRestricted' in data) || data.isAudienceRestricted == null || data.isAudienceRestricted is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -403,7 +409,10 @@ service cloud.firestore {
                            (request.auth.uid in existing().memberUids &&
                             incoming().isAdmin == existing().isAdmin &&
                             incoming().roleLabel == existing().roleLabel &&
-                            (existing().isAdmin == false || !('linkedAuthUid' in existing()) || existing().linkedAuthUid == '' || existing().linkedAuthUid == request.auth.uid) &&
+                            (existing().linkedAuthUid == request.auth.uid ||
+                             (existing().isAdmin == false &&
+                              (!('linkedAuthUid' in existing()) || existing().linkedAuthUid == null || existing().linkedAuthUid == '') &&
+                              (!('activeDeviceId' in existing()) || existing().activeDeviceId == null || existing().activeDeviceId == ''))) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt']))
                          );
         allow delete: if isSignedIn() && isValidId(memberId) && isFamilyAdmin(familyId);
@@ -451,11 +460,14 @@ service cloud.firestore {
                          incoming().senderId == existing().senderId &&
                          incoming().createdAt == existing().createdAt && (
                            isJoiningMemberSync(familyId) ||
-                           (request.auth.uid in existing().memberUids &&
-                            ((incoming().type != 'DELETED' && incoming().text == existing().text) ||
-                             existing().authorUid == request.auth.uid ||
-                             isFamilyAdmin(familyId)) &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'text', 'type', 'status', 'replyToMessageId', 'isEdited', 'reactions', 'hiddenForMemberIds', 'readByMemberIds', 'playedByMemberIds', 'forwardedFromName', 'mediaData', 'videoThumbnailData', 'fileName', 'fileMimeType', 'fileSizeBytes', 'chunkCount', 'voiceDurationSec', 'voiceWaveform', 'locationName', 'locationAddress', 'locationLat', 'locationLng', 'locationLiveUntil', 'pollQuestion', 'pollOptions', 'updatedAt']) &&
+                           (request.auth.uid in existing().memberUids && (
+                              ((existing().authorUid == request.auth.uid || isFamilyAdmin(familyId)) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'text', 'type', 'status', 'replyToMessageId', 'isEdited', 'reactions', 'hiddenForMemberIds', 'readByMemberIds', 'playedByMemberIds', 'forwardedFromName', 'mediaData', 'videoThumbnailData', 'fileName', 'fileMimeType', 'fileSizeBytes', 'chunkCount', 'voiceDurationSec', 'voiceWaveform', 'locationName', 'locationAddress', 'locationLat', 'locationLng', 'locationLiveUntil', 'pollQuestion', 'pollOptions', 'updatedAt'])) ||
+                              (existing().type == 'POLL' && incoming().type == 'POLL' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'reactions', 'hiddenForMemberIds', 'readByMemberIds', 'playedByMemberIds', 'status', 'pollOptions', 'updatedAt'])) ||
+                              (existing().type != 'POLL' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'reactions', 'hiddenForMemberIds', 'readByMemberIds', 'playedByMemberIds', 'status', 'updatedAt']))
+                            ) &&
                             isValidMessage(incoming()))
                          );
         allow delete: if isSignedIn() && isValidId(messageId) && (existing().authorUid == request.auth.uid || isFamilyAdmin(familyId));
@@ -484,7 +496,7 @@ service cloud.firestore {
                          incoming().authorUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['memberUids', 'authorUid', 'chatId', 'title', 'callerMemberId', 'targetMemberIds', 'avatarColorHex', 'avatarEmoji', 'callType', 'callStatus', 'direction', 'durationSec', 'timestamp', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'chatId', 'title', 'callerMemberId', 'targetMemberIds', 'avatarColorHex', 'avatarEmoji', 'callType', 'callStatus', 'direction', 'durationSec', 'connectedAt', 'offerSdp', 'answerSdp', 'timestamp', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'chatId', 'title', 'callerMemberId', 'targetMemberIds', 'participantUids', 'avatarColorHex', 'avatarEmoji', 'callType', 'callStatus', 'direction', 'durationSec', 'connectedAt', 'offerSdp', 'answerSdp', 'timestamp', 'createdAt', 'updatedAt']) &&
                          isValidCallRecord(incoming()) &&
                          isFamilyMemberByDoc(familyId);
         allow update: if isSignedIn() &&
@@ -495,8 +507,9 @@ service cloud.firestore {
                          incoming().callerMemberId == existing().callerMemberId &&
                          incoming().createdAt == existing().createdAt && (
                            isJoiningMemberSync(familyId) ||
-                           // Signaling state transition only allowed while call is NOT in a terminal state
+                           // Signaling state transition only allowed while call is NOT in a terminal state and caller/target participants match
                            (request.auth.uid in existing().memberUids &&
+                            (!('participantUids' in existing()) || existing().participantUids == null || existing().participantUids.size() == 0 || request.auth.uid in existing().participantUids || existing().authorUid == request.auth.uid || isFamilyAdmin(familyId)) &&
                             !(existing().callStatus in ['ENDED', 'DECLINED', 'MISSED']) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['callStatus', 'direction', 'durationSec', 'connectedAt', 'offerSdp', 'answerSdp', 'updatedAt']))
                          );
@@ -588,14 +601,14 @@ service cloud.firestore {
       }
 
       match /statuses/{statusId} {
-        allow get: if isSignedIn() && isValidId(statusId) && (request.auth.uid in existing().memberUids || isFamilyMemberByDoc(familyId));
+        allow get: if isSignedIn() && isValidId(statusId) && (request.auth.uid in existing().memberUids || ((!('isAudienceRestricted' in existing()) || existing().isAudienceRestricted != true) && isFamilyMemberByDoc(familyId)));
         allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
         allow create: if isSignedIn() &&
                          isValidId(statusId) &&
                          incoming().authorUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['memberUids', 'authorUid', 'memberId', 'text', 'backgroundHex', 'timestamp', 'expiresAt', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'memberId', 'text', 'mediaData', 'mediaType', 'videoThumbnailData', 'videoDurationSec', 'chunkCount', 'backgroundHex', 'timestamp', 'expiresAt', 'viewedByMemberIds', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'memberId', 'text', 'mediaData', 'mediaType', 'videoThumbnailData', 'videoDurationSec', 'chunkCount', 'backgroundHex', 'timestamp', 'expiresAt', 'viewedByMemberIds', 'isAudienceRestricted', 'createdAt', 'updatedAt']) &&
                          (!('videoDurationSec' in incoming()) || incoming().videoDurationSec == null || incoming().videoDurationSec <= 30) &&
                          isValidFamilyStatus(incoming()) &&
                          isFamilyMemberByDoc(familyId);
@@ -605,7 +618,7 @@ service cloud.firestore {
                          incoming().authorUid == existing().authorUid &&
                          incoming().memberId == existing().memberId &&
                          incoming().createdAt == existing().createdAt && (
-                           isJoiningMemberSync(familyId) ||
+                           ((!('isAudienceRestricted' in existing()) || existing().isAudienceRestricted != true) && isJoiningMemberSync(familyId)) ||
                            (request.auth.uid in existing().memberUids &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'viewedByMemberIds', 'updatedAt']))
                          );

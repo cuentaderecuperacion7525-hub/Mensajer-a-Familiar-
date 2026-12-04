@@ -121,6 +121,7 @@ class FamiChatBackgroundSyncWorker(
             val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
             if (participants.contains(meId) &&
                 msg.senderId != meId &&
+                !blockedMemberIds.contains(msg.senderId) &&
                 msg.type != MessageType.DELETED &&
                 msg.status == MessageStatus.SENT
             ) {
@@ -141,8 +142,14 @@ class FamiChatBackgroundSyncWorker(
                 val senderName = memberMap[latest.senderId]?.name ?: "Familiar"
                 val chatTitle = if (chat.type == ChatType.GROUP) chat.title else senderName
                 val baseBody = when (latest.type) {
-                    MessageType.IMAGE -> if (latest.text.isNotBlank()) "📷 ${latest.text}" else "📷 Foto"
-                    MessageType.VIDEO -> if (latest.text.isNotBlank()) "🎬 ${latest.text}" else "🎬 Video"
+                    MessageType.IMAGE -> {
+                        val caption = MessageFormatter.stripMarkdownForPreview(latest.text)
+                        if (caption.isNotBlank()) "📷 $caption" else "📷 Foto"
+                    }
+                    MessageType.VIDEO -> {
+                        val caption = MessageFormatter.stripMarkdownForPreview(latest.text)
+                        if (caption.isNotBlank()) "🎬 $caption" else "🎬 Video"
+                    }
                     MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(latest.voiceDurationSec)})"
                     MessageType.LOCATION -> "📍 ${latest.locationName ?: "Ubicación"}"
                     MessageType.DOCUMENT -> "📄 ${latest.fileName ?: "Documento"}"

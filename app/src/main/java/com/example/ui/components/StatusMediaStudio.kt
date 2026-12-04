@@ -362,7 +362,15 @@ fun StatusMediaStudioScreen(
                         if (shouldPlayMusic) runCatching { ready.start() }
                     }
                 }
-                mp.setOnErrorListener { _, _, _ -> true }
+                mp.setOnErrorListener { failed, _, _ ->
+                    if (musicPreviewPlayer === failed) {
+                        musicPreviewPlayer = null
+                        musicPreparedKey = null
+                    }
+                    runCatching { failed.reset() }
+                    runCatching { failed.release() }
+                    true
+                }
                 mp.prepareAsync()
             }.onFailure {
                 runCatching { mp.release() }

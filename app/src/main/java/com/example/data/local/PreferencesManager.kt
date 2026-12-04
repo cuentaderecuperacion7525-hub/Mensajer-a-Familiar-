@@ -160,6 +160,14 @@ class PreferencesManager(private val context: Context) {
                 b.toByteArray(Charsets.UTF_8)
             )
         }
+
+        private val SALTED_PIN_REGEX = Regex("^[0-9a-f]{32}:[0-9a-f]{64}$")
+
+        fun isSaltedPinHash(value: String?): Boolean =
+            !value.isNullOrBlank() && SALTED_PIN_REGEX.matches(value)
+
+        fun isValidCloudPinOrHash(value: String?): Boolean =
+            !value.isNullOrBlank() && ((value.length == 4 && value.all(Char::isDigit)) || isSaltedPinHash(value))
     }
 
     val masterPinHashFlow: Flow<String?> = context.dataStore.data.map { prefs ->

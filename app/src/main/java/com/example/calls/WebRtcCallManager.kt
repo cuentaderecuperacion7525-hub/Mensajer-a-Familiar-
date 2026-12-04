@@ -568,7 +568,9 @@ class WebRtcCallManager(
                         .createIceServer()
                 )
             }
-            if (!turnUrls.any { it.contains("openrelay.metered.ca:443") }) {
+            val isUsingPublicOpenRelay = customTurnUrl.isBlank() ||
+                turnUrls.all { it.contains("openrelay.metered.ca", ignoreCase = true) }
+            if (isUsingPublicOpenRelay && !turnUrls.any { it.contains("openrelay.metered.ca:443") }) {
                 add(
                     PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443?transport=tcp")
                         .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)

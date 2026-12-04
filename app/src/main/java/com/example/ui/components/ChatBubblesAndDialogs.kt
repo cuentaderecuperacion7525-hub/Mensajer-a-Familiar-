@@ -103,6 +103,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -901,8 +902,16 @@ fun ChatMessageBubble(
                         }
                     }
                     MessageType.LOCATION -> {
-                        val nowMs = System.currentTimeMillis()
                         val liveUntil = message.locationLiveUntil ?: 0L
+                        var nowMs by remember(message.id, liveUntil) {
+                            mutableLongStateOf(System.currentTimeMillis())
+                        }
+                        LaunchedEffect(message.id, liveUntil) {
+                            while (liveUntil > System.currentTimeMillis()) {
+                                kotlinx.coroutines.delay(30_000L)
+                                nowMs = System.currentTimeMillis()
+                            }
+                        }
                         val isLiveActive = liveUntil > nowMs
                         val remainingMin = if (isLiveActive) {
                             ((liveUntil - nowMs + 59_999L) / 60_000L).coerceAtLeast(1L)
@@ -1978,9 +1987,17 @@ fun FullScreenVideoDialog(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+                DisposableEffect(videoFile.absolutePath) {
+                    onDispose {
+                        runCatching { videoViewRef?.stopPlayback() }
+                        videoViewRef = null
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
+                            videoViewRef = this
                             val controller = MediaController(ctx)
                             controller.setAnchorView(this)
                             setMediaController(controller)

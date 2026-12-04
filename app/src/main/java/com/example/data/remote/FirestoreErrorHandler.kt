@@ -36,32 +36,31 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = try {
-        Firebase.auth.currentUser
-    } catch (_: Exception) {
-        null
-    }
-
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
-    }
-
     val errorInfoJson = JSONObject().apply {
         put("error", rootError.message ?: rootError.toString())
         put("operationType", operationType.value)
         put("path", path)
-        put("authInfo", authInfoJson)
+        if (com.example.BuildConfig.DEBUG) {
+            val currentUser = try {
+                Firebase.auth.currentUser
+            } catch (_: Exception) {
+                null
+            }
+            val providerInfoList = currentUser?.providerData?.map { provider ->
+                JSONObject().apply {
+                    put("providerId", provider.providerId)
+                    put("email", provider.email)
+                }
+            } ?: emptyList()
+            val authInfoJson = JSONObject().apply {
+                put("userId", currentUser?.uid)
+                put("email", currentUser?.email)
+                put("emailVerified", currentUser?.isEmailVerified)
+                put("tenantId", currentUser?.tenantId)
+                put("providerInfo", JSONArray(providerInfoList))
+            }
+            put("authInfo", authInfoJson)
+        }
     }
 
     val jsonString = errorInfoJson.toString()

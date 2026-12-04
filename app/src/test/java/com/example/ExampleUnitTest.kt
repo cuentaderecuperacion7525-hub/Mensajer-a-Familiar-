@@ -967,4 +967,18 @@ class ExampleUnitTest {
       LinkPreviewHelper.extractFirstUrl("Mira http://inseguro.com o mejor https://seguro.ejemplo.com/familia.")
     )
   }
+
+  @Test
+  fun `salted switch pin matches valid code rejects wrong pin and ignores masked placeholder`() {
+    val saltedSwitch = com.example.data.local.PreferencesManager.hashPinWithSalt("4913")
+    assertTrue(com.example.data.local.PreferencesManager.isSaltedPinHash(saltedSwitch))
+    assertTrue(com.example.data.local.PreferencesManager.isValidCloudPinOrHash(saltedSwitch))
+    assertTrue(com.example.data.local.PreferencesManager.isValidCloudPinOrHash("4913"))
+    assertFalse(com.example.data.local.PreferencesManager.isValidCloudPinOrHash("••••"))
+    assertFalse(com.example.data.local.PreferencesManager.isValidCloudPinOrHash("123"))
+
+    assertTrue(com.example.ui.viewmodel.FamilyViewModel.matchesSwitchKey(entered = "4913", activeSwitchPin = saltedSwitch))
+    assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesSwitchKey(entered = "0000", activeSwitchPin = saltedSwitch))
+    assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesSwitchKey(entered = "••••", activeSwitchPin = "••••"))
+  }
 }
