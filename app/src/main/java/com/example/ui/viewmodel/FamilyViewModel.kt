@@ -3008,18 +3008,40 @@ class FamilyViewModel(
             .take(500)
         val existingForGuard = existingId?.let { targetId -> rawMembers.value.find { it.id == targetId } }
         val isOwner = isCallerFamilyOwner()
-        if (existingForGuard != null && !MemberVisibilityHelper.canManageMemberInAdmin(activeMember.value, existingForGuard, isOwner)) {
+        val famSnapshot = activeFamily.value
+        val activeMe = activeMember.value
+        if (existingForGuard != null && !MemberVisibilityHelper.canManageMemberInAdmin(activeMe, existingForGuard, isOwner)) {
             showMessage("Solo el administrador principal puede modificar este perfil")
             return
         }
         val requestedRestriction = if (isAdmin) "" else restrictedToMemberId.trim().take(128)
         if ((requestedRestriction.isNotEmpty() || existingForGuard?.restrictedToMemberId?.isNotBlank() == true) &&
-            activeFamily.value != null && !isOwner
+            famSnapshot != null && !isOwner
         ) {
             showMessage("Solo el administrador principal puede crear o gestionar perfiles aislados")
             return
         }
         viewModelScope.launch {
+            if (famSnapshot != null && activeMe?.isAdmin == true && currentUserId !in famSnapshot.adminUids) {
+                val expectedAdmins = computeExpectedAdminUids(famSnapshot, rawMembers.value + FamilyMemberEntity(
+                    id = activeMe.id,
+                    name = activeMe.name,
+                    roleLabel = activeMe.roleLabel,
+                    isAdmin = true,
+                    avatarColorHex = activeMe.avatarColorHex,
+                    avatarEmoji = activeMe.avatarEmoji,
+                    linkedAuthUid = currentUserId
+                ))
+                runCatching {
+                    cloudRepo.updateFamilySettings(
+                        famId,
+                        mapOf(
+                            "adminUids" to expectedAdmins,
+                            "memberUids" to (famSnapshot.memberUids + currentUserId).distinct().take(500)
+                        )
+                    )
+                }
+            }
             val isCreate = existingId == null
             val id = existingId ?: "member_${UUID.randomUUID().toString().replace("-", "").take(8)}"
             val existing = rawMembers.value.find { it.id == id }

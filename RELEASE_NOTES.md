@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.15
+- Auto-sincronización instantánea de permisos administrativos en Firestore:
+  - Al crear o editar un perfil en el Panel de Administración, si tu cuenta activa tiene privilegios de administrador pero su UID anónimo aún no estaba registrado en la lista `adminUids` de la familia en la nube, la aplicación lo actualiza y sincroniza al instante antes de guardar el nuevo miembro, evitando cualquier rechazo por permisos.
+
 ## 2.9.14
 - Diagnóstico directo de permisos administrativos en la nube:
   - En Ajustes → Diagnóstico → Ver detalles técnicos ahora puedes ver tu UID de sesión, comprobar si coincide con el propietario (`ownerUid`) o `adminUids` en Firestore y copiar tu UID con un toque.
