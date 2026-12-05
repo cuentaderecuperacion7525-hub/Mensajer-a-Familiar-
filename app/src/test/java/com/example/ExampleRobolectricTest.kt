@@ -5534,5 +5534,73 @@ class ExampleRobolectricTest {
     assertEquals("Tío Carlos", savedName)
     assertEquals("m_jose", savedRestriction)
   }
+
+  @Test
+  fun `secondary admin does not see isolated profile or isolated toggle in admin panel`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val otherAdmin = FamilyMemberEntity(
+      id = "m_otro_admin",
+      name = "Tila del Carmen",
+      roleLabel = "Mamá",
+      isAdmin = true,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "👩🏽"
+    )
+    val isolatedMember = FamilyMemberEntity(
+      id = "m_aislado",
+      name = "Abuela",
+      roleLabel = "Invitado",
+      isAdmin = false,
+      avatarColorHex = "#0D7377",
+      avatarEmoji = "👵🏽",
+      restrictedToMemberId = "m_jose"
+    )
+    val visibleToSecondaryAdmin = listOf(isolatedMember, otherAdmin, joseManuel).filter {
+      com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(
+        caller = otherAdmin,
+        target = it,
+        isCallerFamilyOwner = false
+      )
+    }
+    assertFalse(visibleToSecondaryAdmin.any { it.id == isolatedMember.id })
+
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.AdminPanelScreen(
+          members = visibleToSecondaryAdmin,
+          chats = emptyList(),
+          currentMemberId = otherAdmin.id,
+          familyName = "Familia Martínez",
+          inviteCode = "FAM123",
+          currentMasterPin = "7525",
+          currentSwitchPin = "2580",
+          currentUpdateRepo = "",
+          onBack = {},
+          onSaveMember = { _, _, _, _, _, _, _, _, _, _ -> },
+          onDeleteMember = {},
+          onSaveGroup = { _, _, _, _, _ -> },
+          onDeleteGroup = {},
+          onUpdateMasterPin = {},
+          onUpdateSwitchPin = {},
+          onUpdateRepoSlug = {},
+          onChangeFamilySpace = {},
+          canManageIsolatedProfiles = false
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Abuela").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Miembros (2)").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_add_member_fab").performClick()
+    composeTestRule.onNodeWithTag("member_isolated_switch").assertDoesNotExist()
+  }
 }
 

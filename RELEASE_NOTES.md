@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.12
+- Blindaje total de perfiles aislados frente a otros administradores:
+  - Si agregas un segundo administrador en la familia, los perfiles aislados quedan ocultos también en su Panel de Administrador.
+  - Solo el administrador principal que creó la familia (propietario original) o el administrador asignado pueden ver, crear, editar, liberar el dispositivo o eliminar un perfil aislado, tanto en la aplicación como en las reglas de seguridad de Firestore.
+
 ## 2.9.11
 - Nuevo modo «Perfil aislado (solo un administrador)»:
   - Desde el Panel de Administrador ahora puedes marcar cualquier perfil normal para que solo pueda comunicarse y verse únicamente con un administrador específico (por ejemplo, José Manuel).

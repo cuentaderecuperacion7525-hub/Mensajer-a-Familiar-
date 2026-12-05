@@ -1068,7 +1068,13 @@ test("Claimed non-admin member profile cannot be hijacked by another non-admin; 
     })
   );
 
-  // Admin can assign restrictedToMemberId on a member, while a non-admin cannot alter it
+  // Family owner (alice) can assign restrictedToMemberId; non-admin (bob) and secondary admin (carol) cannot alter or delete isolated profiles
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").update({
+      adminUids: [ALICE_UID, CAROL_ADMIN_UID],
+      updatedAt: serverTs(),
+    })
+  );
   await assertSucceeds(
     aliceDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
       restrictedToMemberId: "member_papa",
@@ -1080,6 +1086,21 @@ test("Claimed non-admin member profile cannot be hijacked by another non-admin; 
       restrictedToMemberId: "",
       updatedAt: serverTs(),
     })
+  );
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      name: "Editado por admin secundario",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      restrictedToMemberId: "",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_bob").delete()
   );
 
   // Non-author cannot overwrite pollOptions on TEXT message or edit mediaData

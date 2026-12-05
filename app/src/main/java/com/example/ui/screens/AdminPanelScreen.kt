@@ -131,7 +131,8 @@ fun AdminPanelScreen(
     onChangeFamilySpace: () -> Unit,
     onReleaseMemberDevice: (String) -> Unit = {},
     onVerifyMasterPin: (String) -> Boolean = { it == currentMasterPin },
-    onSaveMemberWithRestriction: ((id: String?, name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit)? = null
+    onSaveMemberWithRestriction: ((id: String?, name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit)? = null,
+    canManageIsolatedProfiles: Boolean = true
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -268,6 +269,7 @@ fun AdminPanelScreen(
         MemberEditorDialog(
             initial = editingMember,
             allMembers = members,
+            canManageIsolatedProfiles = canManageIsolatedProfiles,
             onDismiss = { showMemberDialog = false },
             onSave = { name, role, isAdmin, color, emoji, phoneNumber, bio, newPhotoUri, removePhoto, restrictedToMemberId ->
                 val withRestriction = onSaveMemberWithRestriction
@@ -764,6 +766,7 @@ private fun AdminPinSettings(
 private fun MemberEditorDialog(
     initial: FamilyMemberEntity?,
     allMembers: List<FamilyMemberEntity>,
+    canManageIsolatedProfiles: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit
 ) {
@@ -946,7 +949,7 @@ private fun MemberEditorDialog(
                         }
                     )
                 }
-                if (!isAdmin && adminCandidates.isNotEmpty()) {
+                if (!isAdmin && canManageIsolatedProfiles && adminCandidates.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

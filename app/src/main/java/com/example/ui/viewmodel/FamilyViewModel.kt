@@ -644,6 +644,9 @@ class FamilyViewModel(
         return fam != null && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids)
     }
 
+    private fun isCallerFamilyOwner(fam: FamilySpace? = activeFamily.value): Boolean =
+        fam != null && fam.ownerUid.isNotBlank() && fam.ownerUid == currentUserId
+
     private fun computeExpectedAdminUids(
         fam: FamilySpace,
         membersList: List<FamilyMemberEntity>
@@ -764,8 +767,22 @@ class FamilyViewModel(
         list.find { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, bootActiveMember)
 
+    val isCurrentUserFamilyOwner: StateFlow<Boolean> = activeFamily
+        .map { fam -> isCallerFamilyOwner(fam) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val visibleMembers: StateFlow<List<FamilyMemberEntity>> = combine(members, activeMember) { list, me ->
         if (me == null) list else list.filter { MemberVisibilityHelper.canMembersInteract(me, it) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val adminManageableMembers: StateFlow<List<FamilyMemberEntity>> = combine(
+        members,
+        activeMember,
+        activeFamily
+    ) { list, caller, fam ->
+        val isOwner = isCallerFamilyOwner(fam)
+        if (caller == null) emptyList()
+        else list.filter { MemberVisibilityHelper.canManageMemberInAdmin(caller, it, isOwner) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val calls: StateFlow<List<CallRecordEntity>> = combine(rawCalls, members, activeMember) { list, membersList, me ->
@@ -2310,6 +2327,10 @@ class FamilyViewModel(
         }
         val target = rawMembers.value.find { it.id == memberId }
             ?: members.value.find { it.id == memberId }
+        if (target != null && !MemberVisibilityHelper.canManageMemberInAdmin(activeMember.value, target, isCallerFamilyOwner())) {
+            showMessage("Solo el administrador principal puede liberar este dispositivo.")
+            return
+        }
         viewModelScope.launch {
             val res = cloudRepo.releaseMemberDevice(
                 familyId = famId,
@@ -2980,6 +3001,19 @@ class FamilyViewModel(
         val trimmedName = name.trim()
         val trimmedRole = roleLabel.trim()
         val uids = currentMemberUids()
+        val existingForGuard = existingId?.let { targetId -> rawMembers.value.find { it.id == targetId } }
+        val isOwner = isCallerFamilyOwner()
+        if (existingForGuard != null && !MemberVisibilityHelper.canManageMemberInAdmin(activeMember.value, existingForGuard, isOwner)) {
+            showMessage("Solo el administrador principal puede modificar este perfil")
+            return
+        }
+        val requestedRestriction = if (isAdmin) "" else restrictedToMemberId.trim().take(128)
+        if ((requestedRestriction.isNotEmpty() || existingForGuard?.restrictedToMemberId?.isNotBlank() == true) &&
+            activeFamily.value != null && !isOwner
+        ) {
+            showMessage("Solo el administrador principal puede crear o gestionar perfiles aislados")
+            return
+        }
         viewModelScope.launch {
             val isCreate = existingId == null
             val id = existingId ?: "member_${UUID.randomUUID().toString().replace("-", "").take(8)}"
@@ -3275,6 +3309,10 @@ class FamilyViewModel(
         viewModelScope.launch {
             val adminsCount = members.value.count { it.isAdmin }
             val target = members.value.find { it.id == memberId } ?: return@launch
+            if (!MemberVisibilityHelper.canManageMemberInAdmin(activeMember.value, target, isCallerFamilyOwner())) {
+                showMessage("Solo el administrador principal puede eliminar este perfil")
+                return@launch
+            }
             if (target.isAdmin && adminsCount <= 1) {
                 showMessage("Debe haber al menos un administrador")
                 return@launch

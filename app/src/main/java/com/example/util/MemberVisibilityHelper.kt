@@ -32,6 +32,26 @@ object MemberVisibilityHelper {
         return true
     }
 
+    /**
+     * Admin panel visibility & management rule for isolated profiles:
+     * - Non-admins cannot manage members.
+     * - Normal members are manageable by any admin.
+     * - Isolated profiles (with [FamilyMemberEntity.restrictedToMemberId] set) are ONLY visible
+     *   and manageable by the original family owner ([isCallerFamilyOwner] == true) or the
+     *   specific assigned admin ([caller.id] == restrictedTo). Secondary admins cannot see,
+     *   edit, release devices, or delete them.
+     */
+    fun canManageMemberInAdmin(
+        caller: FamilyMemberEntity?,
+        target: FamilyMemberEntity,
+        isCallerFamilyOwner: Boolean
+    ): Boolean {
+        if (caller == null || !caller.isAdmin) return false
+        val restrictedTo = target.restrictedToMemberId.trim()
+        if (restrictedTo.isEmpty()) return true
+        return isCallerFamilyOwner || caller.id == restrictedTo
+    }
+
     fun isChatAllowedForMember(
         chat: ChatThreadEntity,
         viewer: FamilyMemberEntity,

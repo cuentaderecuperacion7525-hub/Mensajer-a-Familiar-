@@ -1084,6 +1084,13 @@ class ExampleUnitTest {
     assertFalse(com.example.util.MemberVisibilityHelper.canMembersInteract(normalMember, isolatedMember))
     assertTrue(com.example.util.MemberVisibilityHelper.canMembersInteract(normalMember, otherAdmin))
 
+    // Admin panel visibility & management: secondary admins cannot see/edit/delete isolated profiles
+    assertTrue(com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(joseManuel, isolatedMember, isCallerFamilyOwner = true))
+    assertTrue(com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(joseManuel, isolatedMember, isCallerFamilyOwner = false))
+    assertFalse(com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(otherAdmin, isolatedMember, isCallerFamilyOwner = false))
+    assertTrue(com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(otherAdmin, normalMember, isCallerFamilyOwner = false))
+    assertFalse(com.example.util.MemberVisibilityHelper.canManageMemberInAdmin(normalMember, normalMember, isCallerFamilyOwner = false))
+
     // Forced status audience for isolated profiles
     assertEquals(
       listOf("m_jose"),

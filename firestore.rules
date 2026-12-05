@@ -83,6 +83,17 @@ service cloud.firestore {
              isFamilyAdminDoc(get(/databases/$(database)/documents/families/$(familyId)).data);
     }
 
+    function isFamilyOwner(familyId) {
+      return isSignedIn() &&
+             get(/databases/$(database)/documents/families/$(familyId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isRestrictedMemberDoc(data) {
+      return 'restrictedToMemberId' in data &&
+             data.restrictedToMemberId is string &&
+             data.restrictedToMemberId.size() > 0;
+    }
+
     function isJoiningMemberSync(familyId) {
       return isSignedIn() &&
              !(request.auth.uid in existing().memberUids) &&
@@ -398,14 +409,18 @@ service cloud.firestore {
                          incoming().keys().hasAll(['memberUids', 'authorUid', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'isOnline', 'lastSeenText', 'liveStatus', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['memberUids', 'authorUid', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'createdAtMs', 'createdAt', 'updatedAt']) &&
                          isValidMember(incoming()) &&
-                         isFamilyAdmin(familyId);
+                         (isRestrictedMemberDoc(incoming()) ? isFamilyOwner(familyId) : isFamilyAdmin(familyId));
         allow update: if isSignedIn() &&
                          isValidId(memberId) &&
                          isValidMember(incoming()) &&
                          incoming().authorUid == existing().authorUid &&
                          incoming().createdAt == existing().createdAt && (
                            isJoiningMemberSync(familyId) ||
-                           (isFamilyAdmin(familyId) &&
+                           ((isFamilyOwner(familyId) ||
+                             (!isRestrictedMemberDoc(existing()) &&
+                              !isRestrictedMemberDoc(incoming()) &&
+                              !('restrictedToMemberId' in incoming().diff(existing()).affectedKeys()) &&
+                              isFamilyAdmin(familyId))) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'updatedAt'])) ||
                            ((request.auth.uid in existing().memberUids || isFamilyMemberByDoc(familyId)) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['fcmTokens', 'updatedAt'])) ||
@@ -418,7 +433,9 @@ service cloud.firestore {
                               (!('activeDeviceId' in existing()) || existing().activeDeviceId == null || existing().activeDeviceId == ''))) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt']))
                          );
-        allow delete: if isSignedIn() && isValidId(memberId) && isFamilyAdmin(familyId);
+        allow delete: if isSignedIn() &&
+                         isValidId(memberId) &&
+                         (isRestrictedMemberDoc(existing()) ? isFamilyOwner(familyId) : isFamilyAdmin(familyId));
       }
 
       match /chats/{chatId} {

@@ -626,6 +626,8 @@ fun FamiChatApp(
     val profileLoadError by vm.profileLoadError.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
     val visibleMembers by vm.visibleMembers.collectAsStateWithLifecycle()
+    val adminManageableMembers by vm.adminManageableMembers.collectAsStateWithLifecycle()
+    val isCurrentUserFamilyOwner by vm.isCurrentUserFamilyOwner.collectAsStateWithLifecycle()
     val activeMember by vm.activeMember.collectAsStateWithLifecycle()
     val activeMemberId by vm.activeMemberId.collectAsStateWithLifecycle()
 
@@ -1375,7 +1377,7 @@ fun FamiChatApp(
                     }
                 } else {
                     AdminPanelScreen(
-                        members = members,
+                        members = adminManageableMembers,
                         chats = rawChats,
                         currentMemberId = activeMember?.id,
                         familyName = activeFamily?.name.orEmpty(),
@@ -1399,6 +1401,7 @@ fun FamiChatApp(
                             )
                         },
                         onSaveMemberWithRestriction = vm::saveFamilyMember,
+                        canManageIsolatedProfiles = isCurrentUserFamilyOwner,
                         onDeleteMember = vm::deleteFamilyMember,
                         onSaveGroup = vm::saveGroup,
                         onDeleteGroup = vm::deleteGroup,
