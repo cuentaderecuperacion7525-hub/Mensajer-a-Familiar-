@@ -625,6 +625,7 @@ fun FamiChatApp(
     val isMembersLoading by vm.isMembersLoading.collectAsStateWithLifecycle()
     val profileLoadError by vm.profileLoadError.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
+    val visibleMembers by vm.visibleMembers.collectAsStateWithLifecycle()
     val activeMember by vm.activeMember.collectAsStateWithLifecycle()
     val activeMemberId by vm.activeMemberId.collectAsStateWithLifecycle()
 
@@ -944,7 +945,7 @@ fun FamiChatApp(
                     }
                     MainHomeScreen(
                         activeMember = member,
-                        allMembers = members,
+                        allMembers = visibleMembers,
                         userGroupsCount = userGroupsCount,
                         isDarkTheme = isDarkTheme,
                         notificationsEnabled = notificationsEnabled,
@@ -1278,7 +1279,7 @@ fun FamiChatApp(
                     ChatRoomScreen(
                         chatUi = chatUi,
                         activeMember = member,
-                        allMembers = members,
+                        allMembers = visibleMembers,
                         allChatPreviews = chatPreviews,
                         calls = calls,
                         selectedWallpaperKey = chatWallpapers[chatId] ?: "default",
@@ -1383,7 +1384,21 @@ fun FamiChatApp(
                         currentSwitchPin = switchPin,
                         currentUpdateRepo = updateRepoSlug,
                         onBack = { safePopBack(Routes.ADMIN) },
-                        onSaveMember = vm::saveFamilyMember,
+                        onSaveMember = { id, name, role, isAdmin, color, emoji, phone, bio, newPhotoUri, removePhoto ->
+                            vm.saveFamilyMember(
+                                existingId = id,
+                                name = name,
+                                roleLabel = role,
+                                isAdmin = isAdmin,
+                                colorHex = color,
+                                emoji = emoji,
+                                phoneNumber = phone,
+                                bioText = bio,
+                                newPhotoUri = newPhotoUri,
+                                removePhoto = removePhoto
+                            )
+                        },
+                        onSaveMemberWithRestriction = vm::saveFamilyMember,
                         onDeleteMember = vm::deleteFamilyMember,
                         onSaveGroup = vm::saveGroup,
                         onDeleteGroup = vm::deleteGroup,

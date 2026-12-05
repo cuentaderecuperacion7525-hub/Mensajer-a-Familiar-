@@ -1036,4 +1036,65 @@ class ExampleUnitTest {
       )
     )
   }
+
+  @Test
+  fun `member visibility helper enforces mutual isolation between restricted profile and assigned admin only`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val otherAdmin = FamilyMemberEntity(
+      id = "m_otro_admin",
+      name = "Tila del Carmen",
+      roleLabel = "Mamá",
+      isAdmin = true,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "👩🏽"
+    )
+    val normalMember = FamilyMemberEntity(
+      id = "m_hijo",
+      name = "Cristopher",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#C94521",
+      avatarEmoji = "🧑🏽"
+    )
+    val isolatedMember = FamilyMemberEntity(
+      id = "m_aislado",
+      name = "Abuela",
+      roleLabel = "Invitado",
+      isAdmin = false,
+      avatarColorHex = "#0D7377",
+      avatarEmoji = "👵🏽",
+      restrictedToMemberId = "m_jose"
+    )
+
+    // Symmetric member visibility (Option A: only self + assigned admin José Manuel)
+    assertTrue(com.example.util.MemberVisibilityHelper.canMembersInteract(isolatedMember, isolatedMember))
+    assertTrue(com.example.util.MemberVisibilityHelper.canMembersInteract(isolatedMember, joseManuel))
+    assertFalse(com.example.util.MemberVisibilityHelper.canMembersInteract(isolatedMember, otherAdmin))
+    assertFalse(com.example.util.MemberVisibilityHelper.canMembersInteract(isolatedMember, normalMember))
+
+    assertTrue(com.example.util.MemberVisibilityHelper.canMembersInteract(joseManuel, isolatedMember))
+    assertFalse(com.example.util.MemberVisibilityHelper.canMembersInteract(otherAdmin, isolatedMember))
+    assertFalse(com.example.util.MemberVisibilityHelper.canMembersInteract(normalMember, isolatedMember))
+    assertTrue(com.example.util.MemberVisibilityHelper.canMembersInteract(normalMember, otherAdmin))
+
+    // Forced status audience for isolated profiles
+    assertEquals(
+      listOf("m_jose"),
+      com.example.util.MemberVisibilityHelper.effectiveStatusAudienceForMember(isolatedMember, null)
+    )
+    assertEquals(
+      listOf("m_jose"),
+      com.example.util.MemberVisibilityHelper.effectiveStatusAudienceForMember(isolatedMember, listOf("m_hijo", "m_otro_admin"))
+    )
+    assertNull(
+      com.example.util.MemberVisibilityHelper.effectiveStatusAudienceForMember(normalMember, null)
+    )
+  }
 }

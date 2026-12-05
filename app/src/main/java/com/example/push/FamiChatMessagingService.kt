@@ -5,6 +5,7 @@ import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
+import com.example.util.MemberVisibilityHelper
 import com.example.util.MessageFormatter
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -102,12 +103,21 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         if (!notifEnabled) return
 
         val data = message.data
+        val cachedMembers = snapshot?.cachedMembers.orEmpty()
+        val meMember = activeMemberId?.let { myId -> cachedMembers.find { it.id == myId } }
         val payloadType = data["type"]?.lowercase() ?: "message"
 
         if (payloadType == "call") {
             val callerMemberId = data["callerMemberId"].orEmpty()
             if (!activeMemberId.isNullOrBlank() && callerMemberId == activeMemberId) return
             if (callerMemberId.isNotBlank() && blockedMemberIds.contains(callerMemberId)) return
+            val callerMember = cachedMembers.find { it.id == callerMemberId }
+            if (meMember != null) {
+                if (MemberVisibilityHelper.isMemberRestricted(meMember) &&
+                    callerMemberId != meMember.restrictedToMemberId.trim()
+                ) return
+                if (callerMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, callerMember)) return
+            }
 
             val callId = data["callId"].orEmpty().ifBlank { "fcm_call_${System.currentTimeMillis()}" }
             val chatId = data["chatId"].orEmpty()
@@ -132,6 +142,13 @@ class FamiChatMessagingService : FirebaseMessagingService() {
         val senderId = data["senderId"].orEmpty()
         if (!activeMemberId.isNullOrBlank() && senderId == activeMemberId) return
         if (senderId.isNotBlank() && blockedMemberIds.contains(senderId)) return
+        val senderMember = cachedMembers.find { it.id == senderId }
+        if (meMember != null) {
+            if (MemberVisibilityHelper.isMemberRestricted(meMember) &&
+                senderId != meMember.restrictedToMemberId.trim()
+            ) return
+            if (senderMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, senderMember)) return
+        }
 
         val targetMemberIds = data["targetMemberIds"]
             ?.split(",")

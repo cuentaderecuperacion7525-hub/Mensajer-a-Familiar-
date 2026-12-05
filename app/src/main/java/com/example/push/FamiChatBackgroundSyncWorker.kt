@@ -13,6 +13,7 @@ import com.example.data.model.MessageType
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
+import com.example.util.MemberVisibilityHelper
 import com.example.util.MessageFormatter
 import com.example.util.TimeFormatters
 import com.google.firebase.Firebase
@@ -87,10 +88,19 @@ class FamiChatBackgroundSyncWorker(
         val messages = if (hasNewChatActivity) repo.fetchMessagesOnce(famId, uid, fromServer = true) else emptyList()
         val calls = if (isImmediateCheck) repo.fetchCallsOnce(famId, uid, fromServer = true) else emptyList()
 
+        val memberMap = if (hasNewChatActivity || isImmediateCheck) {
+            repo.fetchMembersOnce(famId, uid, fromServer = true).associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        val meMember = memberMap[meId]
+
         val activeRingingCall = calls.firstOrNull { call ->
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
+            val allowedCall = meMember == null || MemberVisibilityHelper.isCallAllowedForMember(call, meMember, memberMap)
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
+                allowedCall &&
                 !blockedMemberIds.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L
@@ -100,6 +110,13 @@ class FamiChatBackgroundSyncWorker(
             if (mutedChatIds.contains(msg.chatId)) return@filter false
             if (blockedMemberIds.contains(msg.senderId)) return@filter false
             val chat = chatMap[msg.chatId] ?: return@filter false
+            if (meMember != null && !MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)) {
+                return@filter false
+            }
+            val senderMember = memberMap[msg.senderId]
+            if (meMember != null && senderMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, senderMember)) {
+                return@filter false
+            }
             val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
             participants.contains(meId) &&
                 msg.senderId != meId &&
@@ -109,17 +126,16 @@ class FamiChatBackgroundSyncWorker(
                 msg.timestamp > cutoffTs
         }
 
-        val memberMap = if (unreadNewMessages.isNotEmpty() || activeRingingCall != null) {
-            repo.fetchMembersOnce(famId, uid, fromServer = true).associateBy { it.id }
-        } else {
-            emptyMap()
-        }
-
         // Automatically mark incoming SENT messages as DELIVERED (double gray check ✓✓) in background
         messages.forEach { msg ->
             val chat = chatMap[msg.chatId] ?: return@forEach
             val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+            val allowedChat = meMember == null || MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)
+            val senderMember = memberMap[msg.senderId]
+            val allowedSender = meMember == null || senderMember == null || MemberVisibilityHelper.canMembersInteract(meMember, senderMember)
             if (participants.contains(meId) &&
+                allowedChat &&
+                allowedSender &&
                 msg.senderId != meId &&
                 !blockedMemberIds.contains(msg.senderId) &&
                 msg.type != MessageType.DELETED &&

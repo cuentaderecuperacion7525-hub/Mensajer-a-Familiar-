@@ -1,5 +1,11 @@
 # Novedades de FamiChat
 
+## 2.9.11
+- Nuevo modo «Perfil aislado (solo un administrador)»:
+  - Desde el Panel de Administrador ahora puedes marcar cualquier perfil normal para que solo pueda comunicarse y verse únicamente con un administrador específico (por ejemplo, José Manuel).
+  - Al abrir la app por primera vez con el código familiar, la persona sigue viendo todos los perfiles para elegir el suyo; al entrar, el cambio de perfil queda protegido por la clave de cambio.
+  - Chats, grupos, llamadas, notificaciones push, tablero y Momentos respetan el aislamiento mutuo: ni el perfil aislado ve ni recibe actividad del resto de la familia, ni los demás miembros (incluidos otros administradores) pueden verlo a él.
+
 ## 2.9.10
 - Corrección definitiva y diagnóstico real del registro de notificaciones push en segundo plano:
   - Se refinaron las reglas de Firestore (`firestore.rules`) para permitir de forma segura que cualquier familiar verificado guarde o actualice su token FCM (`fcmTokens`) tras reinstalar la app, manteniendo protegidos el nombre, rol y datos del perfil.

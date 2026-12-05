@@ -5383,5 +5383,156 @@ class ExampleRobolectricTest {
       }
     assertEquals("RIFF", String(rawHeader, Charsets.US_ASCII))
   }
+
+  @Test
+  fun `isolated member visibility filters chats calls and statuses and admin panel binds restriction to selected admin`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val otherAdmin = FamilyMemberEntity(
+      id = "m_otro_admin",
+      name = "Tila del Carmen",
+      roleLabel = "Mamá",
+      isAdmin = true,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "👩🏽"
+    )
+    val normalMember = FamilyMemberEntity(
+      id = "m_hijo",
+      name = "Cristopher",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#C94521",
+      avatarEmoji = "🧑🏽"
+    )
+    val isolatedMember = FamilyMemberEntity(
+      id = "m_aislado",
+      name = "Abuela",
+      roleLabel = "Invitado",
+      isAdmin = false,
+      avatarColorHex = "#0D7377",
+      avatarEmoji = "👵🏽",
+      restrictedToMemberId = "m_jose"
+    )
+    val members = listOf(joseManuel, otherAdmin, normalMember, isolatedMember)
+    val membersById = members.associateBy { it.id }
+
+    val generalGroup = com.example.data.model.ChatThreadEntity(
+      id = "chat_general",
+      type = com.example.data.model.ChatType.GROUP,
+      title = "Familia",
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨‍👩‍👧‍👦",
+      participantIdsJson = com.example.data.model.JsonHelpers.encodeStringList(members.map { it.id })
+    )
+    val directIsolatedJose = com.example.data.model.ChatThreadEntity(
+      id = "chat_dm_aislado_jose",
+      type = com.example.data.model.ChatType.DIRECT,
+      title = "José Manuel",
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽",
+      participantIdsJson = com.example.data.model.JsonHelpers.encodeStringList(listOf("m_aislado", "m_jose"))
+    )
+    val directIsolatedHijo = directIsolatedJose.copy(
+      id = "chat_dm_aislado_hijo",
+      participantIdsJson = com.example.data.model.JsonHelpers.encodeStringList(listOf("m_aislado", "m_hijo"))
+    )
+
+    assertFalse(com.example.util.MemberVisibilityHelper.isChatAllowedForMember(generalGroup, isolatedMember, membersById))
+    assertTrue(com.example.util.MemberVisibilityHelper.isChatAllowedForMember(directIsolatedJose, isolatedMember, membersById))
+    assertTrue(com.example.util.MemberVisibilityHelper.isChatAllowedForMember(directIsolatedJose, joseManuel, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isChatAllowedForMember(directIsolatedHijo, isolatedMember, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isChatAllowedForMember(directIsolatedHijo, normalMember, membersById))
+
+    val allowedCall = com.example.data.model.CallRecordEntity(
+      id = "call_ok",
+      chatId = "chat_dm_aislado_jose",
+      title = "José Manuel",
+      callerId = "m_aislado",
+      targetMemberIdsJson = com.example.data.model.JsonHelpers.encodeStringList(listOf("m_jose")),
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽",
+      callType = com.example.data.model.CallType.VOICE,
+      callStatus = com.example.data.model.CallSignalStatus.RINGING,
+      direction = com.example.data.model.CallDirection.OUTGOING,
+      durationSec = 0,
+      timestamp = 1_700_000_000_000L
+    )
+    val blockedCallFromHijo = allowedCall.copy(
+      id = "call_blocked",
+      callerId = "m_hijo",
+      targetMemberIdsJson = com.example.data.model.JsonHelpers.encodeStringList(listOf("m_aislado"))
+    )
+    assertTrue(com.example.util.MemberVisibilityHelper.isCallAllowedForMember(allowedCall, isolatedMember, membersById))
+    assertTrue(com.example.util.MemberVisibilityHelper.isCallAllowedForMember(allowedCall, joseManuel, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isCallAllowedForMember(allowedCall, otherAdmin, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isCallAllowedForMember(blockedCallFromHijo, isolatedMember, membersById))
+
+    val josePublicStatus = com.example.data.model.FamilyStatusEntity(
+      id = "st_jose",
+      memberId = "m_jose",
+      text = "Hola",
+      backgroundHex = "#1A5FD4",
+      createdAt = 1_700_000_000_000L,
+      expiresAt = 1_700_086_400_000L
+    )
+    val hijoPublicStatus = josePublicStatus.copy(id = "st_hijo", memberId = "m_hijo")
+    val isolatedPrivateStatus = josePublicStatus.copy(
+      id = "st_aislado",
+      memberId = "m_aislado",
+      visibleToMemberIds = listOf("m_jose")
+    )
+    assertTrue(com.example.util.MemberVisibilityHelper.isStatusAllowedForMember(josePublicStatus, isolatedMember, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isStatusAllowedForMember(hijoPublicStatus, isolatedMember, membersById))
+    assertTrue(com.example.util.MemberVisibilityHelper.isStatusAllowedForMember(isolatedPrivateStatus, joseManuel, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isStatusAllowedForMember(isolatedPrivateStatus, normalMember, membersById))
+    assertFalse(com.example.util.MemberVisibilityHelper.isStatusAllowedForMember(isolatedPrivateStatus, otherAdmin, membersById))
+
+    var savedName = ""
+    var savedRestriction = ""
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.AdminPanelScreen(
+          members = listOf(isolatedMember, otherAdmin, joseManuel),
+          chats = emptyList(),
+          currentMemberId = joseManuel.id,
+          familyName = "Familia Martínez",
+          inviteCode = "FAM123",
+          currentMasterPin = "7525",
+          currentSwitchPin = "2580",
+          currentUpdateRepo = "",
+          onBack = {},
+          onSaveMember = { _, _, _, _, _, _, _, _, _, _ -> },
+          onSaveMemberWithRestriction = { _, name, _, _, _, _, _, _, _, _, restrictedTo ->
+            savedName = name
+            savedRestriction = restrictedTo
+          },
+          onDeleteMember = {},
+          onSaveGroup = { _, _, _, _, _ -> },
+          onDeleteGroup = {},
+          onUpdateMasterPin = {},
+          onUpdateSwitchPin = {},
+          onUpdateRepoSlug = {},
+          onChangeFamilySpace = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Perfil aislado · Solo con José Manuel").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_add_member_fab").performClick()
+    composeTestRule.onNodeWithTag("member_name_input").performTextInput("Tío Carlos")
+    composeTestRule.onNodeWithTag("member_role_input").performTextInput("Tío")
+    composeTestRule.onNodeWithTag("member_isolated_switch").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("save_member_button").performClick()
+
+    assertEquals("Tío Carlos", savedName)
+    assertEquals("m_jose", savedRestriction)
+  }
 }
 

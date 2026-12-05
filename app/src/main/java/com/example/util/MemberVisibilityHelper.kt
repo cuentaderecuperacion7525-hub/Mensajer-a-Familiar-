@@ -1,0 +1,110 @@
+package com.example.util
+
+import com.example.data.model.CallRecordEntity
+import com.example.data.model.ChatThreadEntity
+import com.example.data.model.ChatType
+import com.example.data.model.FamilyMemberEntity
+import com.example.data.model.FamilyStatusEntity
+import com.example.data.model.JsonHelpers
+
+object MemberVisibilityHelper {
+
+    fun isMemberRestricted(member: FamilyMemberEntity?): Boolean =
+        member?.restrictedToMemberId?.trim()?.isNotEmpty() == true
+
+    /**
+     * Symmetric isolation rule:
+     * - A member always sees themselves.
+     * - If [viewer] is restricted to a specific contact ID, they ONLY interact with that contact.
+     * - If [target] is restricted to a specific contact ID, ONLY that specific contact can see/interact with [target]
+     *   (other non-assigned family members cannot see [target] either).
+     */
+    fun canMembersInteract(viewer: FamilyMemberEntity, target: FamilyMemberEntity): Boolean {
+        if (viewer.id == target.id) return true
+        val viewerAllowedId = viewer.restrictedToMemberId.trim()
+        if (viewerAllowedId.isNotEmpty()) {
+            return target.id == viewerAllowedId
+        }
+        val targetAllowedId = target.restrictedToMemberId.trim()
+        if (targetAllowedId.isNotEmpty()) {
+            return viewer.id == targetAllowedId
+        }
+        return true
+    }
+
+    fun isChatAllowedForMember(
+        chat: ChatThreadEntity,
+        viewer: FamilyMemberEntity,
+        membersById: Map<String, FamilyMemberEntity>
+    ): Boolean {
+        val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+        if (!participants.contains(viewer.id)) return false
+
+        val viewerAllowedId = viewer.restrictedToMemberId.trim()
+        if (viewerAllowedId.isNotEmpty()) {
+            if (chat.type != ChatType.DIRECT) return false
+            val others = participants.filter { it != viewer.id }
+            return others.size == 1 && others.first() == viewerAllowedId
+        }
+
+        if (chat.type == ChatType.DIRECT) {
+            val others = participants.filter { it != viewer.id }
+            return others.all { otherId ->
+                val other = membersById[otherId] ?: return@all true
+                canMembersInteract(viewer, other)
+            }
+        }
+
+        return true
+    }
+
+    fun isCallAllowedForMember(
+        call: CallRecordEntity,
+        viewer: FamilyMemberEntity,
+        membersById: Map<String, FamilyMemberEntity>
+    ): Boolean {
+        val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
+        val viewerAllowedId = viewer.restrictedToMemberId.trim()
+        if (viewerAllowedId.isNotEmpty()) {
+            val outgoingToAllowed = call.callerId == viewer.id &&
+                targets.size == 1 && targets.first() == viewerAllowedId
+            val incomingFromAllowed = call.callerId == viewerAllowedId &&
+                targets.contains(viewer.id) &&
+                targets.all { it == viewer.id || it == viewerAllowedId }
+            return outgoingToAllowed || incomingFromAllowed
+        }
+
+        if (call.callerId != viewer.id) {
+            val caller = membersById[call.callerId]
+            if (caller != null && !canMembersInteract(viewer, caller)) {
+                return false
+            }
+        } else if (targets.isNotEmpty()) {
+            val anyVisibleTarget = targets.any { tId ->
+                val target = membersById[tId] ?: return@any true
+                canMembersInteract(viewer, target)
+            }
+            if (!anyVisibleTarget) return false
+        }
+        return true
+    }
+
+    fun isStatusAllowedForMember(
+        status: FamilyStatusEntity,
+        viewer: FamilyMemberEntity,
+        membersById: Map<String, FamilyMemberEntity>
+    ): Boolean {
+        if (status.memberId == viewer.id) return true
+        val author = membersById[status.memberId] ?: return false
+        if (!canMembersInteract(viewer, author)) return false
+        return StatusEditorCodec.isStatusVisibleToMember(status, viewer.id)
+    }
+
+    fun effectiveStatusAudienceForMember(
+        viewer: FamilyMemberEntity?,
+        requestedAudience: List<String>?
+    ): List<String>? {
+        val allowedId = viewer?.restrictedToMemberId?.trim().orEmpty()
+        return if (allowedId.isNotEmpty()) listOf(allowedId) else requestedAudience
+    }
+}

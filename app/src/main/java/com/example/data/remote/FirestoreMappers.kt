@@ -72,7 +72,8 @@ internal object FirestoreMappers {
             activeDeviceId = doc.getString("activeDeviceId") ?: "",
             activeDeviceLabel = doc.getString("activeDeviceLabel") ?: "",
             fcmTokens = fcmTokens,
-            authorUid = doc.getString("authorUid") ?: ""
+            authorUid = doc.getString("authorUid") ?: "",
+            restrictedToMemberId = doc.getString("restrictedToMemberId") ?: ""
         )
     }
 
@@ -102,6 +103,7 @@ internal object FirestoreMappers {
             "linkedAuthUid" to member.linkedAuthUid.take(128),
             "activeDeviceId" to member.activeDeviceId.take(128),
             "activeDeviceLabel" to member.activeDeviceLabel.take(80),
+            "restrictedToMemberId" to member.restrictedToMemberId.take(128),
             "createdAtMs" to member.createdAt,
             "updatedAt" to FieldValue.serverTimestamp()
         )

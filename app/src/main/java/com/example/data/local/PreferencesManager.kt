@@ -1068,6 +1068,7 @@ class PreferencesManager(private val context: Context) {
             obj.put("activeDeviceLabel", m.activeDeviceLabel)
             obj.put("createdAt", m.createdAt)
             obj.put("authorUid", m.authorUid)
+            obj.put("restrictedToMemberId", m.restrictedToMemberId)
             arr.put(obj)
         }
         root.put("members", arr)
@@ -1104,7 +1105,8 @@ class PreferencesManager(private val context: Context) {
                             activeDeviceId = obj.optString("activeDeviceId", ""),
                             activeDeviceLabel = obj.optString("activeDeviceLabel", ""),
                             createdAt = obj.optLong("createdAt", 0L),
-                            authorUid = obj.optString("authorUid", "")
+                            authorUid = obj.optString("authorUid", ""),
+                            restrictedToMemberId = obj.optString("restrictedToMemberId", "")
                         )
                     )
                 }

@@ -530,6 +530,15 @@ fun StatusMediaStudioScreen(
     }
 
     // Track current audience across drafts
+    val selfMember = remember(allMembers, activeMemberId) {
+        allMembers.firstOrNull { it.id == activeMemberId }
+    }
+    val restrictedTargetId = selfMember?.restrictedToMemberId?.trim().orEmpty()
+    val restrictedTargetName = remember(allMembers, restrictedTargetId) {
+        if (restrictedTargetId.isBlank()) ""
+        else allMembers.firstOrNull { it.id == restrictedTargetId }?.name?.ifBlank { "Administrador" } ?: "Administrador"
+    }
+    val isRestrictedProfile = restrictedTargetId.isNotEmpty()
     val currentAudienceIds = activeDraft.overlays.audienceMemberIds
     val mentionCandidates = remember(allMembers, activeMemberId) {
         allMembers.filter { it.id != activeMemberId }
@@ -1450,11 +1459,11 @@ fun StatusMediaStudioScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Left: 44.dp pill "Momentos (Familia)"
-                        val audienceLabel = if (currentAudienceIds == null) {
-                            "Momentos (Familia)"
-                        } else {
-                            "Momentos (${currentAudienceIds.size} pers.)"
+                        // Left: 44.dp pill "Momentos (Familia)" or locked "Solo con <Admin>" for isolated profiles
+                        val audienceLabel = when {
+                            isRestrictedProfile -> "Solo con $restrictedTargetName"
+                            currentAudienceIds == null -> "Momentos (Familia)"
+                            else -> "Momentos (${currentAudienceIds.size} pers.)"
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -1462,7 +1471,7 @@ fun StatusMediaStudioScreen(
                             modifier = Modifier
                                 .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(50))
-                                .clickable(enabled = !isPublishing) { showAudienceSheet = true }
+                                .clickable(enabled = !isPublishing && !isRestrictedProfile) { showAudienceSheet = true }
                                 .semantics { contentDescription = audienceLabel }
                                 .testTag("studio_audience_pill")
                         ) {
@@ -1483,7 +1492,8 @@ fun StatusMediaStudioScreen(
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

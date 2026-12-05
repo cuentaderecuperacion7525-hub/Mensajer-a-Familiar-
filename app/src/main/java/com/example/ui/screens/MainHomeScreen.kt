@@ -669,10 +669,13 @@ fun MainHomeScreen(
                                 onOpenChat = onOpenChat,
                                 onTogglePinChat = onTogglePinChat,
                                 onToggleMuteChat = onToggleMuteChat,
-                                emptyTip = if (activeMember.isAdmin) {
-                                    "No hay grupos. Toca el ícono de escudo arriba para crear uno."
-                                } else {
-                                    "Aún no perteneces a un grupo familiar."
+                                emptyTip = when {
+                                    activeMember.restrictedToMemberId.isNotBlank() ->
+                                        "Este perfil solo tiene comunicación directa con su administrador asignado."
+                                    activeMember.isAdmin ->
+                                        "No hay grupos. Toca el ícono de escudo arriba para crear uno."
+                                    else ->
+                                        "Aún no perteneces a un grupo familiar."
                                 }
                             )
                             MainTab.CALLS -> CallsListSection(

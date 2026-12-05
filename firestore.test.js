@@ -1068,6 +1068,20 @@ test("Claimed non-admin member profile cannot be hijacked by another non-admin; 
     })
   );
 
+  // Admin can assign restrictedToMemberId on a member, while a non-admin cannot alter it
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      restrictedToMemberId: "member_papa",
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      restrictedToMemberId: "",
+      updatedAt: serverTs(),
+    })
+  );
+
   // Non-author cannot overwrite pollOptions on TEXT message or edit mediaData
   const docMsgRef = aliceDb.collection("families").doc("fam_1").collection("messages").doc("msg_protected");
   await assertSucceeds(

@@ -18,6 +18,7 @@ import com.example.data.model.MessageType
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.authStateFlow
 import com.example.util.FamiChatNotificationHelper
+import com.example.util.MemberVisibilityHelper
 import com.example.util.MessageFormatter
 import com.example.util.TimeFormatters
 import com.google.firebase.Firebase
@@ -183,12 +184,18 @@ class FamiChatRealtimeService : Service() {
                 .collect { (messages, chats, members, mutedChatIds, blockedIds) ->
                     val chatMap = chats.associateBy { it.id }
                     val memberMap = members.associateBy { it.id }
+                    val meMember = memberMap[meId]
 
                     // Immediately mark incoming SENT messages as DELIVERED (✓✓) even with screen locked
                     messages.forEach { msg ->
                         val chat = chatMap[msg.chatId] ?: return@forEach
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+                        val senderMember = memberMap[msg.senderId]
+                        val allowedChat = meMember == null || MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)
+                        val allowedSender = meMember == null || senderMember == null || MemberVisibilityHelper.canMembersInteract(meMember, senderMember)
                         if (participants.contains(meId) &&
+                            allowedChat &&
+                            allowedSender &&
                             msg.senderId != meId &&
                             !blockedIds.contains(msg.senderId) &&
                             msg.type != MessageType.DELETED &&
@@ -222,10 +229,15 @@ class FamiChatRealtimeService : Service() {
 
                         val chat = chatMap[msg.chatId] ?: return@forEach
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+                        val senderMember = memberMap[msg.senderId]
+                        val allowedChat = meMember == null || MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)
+                        val allowedSender = meMember == null || senderMember == null || MemberVisibilityHelper.canMembersInteract(meMember, senderMember)
                         val alreadyRead = msg.status == MessageStatus.READ ||
                             JsonHelpers.decodeStringList(msg.readByMemberIdsJson).contains(meId)
 
                         if (!participants.contains(meId) ||
+                            !allowedChat ||
+                            !allowedSender ||
                             msg.senderId == meId ||
                             blockedIds.contains(msg.senderId) ||
                             msg.type == MessageType.DELETED ||
@@ -301,10 +313,14 @@ class FamiChatRealtimeService : Service() {
                 }
                 .collect { (calls, members, blockedIds) ->
                     val now = System.currentTimeMillis()
+                    val memberMap = members.associateBy { it.id }
+                    val meMember = memberMap[meId]
                     val ringing = calls.firstOrNull { call ->
                         val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
+                        val allowedCall = meMember == null || MemberVisibilityHelper.isCallAllowedForMember(call, meMember, memberMap)
                         call.callStatus == CallSignalStatus.RINGING &&
                             call.callerId != meId &&
+                            allowedCall &&
                             !blockedIds.contains(call.callerId) &&
                             targets.contains(meId) &&
                             (now - call.timestamp) < 60_000L

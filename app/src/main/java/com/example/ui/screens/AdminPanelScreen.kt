@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -102,6 +103,7 @@ import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.JsonHelpers
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.AvatarColors
+import com.example.util.MemberVisibilityHelper
 import com.example.util.parseHexColor
 
 private val MemberEmojis = listOf("👨🏽", "👩🏽", "🧑🏽‍🎓", "👧🏽", "👴🏽", "👵🏽", "🧑🏽", "🐶")
@@ -128,7 +130,8 @@ fun AdminPanelScreen(
     onUpdateRepoSlug: (String) -> Unit,
     onChangeFamilySpace: () -> Unit,
     onReleaseMemberDevice: (String) -> Unit = {},
-    onVerifyMasterPin: (String) -> Boolean = { it == currentMasterPin }
+    onVerifyMasterPin: (String) -> Boolean = { it == currentMasterPin },
+    onSaveMemberWithRestriction: ((id: String?, name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit)? = null
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -264,9 +267,27 @@ fun AdminPanelScreen(
     if (showMemberDialog) {
         MemberEditorDialog(
             initial = editingMember,
+            allMembers = members,
             onDismiss = { showMemberDialog = false },
-            onSave = { name, role, isAdmin, color, emoji, phoneNumber, bio, newPhotoUri, removePhoto ->
-                onSaveMember(editingMember?.id, name, role, isAdmin, color, emoji, phoneNumber, bio, newPhotoUri, removePhoto)
+            onSave = { name, role, isAdmin, color, emoji, phoneNumber, bio, newPhotoUri, removePhoto, restrictedToMemberId ->
+                val withRestriction = onSaveMemberWithRestriction
+                if (withRestriction != null) {
+                    withRestriction(
+                        editingMember?.id,
+                        name,
+                        role,
+                        isAdmin,
+                        color,
+                        emoji,
+                        phoneNumber,
+                        bio,
+                        newPhotoUri,
+                        removePhoto,
+                        restrictedToMemberId
+                    )
+                } else {
+                    onSaveMember(editingMember?.id, name, role, isAdmin, color, emoji, phoneNumber, bio, newPhotoUri, removePhoto)
+                }
                 showMemberDialog = false
             }
         )
@@ -345,6 +366,14 @@ private fun AdminMembersList(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (member.restrictedToMemberId.isNotBlank()) {
+                                val targetAdminName = members.find { it.id == member.restrictedToMemberId }?.name ?: "administrador"
+                                Text(
+                                    text = "Perfil aislado · Solo con $targetAdminName",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { onEdit(member) },
@@ -734,14 +763,36 @@ private fun AdminPinSettings(
 @Composable
 private fun MemberEditorDialog(
     initial: FamilyMemberEntity?,
+    allMembers: List<FamilyMemberEntity>,
     onDismiss: () -> Unit,
-    onSave: (name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean) -> Unit
+    onSave: (name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var role by remember { mutableStateOf(initial?.roleLabel ?: "") }
     var phone by remember { mutableStateOf(initial?.phoneNumber ?: "") }
     var bioText by remember { mutableStateOf(initial?.bioText ?: "") }
     var isAdmin by remember { mutableStateOf(initial?.isAdmin ?: false) }
+    val adminCandidates = remember(allMembers, initial?.id) {
+        allMembers.filter { it.isAdmin && it.id != initial?.id }
+    }
+    val defaultAdmin = remember(adminCandidates) {
+        adminCandidates.firstOrNull {
+            it.name.contains("José", ignoreCase = true) || it.name.contains("Jose", ignoreCase = true)
+        } ?: adminCandidates.firstOrNull()
+    }
+    var isIsolated by remember {
+        mutableStateOf(
+            !(initial?.isAdmin ?: false) &&
+                initial?.restrictedToMemberId?.isNotBlank() == true
+        )
+    }
+    var restrictedTargetId by remember(adminCandidates, initial?.id) {
+        mutableStateOf(
+            initial?.restrictedToMemberId
+                ?.takeIf { savedId -> adminCandidates.any { it.id == savedId } }
+                ?: defaultAdmin?.id.orEmpty()
+        )
+    }
     var selectedColor by remember { mutableStateOf(initial?.avatarColorHex ?: AvatarColors.first()) }
     var selectedEmoji by remember { mutableStateOf(initial?.avatarEmoji ?: MemberEmojis.first()) }
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
@@ -887,16 +938,88 @@ private fun MemberEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Permisos de Administrador", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = isAdmin, onCheckedChange = { isAdmin = it })
+                    Switch(
+                        checked = isAdmin,
+                        onCheckedChange = { checked ->
+                            isAdmin = checked
+                            if (checked) isIsolated = false
+                        }
+                    )
+                }
+                if (!isAdmin && adminCandidates.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Perfil aislado (solo un administrador)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "Solo verá chats, llamadas y Momentos del administrador elegido; los demás no lo verán.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isIsolated,
+                            onCheckedChange = { checked ->
+                                isIsolated = checked
+                                if (checked && restrictedTargetId.isBlank()) {
+                                    restrictedTargetId = defaultAdmin?.id.orEmpty()
+                                }
+                            },
+                            modifier = Modifier.testTag("member_isolated_switch")
+                        )
+                    }
+                    if (isIsolated) {
+                        Text(
+                            text = "Administrador autorizado",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            adminCandidates.forEach { admin ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { restrictedTargetId = admin.id }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = restrictedTargetId == admin.id,
+                                        onClick = { restrictedTargetId = admin.id }
+                                    )
+                                    Text(
+                                        text = "${admin.avatarEmoji} ${admin.name}",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
+            val resolvedRestriction = if (!isAdmin && isIsolated) restrictedTargetId else ""
             Button(
                 onClick = {
-                    onSave(name, role, isAdmin, selectedColor, selectedEmoji, phone, bioText, pendingPhotoUri, removePhoto)
+                    onSave(
+                        name,
+                        role,
+                        isAdmin,
+                        selectedColor,
+                        selectedEmoji,
+                        phone,
+                        bioText,
+                        pendingPhotoUri,
+                        removePhoto,
+                        resolvedRestriction
+                    )
                 },
-                enabled = name.isNotBlank() && role.isNotBlank(),
+                enabled = name.isNotBlank() && role.isNotBlank() && (!isIsolated || resolvedRestriction.isNotBlank()),
                 modifier = Modifier.testTag("save_member_button")
             ) {
                 Text("Guardar")
@@ -915,15 +1038,19 @@ private fun GroupEditorDialog(
     onDismiss: () -> Unit,
     onSave: (title: String, color: String, emoji: String, participantIds: List<String>) -> Unit
 ) {
+    val eligibleMembers = remember(members) {
+        members.filter { !MemberVisibilityHelper.isMemberRestricted(it) }
+    }
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var selectedColor by remember { mutableStateOf(initial?.avatarColorHex ?: AvatarColors.first()) }
     var selectedEmoji by remember { mutableStateOf(initial?.avatarEmoji ?: GroupEmojis.first()) }
-    val selectedParticipants = remember {
+    val selectedParticipants = remember(eligibleMembers) {
         mutableStateListOf<String>().apply {
+            val eligibleIds = eligibleMembers.map { it.id }.toSet()
             if (initial != null) {
-                addAll(JsonHelpers.decodeStringList(initial.participantIdsJson))
+                addAll(JsonHelpers.decodeStringList(initial.participantIdsJson).filter { it in eligibleIds })
             } else {
-                addAll(members.map { it.id })
+                addAll(eligibleMembers.map { it.id })
             }
         }
     }
@@ -984,7 +1111,7 @@ private fun GroupEditorDialog(
                 }
                 Text("Participantes (${selectedParticipants.size})", style = MaterialTheme.typography.labelMedium)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    members.forEach { member ->
+                    eligibleMembers.forEach { member ->
                         val checked = selectedParticipants.contains(member.id)
                         Row(
                             modifier = Modifier

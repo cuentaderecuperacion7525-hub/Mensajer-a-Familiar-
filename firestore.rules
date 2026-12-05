@@ -152,6 +152,7 @@ service cloud.firestore {
              (!('activeDeviceId' in data) || data.activeDeviceId == null || (data.activeDeviceId is string && data.activeDeviceId.size() <= 128)) &&
              (!('activeDeviceLabel' in data) || data.activeDeviceLabel == null || (data.activeDeviceLabel is string && data.activeDeviceLabel.size() <= 80)) &&
              (!('fcmTokens' in data) || data.fcmTokens == null || isValidStringList(data.fcmTokens, 10)) &&
+             (!('restrictedToMemberId' in data) || data.restrictedToMemberId == null || (data.restrictedToMemberId is string && data.restrictedToMemberId.size() <= 128)) &&
              (!('createdAtMs' in data) || data.createdAtMs == null || data.createdAtMs is int) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -395,7 +396,7 @@ service cloud.firestore {
                          incoming().authorUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['memberUids', 'authorUid', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'isOnline', 'lastSeenText', 'liveStatus', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'createdAtMs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['memberUids', 'authorUid', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'createdAtMs', 'createdAt', 'updatedAt']) &&
                          isValidMember(incoming()) &&
                          isFamilyAdmin(familyId);
         allow update: if isSignedIn() &&
@@ -405,7 +406,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt && (
                            isJoiningMemberSync(familyId) ||
                            (isFamilyAdmin(familyId) &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt'])) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'updatedAt'])) ||
                            ((request.auth.uid in existing().memberUids || isFamilyMemberByDoc(familyId)) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['fcmTokens', 'updatedAt'])) ||
                            (request.auth.uid in existing().memberUids &&

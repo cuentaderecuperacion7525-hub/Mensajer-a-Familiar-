@@ -56,7 +56,8 @@ data class FamilyMemberEntity(
     val activeDeviceId: String = "",
     val activeDeviceLabel: String = "",
     val fcmTokens: List<String> = emptyList(),
-    val authorUid: String = ""
+    val authorUid: String = "",
+    val restrictedToMemberId: String = ""
 )
 
 data class ChatThreadEntity(

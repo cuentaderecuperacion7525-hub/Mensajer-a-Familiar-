@@ -48,6 +48,7 @@ import com.example.util.FamiChatNotificationHelper
 import com.example.util.ImageCompressionHelper
 import com.example.util.LocationHelper
 import com.example.util.MediaCacheCleanupHelper
+import com.example.util.MemberVisibilityHelper
 import com.example.util.MessageFormatter
 import com.example.util.PresenceResolver
 import com.example.util.StatusMusicTrack
@@ -558,7 +559,7 @@ class FamilyViewModel(
         if (ready) fid else null
     }.distinctUntilChanged()
 
-    val calls: StateFlow<List<CallRecordEntity>> = secondaryFamilyIdFlow
+    private val rawCalls: StateFlow<List<CallRecordEntity>> = secondaryFamilyIdFlow
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(emptyList())
             else cloudRepo.observeCalls(fid, currentUserId).safeFirestoreFlow(emptyList())
@@ -572,33 +573,21 @@ class FamilyViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val statuses: StateFlow<List<FamilyStatusEntity>> = combine(
-        rawStatuses,
-        presenceClock,
-        _activeMemberId
-    ) { list, now, currentId ->
-        val memberId = currentId.orEmpty()
-        list.filter { st ->
-            st.expiresAt > now &&
-                (memberId.isEmpty() || com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, memberId))
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val shoppingItems: StateFlow<List<ShoppingItemEntity>> = secondaryFamilyIdFlow
+    private val rawShoppingItems: StateFlow<List<ShoppingItemEntity>> = secondaryFamilyIdFlow
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(emptyList())
             else cloudRepo.observeShoppingItems(fid, currentUserId).safeFirestoreFlow(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val events: StateFlow<List<FamilyEventEntity>> = secondaryFamilyIdFlow
+    private val rawEvents: StateFlow<List<FamilyEventEntity>> = secondaryFamilyIdFlow
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(emptyList())
             else cloudRepo.observeEvents(fid, currentUserId).safeFirestoreFlow(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val notes: StateFlow<List<FamilyNoteEntity>> = secondaryFamilyIdFlow
+    private val rawNotes: StateFlow<List<FamilyNoteEntity>> = secondaryFamilyIdFlow
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(emptyList())
             else cloudRepo.observeNotes(fid, currentUserId).safeFirestoreFlow(emptyList())
@@ -775,6 +764,53 @@ class FamilyViewModel(
         list.find { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, bootActiveMember)
 
+    val visibleMembers: StateFlow<List<FamilyMemberEntity>> = combine(members, activeMember) { list, me ->
+        if (me == null) list else list.filter { MemberVisibilityHelper.canMembersInteract(me, it) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val calls: StateFlow<List<CallRecordEntity>> = combine(rawCalls, members, activeMember) { list, membersList, me ->
+        if (me == null) list
+        else {
+            val map = membersList.associateBy { it.id }
+            list.filter { MemberVisibilityHelper.isCallAllowedForMember(it, me, map) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val statuses: StateFlow<List<FamilyStatusEntity>> = combine(
+        rawStatuses,
+        presenceClock,
+        _activeMemberId,
+        members,
+        activeMember
+    ) { list, now, currentId, membersList, me ->
+        val memberId = currentId.orEmpty()
+        val membersMap = membersList.associateBy { it.id }
+        list.filter { st ->
+            st.expiresAt > now && when {
+                me != null -> MemberVisibilityHelper.isStatusAllowedForMember(st, me, membersMap)
+                memberId.isEmpty() -> true
+                else -> com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, memberId)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val shoppingItems: StateFlow<List<ShoppingItemEntity>> = combine(rawShoppingItems, activeMember) { list, me ->
+        if (MemberVisibilityHelper.isMemberRestricted(me)) emptyList() else list
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val events: StateFlow<List<FamilyEventEntity>> = combine(rawEvents, activeMember) { list, me ->
+        if (MemberVisibilityHelper.isMemberRestricted(me)) emptyList() else list
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notes: StateFlow<List<FamilyNoteEntity>> = combine(rawNotes, activeMember) { list, me ->
+        if (me != null && MemberVisibilityHelper.isMemberRestricted(me)) {
+            val allowedId = me.restrictedToMemberId.trim()
+            list.filter { it.authorId == me.id || it.authorId == allowedId }
+        } else {
+            list
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _cloudPushSyncError = MutableStateFlow<String?>(null)
     val cloudPushSyncError: StateFlow<String?> = _cloudPushSyncError.asStateFlow()
 
@@ -805,17 +841,28 @@ class FamilyViewModel(
     val activeCall: StateFlow<ActiveCallUiState?> = _activeCall.asStateFlow()
 
     val incomingCall: StateFlow<CallRecordEntity?> = combine(
-        calls,
+        rawCalls,
         _activeMemberId,
         _activeCall,
-        blockedMemberIds
-    ) { callList, meId, curActive, blockedSet ->
+        blockedMemberIds,
+        members
+    ) { callList, meId, curActive, blockedSet, membersList ->
         if (meId == null || curActive != null) return@combine null
+        val membersMap = membersList.associateBy { it.id }
+        val meMember = membersMap[meId]
         val now = System.currentTimeMillis()
         callList.firstOrNull { call ->
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
+            val callerMember = membersMap[call.callerId]
+            val allowedByIsolation = when {
+                meMember == null -> true
+                callerMember != null -> MemberVisibilityHelper.canMembersInteract(meMember, callerMember)
+                MemberVisibilityHelper.isMemberRestricted(meMember) -> call.callerId == meMember.restrictedToMemberId.trim()
+                else -> true
+            }
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
+                allowedByIsolation &&
                 !blockedSet.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L
@@ -884,14 +931,20 @@ class FamilyViewModel(
     ) { chatsList, msgsList, membersList, currentId, (clearedMap, localHiddenKeys) ->
         if (currentId == null) return@combine emptyList()
         val membersMap = membersList.associateBy { it.id }
+        val meMember = membersMap[currentId]
         val now = System.currentTimeMillis()
         val existingDirectPartnerIds = mutableSetOf<String>()
 
         val existingItems = chatsList.mapNotNull { chat ->
             val participantIds = JsonHelpers.decodeStringList(chat.participantIdsJson)
             if (!participantIds.contains(currentId)) return@mapNotNull null
+            if (meMember != null && !MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, membersMap)) {
+                return@mapNotNull null
+            }
 
-            val participants = participantIds.mapNotNull { membersMap[it] }
+            val participants = participantIds.mapNotNull { membersMap[it] }.filter { participant ->
+                meMember == null || MemberVisibilityHelper.canMembersInteract(meMember, participant)
+            }
             val visibleMsgs = msgsList.filter { msg ->
                 msg.chatId == chat.id &&
                     isMessageVisibleForMember(
@@ -1001,9 +1054,12 @@ class FamilyViewModel(
             )
         }
 
-        val meMember = membersMap[currentId]
         val virtualDirectItems = membersList
-            .filter { it.id != currentId && !existingDirectPartnerIds.contains(it.id) }
+            .filter { other ->
+                other.id != currentId &&
+                    !existingDirectPartnerIds.contains(other.id) &&
+                    (meMember == null || MemberVisibilityHelper.canMembersInteract(meMember, other))
+            }
             .map { other ->
                 val virtualChat = ChatThreadEntity(
                     id = "virtual_direct_${other.id}",
@@ -1586,12 +1642,24 @@ class FamilyViewModel(
                     return@collect
                 }
                 val chatMap = chats.associateBy { it.id }
+                val memberMap = membersList.associateBy { it.id }
+                val meMember = memberMap[meId]
                 val famId = _activeFamilyId.value
                 if (!famId.isNullOrBlank()) {
                     msgs.forEach { msg ->
                         val chat = chatMap[msg.chatId] ?: return@forEach
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+                        val senderMember = memberMap[msg.senderId]
+                        val allowedChat = meMember == null || MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)
+                        val allowedSender = when {
+                            meMember == null -> true
+                            senderMember != null -> MemberVisibilityHelper.canMembersInteract(meMember, senderMember)
+                            MemberVisibilityHelper.isMemberRestricted(meMember) -> msg.senderId == meMember.restrictedToMemberId.trim()
+                            else -> true
+                        }
                         if (participants.contains(meId) &&
+                            allowedChat &&
+                            allowedSender &&
                             !blockedMemberIds.value.contains(msg.senderId) &&
                             msg.senderId != meId &&
                             msg.type != MessageType.DELETED &&
@@ -1610,12 +1678,21 @@ class FamilyViewModel(
                     msgs.forEach { seenMessageIds.add(it.id) }
                     return@collect
                 }
-                val memberMap = membersList.associateBy { it.id }
                 msgs.forEach { msg ->
                     if (seenMessageIds.add(msg.id)) {
                         val chat = chatMap[msg.chatId] ?: return@forEach
                         val participants = JsonHelpers.decodeStringList(chat.participantIdsJson)
+                        val senderMember = memberMap[msg.senderId]
+                        val allowedChat = meMember == null || MemberVisibilityHelper.isChatAllowedForMember(chat, meMember, memberMap)
+                        val allowedSender = when {
+                            meMember == null -> true
+                            senderMember != null -> MemberVisibilityHelper.canMembersInteract(meMember, senderMember)
+                            MemberVisibilityHelper.isMemberRestricted(meMember) -> msg.senderId == meMember.restrictedToMemberId.trim()
+                            else -> true
+                        }
                         if (notifEnabled &&
+                            allowedChat &&
+                            allowedSender &&
                             !mutedChatIds.value.contains(msg.chatId) &&
                             !blockedMemberIds.value.contains(msg.senderId) &&
                             participants.contains(meId) &&
@@ -2884,7 +2961,8 @@ class FamilyViewModel(
         phoneNumber: String = "",
         bioText: String? = null,
         newPhotoUri: Uri? = null,
-        removePhoto: Boolean = false
+        removePhoto: Boolean = false,
+        restrictedToMemberId: String = ""
     ) {
         val famId = _activeFamilyId.value ?: return
         val callerIsAdmin = isCallerAuthorizedAdmin()
@@ -2912,6 +2990,11 @@ class FamilyViewModel(
                     ?: existing?.avatarPhotoData.orEmpty()
                 else -> existing?.avatarPhotoData.orEmpty()
             }
+            val cleanRestrictedTo = if (isAdmin) {
+                ""
+            } else {
+                restrictedToMemberId.trim().take(128).takeIf { it.isNotEmpty() && it != id }.orEmpty()
+            }
             val member = FamilyMemberEntity(
                 id = id,
                 name = trimmedName,
@@ -2931,7 +3014,8 @@ class FamilyViewModel(
                 linkedAuthUid = existing?.linkedAuthUid ?: "",
                 activeDeviceId = existing?.activeDeviceId.orEmpty(),
                 activeDeviceLabel = existing?.activeDeviceLabel.orEmpty(),
-                authorUid = existing?.authorUid ?: currentUserId
+                authorUid = existing?.authorUid ?: currentUserId,
+                restrictedToMemberId = cleanRestrictedTo
             )
             val upsertRes = cloudRepo.upsertMember(famId, member, uids, currentUserId, isCreate)
             if (upsertRes.isFailure) {
@@ -2947,23 +3031,43 @@ class FamilyViewModel(
                 }
             }
 
-            if (isCreate) {
-                val mainGroup = rawChats.value.firstOrNull { it.type == ChatType.GROUP }
-                if (mainGroup != null) {
-                    val pIds = JsonHelpers.decodeStringList(mainGroup.participantIdsJson).toMutableList()
-                    if (!pIds.contains(id)) {
-                        pIds.add(id)
+            if (cleanRestrictedTo.isNotBlank()) {
+                // Ensure an isolated member never belongs to any group chats
+                rawChats.value.filter { it.type == ChatType.GROUP }.forEach { grp ->
+                    val pIds = JsonHelpers.decodeStringList(grp.participantIdsJson).toMutableList()
+                    if (pIds.remove(id)) {
                         cloudRepo.upsertChat(
                             famId,
-                            mainGroup.copy(participantIdsJson = JsonHelpers.encodeStringList(pIds)),
+                            grp.copy(participantIdsJson = JsonHelpers.encodeStringList(pIds)),
                             uids,
                             currentUserId,
                             isCreate = false
                         )
                     }
                 }
+            }
+
+            if (isCreate) {
+                if (cleanRestrictedTo.isBlank()) {
+                    val mainGroup = rawChats.value.firstOrNull { it.type == ChatType.GROUP }
+                    if (mainGroup != null) {
+                        val pIds = JsonHelpers.decodeStringList(mainGroup.participantIdsJson).toMutableList()
+                        if (!pIds.contains(id)) {
+                            pIds.add(id)
+                            cloudRepo.upsertChat(
+                                famId,
+                                mainGroup.copy(participantIdsJson = JsonHelpers.encodeStringList(pIds)),
+                                uids,
+                                currentUserId,
+                                isCreate = false
+                            )
+                        }
+                    }
+                }
                 val currentAdminId = _activeMemberId.value
-                if (currentAdminId != null && currentAdminId != id) {
+                if (currentAdminId != null && currentAdminId != id &&
+                    (cleanRestrictedTo.isBlank() || cleanRestrictedTo == currentAdminId)
+                ) {
                     createOrOpenDirectChat(id, openAfter = false)
                 }
                 showMessage("$trimmedName añadido a la familia")
@@ -3098,7 +3202,7 @@ class FamilyViewModel(
         }
 
         // 4. Migrate calls
-        calls.value.forEach { call ->
+        rawCalls.value.forEach { call ->
             if (call.callerId == oldId) {
                 val migratedCall = call.copy(
                     id = "call_${UUID.randomUUID().toString().replace("-", "").take(8)}",
@@ -3222,7 +3326,11 @@ class FamilyViewModel(
     ) {
         val famId = _activeFamilyId.value ?: return
         val cleanTitle = title.trim()
-        if (cleanTitle.isEmpty() || participantIds.size < 2) {
+        val allowedParticipants = participantIds.distinct().filter { pId ->
+            val m = rawMembers.value.find { it.id == pId }
+            m == null || !MemberVisibilityHelper.isMemberRestricted(m)
+        }
+        if (cleanTitle.isEmpty() || allowedParticipants.size < 2) {
             showMessage("El grupo necesita nombre y al menos 2 miembros")
             return
         }
@@ -3237,7 +3345,7 @@ class FamilyViewModel(
                 title = cleanTitle,
                 avatarColorHex = colorHex,
                 avatarEmoji = emoji,
-                participantIdsJson = JsonHelpers.encodeStringList(participantIds.distinct()),
+                participantIdsJson = JsonHelpers.encodeStringList(allowedParticipants),
                 pinnedMessageId = existing?.pinnedMessageId,
                 updatedAt = System.currentTimeMillis(),
                 authorUid = existing?.authorUid ?: currentUserId
@@ -3267,6 +3375,18 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         val currentId = _activeMemberId.value ?: return
         if (currentId == otherMemberId) return
+        val meMember = members.value.find { it.id == currentId }
+        val otherMember = members.value.find { it.id == otherMemberId }
+        if (meMember != null && MemberVisibilityHelper.isMemberRestricted(meMember) &&
+            otherMemberId != meMember.restrictedToMemberId.trim()
+        ) {
+            showMessage("Este perfil solo puede comunicarse con su administrador asignado")
+            return
+        }
+        if (meMember != null && otherMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, otherMember)) {
+            showMessage("Este contacto no está disponible para este perfil")
+            return
+        }
         val uids = currentMemberUids()
         viewModelScope.launch {
             val existing = rawChats.value.firstOrNull { chat ->
@@ -4242,6 +4362,14 @@ class FamilyViewModel(
         val targets = participants.filterNot { it == meId }.ifEmpty {
             members.value.map { it.id }.filterNot { it == meId }
         }
+        val meMember = members.value.find { it.id == meId }
+        if (meMember != null && MemberVisibilityHelper.isMemberRestricted(meMember)) {
+            val allowedId = meMember.restrictedToMemberId.trim()
+            if (chat?.type == ChatType.GROUP || targets.any { it != allowedId }) {
+                showMessage("Este perfil solo puede llamar a su administrador asignado")
+                return
+            }
+        }
         if (chat?.type == ChatType.DIRECT && targets.any { blockedMemberIds.value.contains(it) }) {
             showMessage("Desbloquea este contacto para poder llamarlo")
             return
@@ -4252,6 +4380,10 @@ class FamilyViewModel(
 
         val resolvedTargets = targets.ifEmpty { listOf(meId) }
         val targetMembers = resolvedTargets.mapNotNull { tId -> members.value.find { it.id == tId } }
+        if (meMember != null && targetMembers.any { !MemberVisibilityHelper.canMembersInteract(meMember, it) }) {
+            showMessage("Este contacto no está disponible para llamadas")
+            return
+        }
         val scopedParticipantUids = if (
             targetMembers.size == resolvedTargets.size &&
             targetMembers.all { it.linkedAuthUid.isNotBlank() }
@@ -4933,6 +5065,11 @@ class FamilyViewModel(
                         return false
                     }
                     val now = System.currentTimeMillis()
+                    val viewerMember = rawMembers.value.find { it.id == currentId }
+                    val effectiveAudience = MemberVisibilityHelper.effectiveStatusAudienceForMember(
+                        viewerMember,
+                        request.visibleToMemberIds
+                    )
                     val status = FamilyStatusEntity(
                         id = statusId,
                         memberId = currentId,
@@ -4946,9 +5083,9 @@ class FamilyViewModel(
                         authorUid = currentUserId,
                         musicTrack = request.musicTrack,
                         overlayBundle = request.overlayBundle?.takeIf { !it.isEmptyEdits() },
-                        visibleToMemberIds = request.visibleToMemberIds
+                        visibleToMemberIds = effectiveAudience
                     )
-                    val statusUids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
+                    val statusUids = resolveStatusAudienceMemberUids(effectiveAudience)
                     val res = withTimeoutOrNull(18_000L) {
                         cloudRepo.createStatus(famId, status, statusUids, currentUserId)
                     }
@@ -4987,6 +5124,11 @@ class FamilyViewModel(
                         return false
                     }
                     val now = System.currentTimeMillis()
+                    val viewerMember = rawMembers.value.find { it.id == currentId }
+                    val effectiveAudience = MemberVisibilityHelper.effectiveStatusAudienceForMember(
+                        viewerMember,
+                        request.visibleToMemberIds
+                    )
                     val status = FamilyStatusEntity(
                         id = statusId,
                         memberId = currentId,
@@ -4999,10 +5141,10 @@ class FamilyViewModel(
                         viewedByMemberIdsJson = JsonHelpers.encodeStringList(listOf(currentId)),
                         authorUid = currentUserId,
                         musicTrack = request.musicTrack,
-                        visibleToMemberIds = request.visibleToMemberIds
+                        visibleToMemberIds = effectiveAudience
                     )
                     _statusPublishState.value = StatusPublishUiState.Publishing(StatusComposerMode.PHOTO, 0.72f)
-                    val statusUids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
+                    val statusUids = resolveStatusAudienceMemberUids(effectiveAudience)
                     val res = withTimeoutOrNull(22_000L) {
                         cloudRepo.createStatus(famId, status, statusUids, currentUserId)
                     }
@@ -5055,7 +5197,12 @@ class FamilyViewModel(
                         return false
                     }
 
-                    val uids = resolveStatusAudienceMemberUids(request.visibleToMemberIds)
+                    val viewerMember = rawMembers.value.find { it.id == currentId }
+                    val effectiveAudience = MemberVisibilityHelper.effectiveStatusAudienceForMember(
+                        viewerMember,
+                        request.visibleToMemberIds
+                    )
+                    val uids = resolveStatusAudienceMemberUids(effectiveAudience)
                     val chunks = payload.chunks
                     if (chunks.isNotEmpty()) {
                         for ((idx, chunkData) in chunks.withIndex()) {
@@ -5110,7 +5257,7 @@ class FamilyViewModel(
                         authorUid = currentUserId,
                         musicTrack = request.musicTrack,
                         overlayBundle = request.overlayBundle?.takeIf { !it.isEmptyEdits() },
-                        visibleToMemberIds = request.visibleToMemberIds
+                        visibleToMemberIds = effectiveAudience
                     )
                     val res = withTimeoutOrNull(22_000L) {
                         cloudRepo.createStatus(famId, status, uids, currentUserId)
