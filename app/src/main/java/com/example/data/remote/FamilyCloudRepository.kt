@@ -822,14 +822,15 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         val docRef = familyRef(familyId).collection("members").document(memberId)
 
         suspend fun attemptRegister(): Result<Unit> {
-            val snap = runCatching {
+            val serverSnap = runCatching {
                 withTimeoutOrNull(5_000L) { docRef.get(Source.SERVER).await() }
-            }.getOrNull() ?: docRef.get().await()
+            }.getOrNull()
+            val snap = serverSnap ?: docRef.get().await()
             if (!snap.exists()) return Result.success(Unit)
             val existingTokens = (snap.get("fcmTokens") as? List<*>)
                 ?.mapNotNull { it as? String }
                 .orEmpty()
-            if (existingTokens.contains(cleanToken)) {
+            if (serverSnap != null && existingTokens.contains(cleanToken)) {
                 return Result.success(Unit)
             }
             val updatedTokens = (existingTokens.filter { it != cleanToken }.takeLast(9) + cleanToken)

@@ -712,6 +712,8 @@ fun FamiChatApp(
     val activeUploadLabel by vm.activeUploadLabel.collectAsStateWithLifecycle()
     val activeUploadProgress by vm.activeUploadProgress.collectAsStateWithLifecycle()
     val fcmToken by vm.fcmToken.collectAsStateWithLifecycle()
+    val isFcmTokenSavedInCloud by vm.isFcmTokenSavedInCloud.collectAsStateWithLifecycle()
+    val cloudPushSyncError by vm.cloudPushSyncError.collectAsStateWithLifecycle()
     val realtimeBackgroundEnabled by vm.realtimeBackgroundServiceEnabled.collectAsStateWithLifecycle()
     val turnUrl by vm.turnUrl.collectAsStateWithLifecycle()
     val turnUsername by vm.turnUsername.collectAsStateWithLifecycle()
@@ -1205,7 +1207,10 @@ fun FamiChatApp(
                     onClearSnackbar = {},
                     onSendTestNotification = vm::sendTestPushNotification,
                     onSaveTurnConfig = vm::saveTurnConfig,
-                    onBack = { safePopBack(Routes.ADMIN_DIAGNOSTICS) }
+                    onBack = { safePopBack(Routes.ADMIN_DIAGNOSTICS) },
+                    isFcmTokenSavedInCloud = isFcmTokenSavedInCloud,
+                    cloudPushSyncError = cloudPushSyncError,
+                    onRetryPushSync = vm::retryPushRegistration
                 )
             }
 

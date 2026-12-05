@@ -1060,6 +1060,14 @@ test("Claimed non-admin member profile cannot be hijacked by another non-admin; 
     })
   );
 
+  // A reinstalled family member with a new UID CAN refresh fcmTokens on their member profile
+  await assertSucceeds(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_bob").update({
+      fcmTokens: arrayUnion("reinstalled_fcm_token_999"),
+      updatedAt: serverTs(),
+    })
+  );
+
   // Non-author cannot overwrite pollOptions on TEXT message or edit mediaData
   const docMsgRef = aliceDb.collection("families").doc("fam_1").collection("messages").doc("msg_protected");
   await assertSucceeds(

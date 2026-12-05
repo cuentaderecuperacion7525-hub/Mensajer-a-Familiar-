@@ -12,12 +12,21 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.FamilyCloudRepository
+import com.example.data.remote.unwrapFirestoreException
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.TimeUnit
+
+data class PushSyncResult(
+    val token: String?,
+    val cloudSaved: Boolean,
+    val isPermissionDenied: Boolean = false,
+    val errorMessage: String? = null
+)
 
 object PushRegistrationManager {
     private const val UNIQUE_PERIODIC_WORK = "famichat_periodic_bg_sync"
@@ -45,15 +54,40 @@ object PushRegistrationManager {
         memberId: String,
         callerUid: String? = null,
         forceServerCheck: Boolean = false
-    ): String? {
+    ): String? = syncFcmTokenAndTopicDetailed(
+        context = context,
+        cloudRepo = cloudRepo,
+        prefs = prefs,
+        familyId = familyId,
+        memberId = memberId,
+        callerUid = callerUid,
+        forceServerCheck = forceServerCheck
+    ).token
+
+    @Suppress("DEPRECATION")
+    suspend fun syncFcmTokenAndTopicDetailed(
+        context: Context,
+        cloudRepo: FamilyCloudRepository,
+        prefs: PreferencesManager,
+        familyId: String,
+        memberId: String,
+        callerUid: String? = null,
+        forceServerCheck: Boolean = false
+    ): PushSyncResult {
         val cachedToken = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
+        var tokenFetchError: String? = null
         val token = try {
             Firebase.messaging.token.await()?.takeIf { it.isNotBlank() } ?: cachedToken
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            tokenFetchError = e.localizedMessage
             cachedToken
         }
+
+        var cloudSaved = false
+        var isPermissionDenied = false
+        var errorMessage: String? = null
 
         if (!token.isNullOrBlank()) {
             if (token != cachedToken) {
@@ -61,22 +95,37 @@ object PushRegistrationManager {
             }
             val signature = "$familyId::$memberId::$token"
             if (forceServerCheck || lastRegisteredSignature != signature) {
-                val registered = try {
+                val regRes = try {
                     cloudRepo.registerMemberFcmToken(
                         familyId = familyId,
                         memberId = memberId,
                         token = token,
                         callerUid = callerUid
-                    ).isSuccess
+                    )
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Exception) {
-                    false
+                } catch (e: Exception) {
+                    Result.failure(e)
                 }
-                if (registered) {
+                if (regRes.isSuccess) {
                     lastRegisteredSignature = signature
+                    cloudSaved = true
+                } else {
+                    lastRegisteredSignature = null
+                    val err = regRes.exceptionOrNull()
+                    val code = err?.unwrapFirestoreException()?.code
+                    isPermissionDenied = code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    errorMessage = if (isPermissionDenied) {
+                        "Bloqueado por reglas de Firestore (PERMISSION_DENIED). Publica firestore.rules actualizado en Firebase Console."
+                    } else {
+                        err?.localizedMessage ?: "No se pudo guardar el token push en Firestore."
+                    }
                 }
+            } else {
+                cloudSaved = true
             }
+        } else {
+            errorMessage = tokenFetchError ?: "Google Play Services aún no entrega el token FCM."
         }
         try {
             Firebase.messaging.subscribeToTopic(topicForFamily(familyId)).await()
@@ -84,7 +133,12 @@ object PushRegistrationManager {
             throw ce
         } catch (_: Exception) {
         }
-        return token
+        return PushSyncResult(
+            token = token,
+            cloudSaved = cloudSaved,
+            isPermissionDenied = isPermissionDenied,
+            errorMessage = errorMessage
+        )
     }
 
     @Suppress("DEPRECATION")

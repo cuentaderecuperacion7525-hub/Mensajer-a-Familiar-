@@ -1,5 +1,11 @@
 # Novedades de FamiChat
 
+## 2.9.10
+- Corrección definitiva y diagnóstico real del registro de notificaciones push en segundo plano:
+  - Se refinaron las reglas de Firestore (`firestore.rules`) para permitir de forma segura que cualquier familiar verificado guarde o actualice su token FCM (`fcmTokens`) tras reinstalar la app, manteniendo protegidos el nombre, rol y datos del perfil.
+  - La sincronización push ahora verifica en el servidor de Firestore (`Source.SERVER`) que el token del dispositivo esté guardado realmente y muestra el error exacto si falta publicar las reglas en Firebase Console.
+  - En Ajustes → Diagnóstico ahora puedes ver en tiempo real si el «Token Push guardado en la nube» está sincronizado en Firestore y pulsar «Sincronizar token Push ahora» en cualquier momento.
+
 ## 2.9.9
 - Restauración de notificaciones push en segundo plano tras reinstalar desde APK:
   - Se actualizaron las reglas de seguridad en la nube para permitir que los miembros legítimos de la familia actualicen su token FCM y perfil de dispositivo tras reinstalar la aplicación (cuando cambia el identificador anónimo del sistema), asegurando que los mensajes sigan llegando al instante incluso con la app cerrada o minimizada.

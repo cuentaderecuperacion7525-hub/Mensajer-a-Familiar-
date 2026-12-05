@@ -1232,7 +1232,10 @@ fun AdminDiagnosticsScreen(
     onClearSnackbar: () -> Unit,
     onSendTestNotification: () -> Unit,
     onSaveTurnConfig: (url: String, username: String, credential: String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isFcmTokenSavedInCloud: Boolean = false,
+    cloudPushSyncError: String? = null,
+    onRetryPushSync: () -> Unit = {}
 ) {
     if (!isAdmin) {
         LaunchedEffect(Unit) { onBack() }
@@ -1288,6 +1291,13 @@ fun AdminDiagnosticsScreen(
     val sanitizedTopic = remember(familyId) {
         val clean = familyId.replace(Regex("[^a-zA-Z0-9-_.~%]"), "_").take(48)
         "famichat_${clean.ifBlank { "default" }}"
+    }
+    val pushCloudOk = fcmToken.isNotBlank() && isFcmTokenSavedInCloud && cloudPushSyncError.isNullOrBlank()
+    val pushCloudDetail = when {
+        !cloudPushSyncError.isNullOrBlank() -> cloudPushSyncError
+        fcmToken.isBlank() -> "Esperando token FCM de Google Play Services"
+        isFcmTokenSavedInCloud -> "Sincronizado en Firestore"
+        else -> "Pendiente de guardar en Firestore (pulsa Sincronizar)"
     }
 
     var showTechnicalDetails by rememberSaveable { mutableStateOf(false) }
@@ -1398,9 +1408,28 @@ fun AdminDiagnosticsScreen(
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                         DiagnosticStackedRow(
+                            label = "Token Push guardado en la nube",
+                            ok = pushCloudOk,
+                            detail = pushCloudDetail,
+                            detailMaxLines = 3
+                        )
+                        OutlinedButton(
+                            onClick = onRetryPushSync,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("diagnostics_retry_push_button")
+                        ) {
+                            Text("Sincronizar token Push ahora")
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                        DiagnosticStackedRow(
                             label = "Doble palomita gris (✓✓) en 2º plano",
-                            ok = true,
-                            detail = "Automática (FCM + WorkManager)"
+                            ok = pushCloudOk,
+                            detail = if (pushCloudOk) {
+                                "Automática (FCM + WorkManager)"
+                            } else {
+                                "Requiere token Push guardado en Firestore"
+                            }
                         )
                     }
                 }
@@ -1459,6 +1488,13 @@ fun AdminDiagnosticsScreen(
                                 label = "Token FCM del dispositivo ($memberName)",
                                 ok = fcmToken.isNotBlank(),
                                 detail = if (fcmToken.isNotBlank()) fcmToken else "Pendiente de Google Play Services",
+                                detailMaxLines = 3
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                            DiagnosticStackedRow(
+                                label = "Registro en Firestore (fcmTokens)",
+                                ok = pushCloudOk,
+                                detail = pushCloudDetail,
                                 detailMaxLines = 3
                             )
                             if (fcmToken.isNotBlank()) {

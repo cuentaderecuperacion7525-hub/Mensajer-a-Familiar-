@@ -775,6 +775,14 @@ class FamilyViewModel(
         list.find { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, bootActiveMember)
 
+    private val _cloudPushSyncError = MutableStateFlow<String?>(null)
+    val cloudPushSyncError: StateFlow<String?> = _cloudPushSyncError.asStateFlow()
+
+    val isFcmTokenSavedInCloud: StateFlow<Boolean> = combine(activeMember, fcmToken) { member, token ->
+        val clean = token?.trim().orEmpty()
+        clean.isNotEmpty() && member?.fcmTokens?.contains(clean) == true
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val _isSessionReady = MutableStateFlow(hasBootFastActiveProfile || hasBootFastSelector)
     val isSessionReady: StateFlow<Boolean> = _isSessionReady.asStateFlow()
 
@@ -2023,7 +2031,7 @@ class FamilyViewModel(
                 } else {
                     PushRegistrationManager.stopRealtimeService(appContext)
                 }
-                PushRegistrationManager.syncFcmTokenAndTopic(
+                val syncRes = PushRegistrationManager.syncFcmTokenAndTopicDetailed(
                     context = appContext,
                     cloudRepo = cloudRepo,
                     prefs = prefs,
@@ -2032,6 +2040,7 @@ class FamilyViewModel(
                     callerUid = currentUserId,
                     forceServerCheck = forceServerCheck
                 )
+                _cloudPushSyncError.value = if (syncRes.cloudSaved) null else syncRes.errorMessage
                 PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
             }
         }
@@ -4098,6 +4107,34 @@ class FamilyViewModel(
                     "Servidor TURN OpenRelay restaurado"
                 }
             )
+        }
+    }
+
+    fun retryPushRegistration() {
+        val famId = _activeFamilyId.value
+        val memberId = _activeMemberId.value
+        if (famId.isNullOrBlank() || memberId.isNullOrBlank()) {
+            showMessage("Selecciona tu perfil familiar antes de sincronizar el token Push")
+            return
+        }
+        viewModelScope.launch {
+            PushRegistrationManager.resetRegistrationCache()
+            val syncRes = PushRegistrationManager.syncFcmTokenAndTopicDetailed(
+                context = appContext,
+                cloudRepo = cloudRepo,
+                prefs = prefs,
+                familyId = famId,
+                memberId = memberId,
+                callerUid = currentUserId,
+                forceServerCheck = true
+            )
+            _cloudPushSyncError.value = if (syncRes.cloudSaved) null else syncRes.errorMessage
+            PushRegistrationManager.schedulePeriodicBackgroundSync(appContext)
+            if (syncRes.cloudSaved) {
+                showMessage("Token Push sincronizado en Firestore correctamente")
+            } else {
+                showMessage(syncRes.errorMessage ?: "No se pudo guardar el token Push en Firestore")
+            }
         }
     }
 
