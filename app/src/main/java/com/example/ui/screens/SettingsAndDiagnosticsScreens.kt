@@ -1235,7 +1235,10 @@ fun AdminDiagnosticsScreen(
     onBack: () -> Unit,
     isFcmTokenSavedInCloud: Boolean = false,
     cloudPushSyncError: String? = null,
-    onRetryPushSync: () -> Unit = {}
+    onRetryPushSync: () -> Unit = {},
+    currentAuthUid: String = "",
+    familyOwnerUid: String = "",
+    isCloudAdmin: Boolean = false
 ) {
     if (!isAdmin) {
         LaunchedEffect(Unit) { onBack() }
@@ -1514,6 +1517,38 @@ fun AdminDiagnosticsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Copiar token FCM")
+                                }
+                            }
+                            if (currentAuthUid.isNotBlank()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                                val isOwnerMatch = familyOwnerUid.isNotBlank() && familyOwnerUid == currentAuthUid
+                                val cloudRoleLabel = when {
+                                    isOwnerMatch -> "Propietario original (ownerUid coincide)"
+                                    isCloudAdmin -> "Admin secundario (en adminUids; ownerUid: ${familyOwnerUid.ifBlank { "-" }})"
+                                    else -> "Sin coincidencia en ownerUid/adminUids (ownerUid: ${familyOwnerUid.ifBlank { "-" }})"
+                                }
+                                DiagnosticStackedRow(
+                                    label = "Permisos de administrador en Firestore",
+                                    ok = isOwnerMatch || isCloudAdmin,
+                                    detail = "Tu UID: $currentAuthUid\n$cloudRoleLabel",
+                                    detailMaxLines = 4
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(currentAuthUid))
+                                        copiedBanner = "UID de sesión copiado al portapapeles"
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("copy_auth_uid_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copiar tu UID")
                                 }
                             }
                             if (copiedBanner != null) {

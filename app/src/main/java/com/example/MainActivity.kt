@@ -1213,7 +1213,10 @@ fun FamiChatApp(
                     onBack = { safePopBack(Routes.ADMIN_DIAGNOSTICS) },
                     isFcmTokenSavedInCloud = isFcmTokenSavedInCloud,
                     cloudPushSyncError = cloudPushSyncError,
-                    onRetryPushSync = vm::retryPushRegistration
+                    onRetryPushSync = vm::retryPushRegistration,
+                    currentAuthUid = vm.currentUserId,
+                    familyOwnerUid = activeFamily?.ownerUid.orEmpty(),
+                    isCloudAdmin = isCurrentUserFamilyOwner || (activeFamily?.adminUids?.contains(vm.currentUserId) == true)
                 )
             }
 

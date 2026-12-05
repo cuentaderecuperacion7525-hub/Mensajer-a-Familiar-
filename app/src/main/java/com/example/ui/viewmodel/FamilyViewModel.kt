@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +60,7 @@ import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import com.example.util.VoiceAudioHelper
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
@@ -3000,7 +3002,10 @@ class FamilyViewModel(
         }
         val trimmedName = name.trim()
         val trimmedRole = roleLabel.trim()
-        val uids = currentMemberUids()
+        val uids = (listOf(currentUserId) + currentMemberUids())
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(500)
         val existingForGuard = existingId?.let { targetId -> rawMembers.value.find { it.id == targetId } }
         val isOwner = isCallerFamilyOwner()
         if (existingForGuard != null && !MemberVisibilityHelper.canManageMemberInAdmin(activeMember.value, existingForGuard, isOwner)) {
@@ -3029,6 +3034,7 @@ class FamilyViewModel(
             } else {
                 restrictedToMemberId.trim().take(128).takeIf { it.isNotEmpty() && it != id }.orEmpty()
             }
+            val clearRestrictedTo = existing?.restrictedToMemberId?.isNotBlank() == true && cleanRestrictedTo.isBlank()
             val member = FamilyMemberEntity(
                 id = id,
                 name = trimmedName,
@@ -3051,9 +3057,48 @@ class FamilyViewModel(
                 authorUid = existing?.authorUid ?: currentUserId,
                 restrictedToMemberId = cleanRestrictedTo
             )
-            val upsertRes = cloudRepo.upsertMember(famId, member, uids, currentUserId, isCreate)
+            val upsertRes = cloudRepo.upsertMember(
+                familyId = famId,
+                member = member,
+                memberUids = uids,
+                callerUid = currentUserId,
+                isCreate = isCreate,
+                clearRestrictedTo = clearRestrictedTo
+            )
             if (upsertRes.isFailure) {
-                showMessage("No se pudo guardar el perfil de $trimmedName")
+                val rawErr = upsertRes.exceptionOrNull()
+                val fsErr = rawErr?.unwrapFirestoreException()
+                Log.e(
+                    "FamilyViewModel",
+                    "saveFamilyMember failed (isCreate=$isCreate, restricted=${cleanRestrictedTo.isNotBlank()}, code=${fsErr?.code}): ${rawErr?.message}",
+                    rawErr
+                )
+                val famSnapshot = activeFamily.value
+                val userMsg = when (fsErr?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                        when {
+                            famSnapshot != null && famSnapshot.ownerUid != currentUserId && currentUserId !in famSnapshot.adminUids -> {
+                                "Permiso denegado: tu UID (${currentUserId.take(8)}…) no está en ownerUid/adminUids en Firestore. Revisa Ajustes → Diagnóstico."
+                            }
+                            (cleanRestrictedTo.isNotBlank() || clearRestrictedTo) && famSnapshot != null && famSnapshot.ownerUid != currentUserId -> {
+                                "Permiso denegado: tu UID (${currentUserId.take(8)}…) no coincide con el propietario (ownerUid) en Firestore."
+                            }
+                            else -> {
+                                "Permiso denegado en Firestore: verifica que las últimas reglas estén publicadas en la base famichat-prod."
+                            }
+                        }
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE,
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> {
+                        "Sin conexión con la nube al guardar el perfil de $trimmedName."
+                    }
+                    else -> {
+                        val codeTag = fsErr?.code?.name
+                        if (codeTag != null) "No se pudo guardar el perfil de $trimmedName ($codeTag)"
+                        else "No se pudo guardar el perfil de $trimmedName"
+                    }
+                }
+                showMessage(userMsg)
                 return@launch
             }
             val fam = activeFamily.value

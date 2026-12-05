@@ -1104,4 +1104,51 @@ class ExampleUnitTest {
       com.example.util.MemberVisibilityHelper.effectiveStatusAudienceForMember(normalMember, null)
     )
   }
+
+  @Test
+  fun `memberToMap omits restrictedToMemberId for normal profiles and deletes only when clearing`() {
+    val normal = FamilyMemberEntity(
+      id = "member_marcos",
+      name = "Marcos",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#1A73E8",
+      avatarEmoji = "🧑🏽",
+      restrictedToMemberId = ""
+    )
+    val createNormalMap = com.example.data.remote.FirestoreMappers.memberToMap(
+      member = normal,
+      memberUids = listOf("uid_owner"),
+      authorUid = "uid_owner",
+      isCreate = true
+    )
+    assertFalse(createNormalMap.containsKey("restrictedToMemberId"))
+
+    val updateNormalMap = com.example.data.remote.FirestoreMappers.memberToMap(
+      member = normal,
+      memberUids = listOf("uid_owner"),
+      authorUid = "uid_owner",
+      isCreate = false,
+      clearRestrictedTo = false
+    )
+    assertFalse(updateNormalMap.containsKey("restrictedToMemberId"))
+
+    val isolated = normal.copy(restrictedToMemberId = "m_jose")
+    val createIsolatedMap = com.example.data.remote.FirestoreMappers.memberToMap(
+      member = isolated,
+      memberUids = listOf("uid_owner"),
+      authorUid = "uid_owner",
+      isCreate = true
+    )
+    assertEquals("m_jose", createIsolatedMap["restrictedToMemberId"])
+
+    val clearMap = com.example.data.remote.FirestoreMappers.memberToMap(
+      member = normal,
+      memberUids = listOf("uid_owner"),
+      authorUid = "uid_owner",
+      isCreate = false,
+      clearRestrictedTo = true
+    )
+    assertTrue(clearMap.containsKey("restrictedToMemberId"))
+  }
 }

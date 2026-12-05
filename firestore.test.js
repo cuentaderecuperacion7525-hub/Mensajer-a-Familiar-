@@ -1253,3 +1253,61 @@ test("Calls enforce participantUids on signaling updates while allowing non-part
     })
   );
 });
+
+test("Full Android memberToMap create payload succeeds for owner/admin with or without restrictedToMemberId", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const basePayload = {
+    memberUids: [ALICE_UID],
+    authorUid: ALICE_UID,
+    name: "Marcos",
+    roleLabel: "Hijo",
+    isAdmin: false,
+    avatarColorHex: "#1A73E8",
+    avatarEmoji: "🧑🏽",
+    avatarPhotoData: "",
+    bioText: "",
+    phoneNumber: "",
+    isOnline: false,
+    showLastSeen: true,
+    lastSeenText: "No se ha conectado",
+    liveStatus: "LAST_SEEN",
+    liveStatusAt: 0,
+    linkedAuthUid: "",
+    activeDeviceId: "",
+    activeDeviceLabel: "",
+    createdAtMs: Date.now(),
+    fcmTokens: [],
+    createdAt: serverTs(),
+    updatedAt: serverTs(),
+  };
+
+  // Normal profile without restrictedToMemberId (v2.9.13)
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_marcos_1").set(basePayload)
+  );
+
+  // Normal profile with empty restrictedToMemberId (v2.9.11/v2.9.12)
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_marcos_2").set({
+      ...basePayload,
+      restrictedToMemberId: "",
+    })
+  );
+
+  // Isolated profile created by family owner
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_marcos_3").set({
+      ...basePayload,
+      restrictedToMemberId: "member_papa",
+    })
+  );
+
+  // Owner removes isolation using FieldValue.delete()
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_marcos_3").update({
+      restrictedToMemberId: firebase.firestore.FieldValue.delete(),
+      updatedAt: serverTs(),
+    })
+  );
+});
+

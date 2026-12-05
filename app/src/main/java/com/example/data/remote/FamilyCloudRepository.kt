@@ -710,12 +710,21 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         member: FamilyMemberEntity,
         memberUids: List<String>,
         callerUid: String,
-        isCreate: Boolean
+        isCreate: Boolean,
+        clearRestrictedTo: Boolean = false
     ): Result<Unit> {
         val docRef = familyRef(familyId).collection("members").document(member.id)
         return try {
             if (isCreate) {
-                docRef.set(FirestoreMappers.memberToMap(member, memberUids, callerUid, true)).await()
+                docRef.set(
+                    FirestoreMappers.memberToMap(
+                        member = member,
+                        memberUids = memberUids,
+                        authorUid = callerUid,
+                        isCreate = true,
+                        clearRestrictedTo = false
+                    )
+                ).await()
                 runCatching {
                     familyRef(familyId).collection("meta").document("bootstrap").update(
                         mapOf(
@@ -725,8 +734,13 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                     ).await()
                 }
             } else {
-                val updates = FirestoreMappers.memberToMap(member, memberUids, member.authorUid.ifBlank { callerUid }, false)
-                    .filterKeys { it != "authorUid" && it != "createdAtMs" }
+                val updates = FirestoreMappers.memberToMap(
+                    member = member,
+                    memberUids = memberUids,
+                    authorUid = member.authorUid.ifBlank { callerUid },
+                    isCreate = false,
+                    clearRestrictedTo = clearRestrictedTo
+                ).filterKeys { it != "authorUid" && it != "createdAtMs" }
                 docRef.update(updates).await()
             }
             Result.success(Unit)

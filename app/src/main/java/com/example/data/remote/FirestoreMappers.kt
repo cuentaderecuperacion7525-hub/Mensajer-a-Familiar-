@@ -81,7 +81,8 @@ internal object FirestoreMappers {
         member: FamilyMemberEntity,
         memberUids: List<String>,
         authorUid: String,
-        isCreate: Boolean
+        isCreate: Boolean,
+        clearRestrictedTo: Boolean = false
     ): Map<String, Any> {
         val map = mutableMapOf<String, Any?>(
             "memberUids" to memberUids,
@@ -103,10 +104,17 @@ internal object FirestoreMappers {
             "linkedAuthUid" to member.linkedAuthUid.take(128),
             "activeDeviceId" to member.activeDeviceId.take(128),
             "activeDeviceLabel" to member.activeDeviceLabel.take(80),
-            "restrictedToMemberId" to member.restrictedToMemberId.take(128),
             "createdAtMs" to member.createdAt,
             "updatedAt" to FieldValue.serverTimestamp()
         )
+        when {
+            member.restrictedToMemberId.isNotBlank() -> {
+                map["restrictedToMemberId"] = member.restrictedToMemberId.take(128)
+            }
+            !isCreate && clearRestrictedTo -> {
+                map["restrictedToMemberId"] = FieldValue.delete()
+            }
+        }
         if (isCreate) {
             map["fcmTokens"] = member.fcmTokens.take(10)
             map["createdAt"] = FieldValue.serverTimestamp()

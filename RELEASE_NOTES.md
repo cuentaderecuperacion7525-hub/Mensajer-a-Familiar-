@@ -1,5 +1,15 @@
 # Novedades de FamiChat
 
+## 2.9.14
+- Diagnóstico directo de permisos administrativos en la nube:
+  - En Ajustes → Diagnóstico → Ver detalles técnicos ahora puedes ver tu UID de sesión, comprobar si coincide con el propietario (`ownerUid`) o `adminUids` en Firestore y copiar tu UID con un toque.
+  - Al guardar perfiles en el Panel de Administración, si Firestore devuelve permiso denegado, la app indica exactamente si el UID de sesión difiere de `ownerUid`/`adminUids` o si falta publicar las reglas en `famichat-prod`.
+
+## 2.9.13
+- Corrección al crear o editar perfiles desde el Panel de Administración:
+  - Los perfiles normales ya no envían el campo de aislamiento vacío en la nube, permitiendo guardar nuevos miembros sin bloqueos por reglas previas ni afectar ediciones de otros administradores.
+  - Mensajes de diagnóstico claros si falta publicar las reglas actualizadas en Firebase Console o si hay un problema de red o permisos.
+
 ## 2.9.12
 - Blindaje total de perfiles aislados frente a otros administradores:
   - Si agregas un segundo administrador en la familia, los perfiles aislados quedan ocultos también en su Panel de Administrador.
