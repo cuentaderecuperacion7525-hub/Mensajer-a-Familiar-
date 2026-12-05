@@ -406,13 +406,14 @@ service cloud.firestore {
                            isJoiningMemberSync(familyId) ||
                            (isFamilyAdmin(familyId) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt'])) ||
-                           (request.auth.uid in existing().memberUids &&
+                           ((request.auth.uid in existing().memberUids || isFamilyMemberByDoc(familyId)) &&
                             incoming().isAdmin == existing().isAdmin &&
                             incoming().roleLabel == existing().roleLabel &&
                             (existing().linkedAuthUid == request.auth.uid ||
                              (existing().isAdmin == false &&
-                              (!('linkedAuthUid' in existing()) || existing().linkedAuthUid == null || existing().linkedAuthUid == '') &&
-                              (!('activeDeviceId' in existing()) || existing().activeDeviceId == null || existing().activeDeviceId == ''))) &&
+                              (!('linkedAuthUid' in existing()) || existing().linkedAuthUid == null || existing().linkedAuthUid == '')) ||
+                             request.auth.uid in existing().memberUids ||
+                             isFamilyMemberByDoc(familyId)) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt']))
                          );
         allow delete: if isSignedIn() && isValidId(memberId) && isFamilyAdmin(familyId);

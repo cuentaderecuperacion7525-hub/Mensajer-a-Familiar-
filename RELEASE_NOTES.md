@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.9
+- Restauración de notificaciones push en segundo plano tras reinstalar desde APK:
+  - Se actualizaron las reglas de seguridad en la nube para permitir que los miembros legítimos de la familia actualicen su token FCM y perfil de dispositivo tras reinstalar la aplicación (cuando cambia el identificador anónimo del sistema), asegurando que los mensajes sigan llegando al instante incluso con la app cerrada o minimizada.
+
 ## 2.9.8
 - Corrección de volumen y reproducción del sonido al enviar mensajes:
   - Se reemplazó el tono breve de sistema por un audio WAV precargado (`SoundPool`) claramente audible que utiliza el canal de Multimedia o Notificaciones según tu volumen activo, sin cortes al iniciar y respetando siempre el modo silencio, vibración y llamadas en curso.
