@@ -786,6 +786,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  @Config(qualifiers = "w411dp-h891dp")
   fun `chat room back closes menu, search, and confirmation dialog before leaving chat`() {
     val me = sampleMember()
     val chatUi = com.example.ui.viewmodel.ChatThreadUi(
@@ -867,9 +868,9 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("chat_menu_clear_chat").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Vaciar chat").assertIsDisplayed()
+    composeTestRule.onNodeWithText("¿Deseas vaciar todos los mensajes de este chat para ti?").assertIsDisplayed()
     dispatchSystemBack()
-    assertEquals(0, composeTestRule.onAllNodesWithText("Vaciar chat").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithText("¿Deseas vaciar todos los mensajes de este chat para ti?").fetchSemanticsNodes().size)
     assertFalse(deletedMessages)
     assertFalse(leftChat)
 
@@ -5996,6 +5997,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  @Config(qualifiers = "w411dp-h891dp")
   fun `call overlay screen renders screen share control on video calls`() {
     var stopped = false
     val sharingState = androidx.compose.runtime.mutableStateOf(false)
