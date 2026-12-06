@@ -5602,5 +5602,235 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("admin_add_member_fab").performClick()
     composeTestRule.onNodeWithTag("member_isolated_switch").assertDoesNotExist()
   }
+
+  @Test
+  fun `option 3 public selector hides isolated profile and accepts private access code`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val normalHijo = FamilyMemberEntity(
+      id = "m_hijo",
+      name = "Tadeo",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "🧑🏽‍🎓"
+    )
+    val isolatedMarcos = FamilyMemberEntity(
+      id = "m_marcos",
+      name = "Marcos",
+      roleLabel = "Contacto",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "🧑🏽",
+      restrictedToMemberId = "m_jose"
+    )
+    val famId = "fam_test_option3"
+    val expectedCode = com.example.util.MemberVisibilityHelper.computeIsolatedAccessCode(
+      familyId = famId,
+      memberId = isolatedMarcos.id,
+      restrictedToMemberId = isolatedMarcos.restrictedToMemberId
+    )
+    val publicSelectorMembers = listOf(joseManuel, normalHijo, isolatedMarcos)
+      .filter { com.example.util.MemberVisibilityHelper.isMemberEligibleForPublicSelector(it) }
+
+    var enteredCode: String? = null
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.ProfileSelectorScreen(
+          members = publicSelectorMembers,
+          isMembersLoading = false,
+          snackbarMessage = null,
+          onClearSnackbar = {},
+          onSelectMember = {},
+          onRetryLoad = {},
+          isDeviceLockedToIsolated = false,
+          onEnterIsolatedCode = { code, cb ->
+            enteredCode = code
+            cb(
+              com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode(famId, isolatedMarcos, code),
+              null
+            )
+          }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("profile_card_m_jose").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("profile_card_m_hijo").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("profile_card_m_marcos").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("selector_private_access_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("private_access_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("private_access_code_input").performTextInput(expectedCode)
+    composeTestRule.onNodeWithTag("private_access_submit_button").performClick()
+    assertEquals(expectedCode, enteredCode)
+  }
+
+  @Test
+  fun `option 3 locked isolated device selector shows private prompt only`() {
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.ProfileSelectorScreen(
+          members = emptyList(),
+          isMembersLoading = false,
+          snackbarMessage = null,
+          onClearSnackbar = {},
+          onSelectMember = {},
+          onRetryLoad = {},
+          isDeviceLockedToIsolated = true,
+          onEnterIsolatedCode = { _, cb -> cb(true, null) }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("selector_isolated_locked_state").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("selector_private_access_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `option 3 isolated home screen hides groups tab and switch profile menu`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val isolatedMarcos = FamilyMemberEntity(
+      id = "m_marcos",
+      name = "Marcos",
+      roleLabel = "Contacto",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "🧑🏽",
+      restrictedToMemberId = "m_jose"
+    )
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.MainHomeScreen(
+          activeMember = isolatedMarcos,
+          allMembers = listOf(isolatedMarcos, joseManuel),
+          userGroupsCount = 0,
+          isDarkTheme = false,
+          notificationsEnabled = true,
+          updateRepoSlug = "",
+          updateState = com.example.util.AppUpdateUiState.Idle,
+          selectedTab = com.example.ui.viewmodel.MainTab.CHATS,
+          searchQuery = "",
+          chatPreviews = emptyList(),
+          statuses = emptyList(),
+          calls = emptyList(),
+          shoppingItems = emptyList(),
+          events = emptyList(),
+          notes = emptyList(),
+          snackbarMessage = null,
+          onClearSnackbar = {},
+          onToggleTheme = {},
+          onToggleNotifications = {},
+          onUpdateOwnProfile = { _, _, _, _, _, _, _ -> },
+          onPublishTextStatus = { _, _ -> },
+          onPublishPhotoStatus = { _, _ -> },
+          onPublishVideoStatus = { _, _ -> },
+          onMarkStatusViewed = {},
+          onDeleteStatus = {},
+          onReplyToStatus = { _, _ -> },
+          onCheckForUpdate = {},
+          onSaveUpdateRepoSlug = {},
+          onDownloadUpdate = {},
+          onResetUpdateState = {},
+          onSelectTab = {},
+          onSearchChange = {},
+          onOpenChat = {},
+          onStartDirectChat = {},
+          onSwitchProfile = {},
+          onOpenAdminPanel = {},
+          onStartCall = { _, _, _, _, _ -> },
+          onAddShoppingItem = { _, _, _ -> },
+          onToggleShoppingItem = {},
+          onDeleteShoppingItem = {},
+          onClearCheckedShopping = {},
+          onAddEvent = { _, _, _, _, _, _ -> },
+          onDeleteEvent = {},
+          onSaveNote = { _, _, _, _, _ -> },
+          onDeleteNote = {},
+          onOpenSettings = {},
+          onOpenNotifications = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("nav_chats").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_groups").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("nav_calls").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_updates").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.onNodeWithTag("menu_profile_options").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_switch_profile").assertDoesNotExist()
+  }
+
+  @Test
+  fun `option 3 admin panel shows private access code copy action and visibility labels`() {
+    val joseManuel = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val normalHijo = FamilyMemberEntity(
+      id = "m_hijo",
+      name = "Tadeo",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "🧑🏽‍🎓"
+    )
+    val isolatedMarcos = FamilyMemberEntity(
+      id = "m_marcos",
+      name = "Marcos",
+      roleLabel = "Contacto",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "🧑🏽",
+      restrictedToMemberId = "m_jose"
+    )
+    composeTestRule.setContent {
+      com.example.ui.theme.FamiChatTheme(darkTheme = false) {
+        com.example.ui.screens.AdminPanelScreen(
+          members = listOf(isolatedMarcos, normalHijo, joseManuel),
+          chats = emptyList(),
+          currentMemberId = joseManuel.id,
+          familyName = "Familia Martínez",
+          inviteCode = "FAM123",
+          currentMasterPin = "7525",
+          currentSwitchPin = "2580",
+          currentUpdateRepo = "",
+          onBack = {},
+          onSaveMember = { _, _, _, _, _, _, _, _, _, _ -> },
+          onDeleteMember = {},
+          onSaveGroup = { _, _, _, _, _ -> },
+          onDeleteGroup = {},
+          onUpdateMasterPin = {},
+          onUpdateSwitchPin = {},
+          onUpdateRepoSlug = {},
+          onChangeFamilySpace = {},
+          familyId = "fam_test_option3"
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("isolated_access_code_${isolatedMarcos.id}").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_isolated_code_${isolatedMarcos.id}").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Perfil familiar · visible para todos").performScrollTo().assertIsDisplayed()
+  }
 }
 

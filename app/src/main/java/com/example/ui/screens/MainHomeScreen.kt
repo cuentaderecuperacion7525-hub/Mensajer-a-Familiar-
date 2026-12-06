@@ -160,6 +160,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.util.AppReleaseInfo
 import com.example.util.AppUpdateUiState
 import com.example.util.FamiChatNotificationHelper
+import com.example.util.MemberVisibilityHelper
 import com.example.util.StatusMusicTrack
 import com.example.util.TimeFormatters
 import kotlinx.coroutines.delay
@@ -522,6 +523,7 @@ fun MainHomeScreen(
                                 unreadCount = totalUnread,
                                 hasUnviewedStatuses = hasUnviewedStatuses,
                                 isDarkTheme = isDarkTheme,
+                                showGroupsTab = !MemberVisibilityHelper.isMemberRestricted(activeMember),
                                 onSelectTab = onSelectTab
                             )
                         }
@@ -544,6 +546,7 @@ fun MainHomeScreen(
                             selectedTab = selectedTab,
                             unreadCount = totalUnread,
                             hasUnviewedStatuses = hasUnviewedStatuses,
+                            showGroupsTab = !MemberVisibilityHelper.isMemberRestricted(activeMember),
                             onSelectTab = onSelectTab
                         )
                     }
@@ -644,7 +647,7 @@ fun MainHomeScreen(
                                 ChatsListSection(
                                     chats = chatPreviews,
                                     allMembers = allMembers,
-                                    showHomeSummaryPill = true,
+                                    showHomeSummaryPill = !MemberVisibilityHelper.isMemberRestricted(activeMember),
                                     isDarkTheme = isDarkTheme,
                                     searchQuery = searchQuery,
                                     onSearchChange = onSearchChange,
@@ -704,6 +707,7 @@ fun MainHomeScreen(
                             isAdmin = activeMember.isAdmin,
                             isDarkTheme = isDarkTheme,
                             isSwitchPinActive = isSwitchPinActive,
+                            showSwitchProfile = !MemberVisibilityHelper.isMemberRestricted(activeMember),
                             onDismiss = { showOverflowMenu = false },
                             onOpenProfile = { showProfileOptionsDialog = true },
                             onSwitchProfile = onSwitchProfile,
@@ -886,14 +890,15 @@ private fun MainNavRailItems(
     selectedTab: MainTab,
     unreadCount: Int,
     hasUnviewedStatuses: Boolean,
+    showGroupsTab: Boolean = true,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val tabs = listOf(
-        MainTab.CHATS to "Chats",
-        MainTab.GROUPS to "Grupos",
-        MainTab.CALLS to "Llamadas",
-        MainTab.UPDATES to "Momentos"
-    )
+    val tabs = buildList {
+        add(MainTab.CHATS to "Chats")
+        if (showGroupsTab) add(MainTab.GROUPS to "Grupos")
+        add(MainTab.CALLS to "Llamadas")
+        add(MainTab.UPDATES to "Momentos")
+    }
 
     tabs.forEach { (tab, label) ->
         val selected = selectedTab == tab
@@ -946,14 +951,15 @@ private fun androidx.compose.foundation.layout.RowScope.MainNavBarItems(
     unreadCount: Int,
     hasUnviewedStatuses: Boolean = false,
     isDarkTheme: Boolean = false,
+    showGroupsTab: Boolean = true,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val tabs = listOf(
-        MainTab.CHATS to "Chats",
-        MainTab.GROUPS to "Grupos",
-        MainTab.CALLS to "Llamadas",
-        MainTab.UPDATES to "Momentos"
-    )
+    val tabs = buildList {
+        add(MainTab.CHATS to "Chats")
+        if (showGroupsTab) add(MainTab.GROUPS to "Grupos")
+        add(MainTab.CALLS to "Llamadas")
+        add(MainTab.UPDATES to "Momentos")
+    }
 
     tabs.forEach { (tab, label) ->
         val selected = selectedTab == tab

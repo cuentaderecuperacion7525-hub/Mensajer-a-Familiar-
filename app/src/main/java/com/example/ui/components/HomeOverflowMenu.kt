@@ -54,6 +54,7 @@ fun HomeOverflowMenuPopup(
     isAdmin: Boolean,
     isDarkTheme: Boolean,
     isSwitchPinActive: Boolean,
+    showSwitchProfile: Boolean = true,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onSwitchProfile: () -> Unit,
@@ -141,37 +142,39 @@ fun HomeOverflowMenuPopup(
                     }
                 )
 
-                HomeOverflowMenuRow(
-                    title = "Cambiar de perfil",
-                    subtitle = "Pide la clave de seguridad",
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
-                    pressedBg = pressedBg,
-                    iconBoxBg = switchIconBg,
-                    testTag = "menu_switch_profile",
-                    onClick = {
-                        onDismiss()
-                        onSwitchProfile()
-                    },
-                    leadingIcon = {
-                        HomeMenuSwapArrowsIcon(
-                            tint = switchIconTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    },
-                    trailingContent = if (isSwitchPinActive) {
-                        {
-                            HomeMenuLockIcon(
-                                tint = subtitleColor,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .testTag("menu_switch_profile_lock")
+                if (showSwitchProfile) {
+                    HomeOverflowMenuRow(
+                        title = "Cambiar de perfil",
+                        subtitle = "Pide la clave de seguridad",
+                        titleColor = titleColor,
+                        subtitleColor = subtitleColor,
+                        pressedBg = pressedBg,
+                        iconBoxBg = switchIconBg,
+                        testTag = "menu_switch_profile",
+                        onClick = {
+                            onDismiss()
+                            onSwitchProfile()
+                        },
+                        leadingIcon = {
+                            HomeMenuSwapArrowsIcon(
+                                tint = switchIconTint,
+                                modifier = Modifier.size(22.dp)
                             )
+                        },
+                        trailingContent = if (isSwitchPinActive) {
+                            {
+                                HomeMenuLockIcon(
+                                    tint = subtitleColor,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .testTag("menu_switch_profile_lock")
+                                )
+                            }
+                        } else {
+                            null
                         }
-                    } else {
-                        null
-                    }
-                )
+                    )
+                }
 
                 HomeOverflowMenuRow(
                     title = "Ajustes",

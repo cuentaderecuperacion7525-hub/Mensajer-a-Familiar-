@@ -81,6 +81,7 @@ class PreferencesManager(private val context: Context) {
         private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
         private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
         private const val DEVICE_KEY_BOUND_FAMILY_PREFIX = "bound_flag_"
+        private const val DEVICE_KEY_ISOLATED_LOCK_PREFIX = "isolated_lock_"
         private const val DEVICE_KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
         private const val DEVICE_KEY_PIN_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
 
@@ -266,10 +267,31 @@ class PreferencesManager(private val context: Context) {
 
     fun clearDeviceBindingFlags() {
         val sp = devicePrefs()
-        val keys = sp.all.keys.filter { it.startsWith(DEVICE_KEY_BOUND_FAMILY_PREFIX) }
+        val keys = sp.all.keys.filter {
+            it.startsWith(DEVICE_KEY_BOUND_FAMILY_PREFIX) || it.startsWith(DEVICE_KEY_ISOLATED_LOCK_PREFIX)
+        }
         if (keys.isEmpty()) return
         sp.edit().apply {
             keys.forEach { remove(it) }
+        }.apply()
+    }
+
+    fun getIsolatedDeviceLockedMemberId(familyId: String): String? {
+        val fid = familyId.trim()
+        if (fid.isBlank()) return null
+        return devicePrefs()
+            .getString("${DEVICE_KEY_ISOLATED_LOCK_PREFIX}$fid", null)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setIsolatedDeviceLockedMemberId(familyId: String, memberId: String?) {
+        val fid = familyId.trim()
+        if (fid.isBlank()) return
+        val key = "${DEVICE_KEY_ISOLATED_LOCK_PREFIX}$fid"
+        val cleanMemberId = memberId?.trim().orEmpty()
+        devicePrefs().edit().apply {
+            if (cleanMemberId.isNotBlank()) putString(key, cleanMemberId) else remove(key)
         }.apply()
     }
 

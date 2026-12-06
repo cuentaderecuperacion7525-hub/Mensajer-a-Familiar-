@@ -1175,4 +1175,69 @@ class ExampleUnitTest {
     assertTrue(ordered.first().isTls)
     assertEquals(80, ordered.last().port)
   }
+
+  @Test
+  fun `isolated access code is deterministic, hides isolated profiles from public selector, and matches normalized input`() {
+    val jose = FamilyMemberEntity(
+      id = "m_jose",
+      name = "José Manuel",
+      roleLabel = "Papá",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽"
+    )
+    val normal = FamilyMemberEntity(
+      id = "m_elena",
+      name = "Elena",
+      roleLabel = "Hija",
+      isAdmin = false,
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "👧🏽",
+      restrictedToMemberId = ""
+    )
+    val isolated = FamilyMemberEntity(
+      id = "m_marcos",
+      name = "Marcos",
+      roleLabel = "Contacto",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "🧑🏽",
+      restrictedToMemberId = "m_jose"
+    )
+
+    assertTrue(com.example.util.MemberVisibilityHelper.isMemberEligibleForPublicSelector(jose))
+    assertTrue(com.example.util.MemberVisibilityHelper.isMemberEligibleForPublicSelector(normal))
+    assertFalse(com.example.util.MemberVisibilityHelper.isMemberEligibleForPublicSelector(isolated))
+
+    val code = com.example.util.MemberVisibilityHelper.computeIsolatedAccessCode(
+      familyId = "fam_abc123",
+      memberId = isolated.id,
+      restrictedToMemberId = isolated.restrictedToMemberId
+    )
+    assertEquals(6, code.length)
+    assertEquals(
+      code,
+      com.example.util.MemberVisibilityHelper.computeIsolatedAccessCode(
+        familyId = "fam_abc123",
+        memberId = isolated.id,
+        restrictedToMemberId = isolated.restrictedToMemberId
+      )
+    )
+    assertEquals(
+      "",
+      com.example.util.MemberVisibilityHelper.computeIsolatedAccessCode("fam_abc123", normal.id, normal.restrictedToMemberId)
+    )
+
+    assertTrue(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_abc123", isolated, code))
+    assertTrue(
+      com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode(
+        "fam_abc123",
+        isolated,
+        " ${code.lowercase().take(3)}-${code.lowercase().drop(3)} "
+      )
+    )
+    assertFalse(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_abc123", isolated, "ZZZZZZ"))
+    assertFalse(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_other", isolated, code))
+    assertFalse(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_abc123", normal, code))
+  }
 }

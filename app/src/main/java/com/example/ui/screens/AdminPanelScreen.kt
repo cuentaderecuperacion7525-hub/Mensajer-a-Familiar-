@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -135,6 +137,7 @@ fun AdminPanelScreen(
     canManageIsolatedProfiles: Boolean = true,
     isCloudAdminAuthorized: Boolean = true,
     currentAuthUid: String = "",
+    familyId: String = "",
     onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -303,6 +306,7 @@ fun AdminPanelScreen(
                     0 -> AdminMembersList(
                         members = members,
                         currentMemberId = currentMemberId,
+                        familyId = familyId,
                         onEdit = {
                             editingMember = it
                             showMemberDialog = true
@@ -377,11 +381,14 @@ fun AdminPanelScreen(
 private fun AdminMembersList(
     members: List<FamilyMemberEntity>,
     currentMemberId: String?,
+    familyId: String = "",
     onEdit: (FamilyMemberEntity) -> Unit,
     onDelete: (String) -> Unit,
     onReleaseDevice: (String) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
     var pendingReleaseMember by remember { mutableStateOf<FamilyMemberEntity?>(null) }
+    var copiedCodeMemberId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -440,6 +447,12 @@ private fun AdminMembersList(
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                            } else if (!member.isAdmin) {
+                                Text(
+                                    text = "Perfil familiar · visible para todos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         IconButton(
@@ -458,6 +471,63 @@ private fun AdminMembersList(
                                     contentDescription = "Eliminar miembro",
                                     tint = MaterialTheme.colorScheme.error
                                 )
+                            }
+                        }
+                    }
+
+                    if (member.restrictedToMemberId.isNotBlank() && familyId.isNotBlank()) {
+                        val privateCode = remember(familyId, member.id, member.restrictedToMemberId) {
+                            MemberVisibilityHelper.computeIsolatedAccessCode(
+                                familyId = familyId,
+                                memberId = member.id,
+                                restrictedToMemberId = member.restrictedToMemberId
+                            )
+                        }
+                        if (privateCode.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Key,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Clave privada: $privateCode",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("isolated_access_code_${member.id}")
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(privateCode))
+                                            copiedCodeMemberId = member.id
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("copy_isolated_code_${member.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (copiedCodeMemberId == member.id) "Copiada" else "Copiar")
+                                    }
+                                }
                             }
                         }
                     }
@@ -945,6 +1015,100 @@ private fun MemberEditorDialog(
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("member_role_input")
                 )
+                if (!isAdmin && canManageIsolatedProfiles && adminCandidates.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isIsolated) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isIsolated) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = if (isIsolated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Perfil aislado (solo un administrador)",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                        Text(
+                                            text = "Oculto para los demás; entra solo con clave privada y únicamente habla con el administrador elegido.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = isIsolated,
+                                    onCheckedChange = { checked ->
+                                        isIsolated = checked
+                                        if (checked && restrictedTargetId.isBlank()) {
+                                            restrictedTargetId = defaultAdmin?.id.orEmpty()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("member_isolated_switch")
+                                )
+                            }
+                            if (isIsolated) {
+                                Text(
+                                    text = "Administrador autorizado",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    adminCandidates.forEach { admin ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { restrictedTargetId = admin.id }
+                                                .padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = restrictedTargetId == admin.id,
+                                                onClick = { restrictedTargetId = admin.id }
+                                            )
+                                            Text(
+                                                text = "${admin.avatarEmoji} ${admin.name}",
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = bioText,
                     onValueChange = { if (it.length <= 120) bioText = it },
@@ -1013,60 +1177,6 @@ private fun MemberEditorDialog(
                             if (checked) isIsolated = false
                         }
                     )
-                }
-                if (!isAdmin && canManageIsolatedProfiles && adminCandidates.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Perfil aislado (solo un administrador)", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "Solo verá chats, llamadas y Momentos del administrador elegido; los demás no lo verán.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = isIsolated,
-                            onCheckedChange = { checked ->
-                                isIsolated = checked
-                                if (checked && restrictedTargetId.isBlank()) {
-                                    restrictedTargetId = defaultAdmin?.id.orEmpty()
-                                }
-                            },
-                            modifier = Modifier.testTag("member_isolated_switch")
-                        )
-                    }
-                    if (isIsolated) {
-                        Text(
-                            text = "Administrador autorizado",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            adminCandidates.forEach { admin ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { restrictedTargetId = admin.id }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = restrictedTargetId == admin.id,
-                                        onClick = { restrictedTargetId = admin.id }
-                                    )
-                                    Text(
-                                        text = "${admin.avatarEmoji} ${admin.name}",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         },

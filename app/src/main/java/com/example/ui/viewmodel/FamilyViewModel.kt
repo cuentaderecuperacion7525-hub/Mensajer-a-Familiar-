@@ -285,6 +285,21 @@ class FamilyViewModel(
     )
     val activeFamilyId: StateFlow<String?> = _activeFamilyId.asStateFlow()
 
+    private val _isolatedLockedMemberId = MutableStateFlow(
+        bootActiveFamilyId?.let { prefs.getIsolatedDeviceLockedMemberId(it) }
+    )
+    val isDeviceLockedToIsolatedProfile: StateFlow<Boolean> = combine(
+        _activeFamilyId,
+        _isolatedLockedMemberId
+    ) { famId, lockedId ->
+        !famId.isNullOrBlank() && !lockedId.isNullOrBlank()
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        !bootActiveFamilyId.isNullOrBlank() &&
+            !prefs.getIsolatedDeviceLockedMemberId(bootActiveFamilyId).isNullOrBlank()
+    )
+
     val activeFamily: StateFlow<FamilySpace?> = _activeFamilyId
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(null) else cloudRepo.observeFamily(fid).safeFirestoreFlow(null)
@@ -538,6 +553,28 @@ class FamilyViewModel(
         viewModelScope,
         SharingStarted.Eagerly,
         if (hasBootFastActiveProfile || hasBootFastSelector) bootInstantMembers else emptyList()
+    )
+
+    val selectorMembers: StateFlow<List<FamilyMemberEntity>> = combine(
+        members,
+        isDeviceLockedToIsolatedProfile
+    ) { list, isLocked ->
+        if (isLocked) {
+            emptyList()
+        } else {
+            list.filter { MemberVisibilityHelper.isMemberEligibleForPublicSelector(it) }
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        if ((hasBootFastActiveProfile || hasBootFastSelector) &&
+            bootActiveFamilyId != null &&
+            prefs.getIsolatedDeviceLockedMemberId(bootActiveFamilyId) == null
+        ) {
+            bootInstantMembers.filter { MemberVisibilityHelper.isMemberEligibleForPublicSelector(it) }
+        } else {
+            emptyList()
+        }
     )
 
     val rawChats: StateFlow<List<ChatThreadEntity>> = _activeFamilyId
@@ -1630,6 +1667,38 @@ class FamilyViewModel(
             }
         }
 
+        // Enforce isolated device lock & safe tab coercion whenever family, active member, or members list updates
+        viewModelScope.launch {
+            combine(_activeFamilyId, activeMember, rawMembers) { famId, me, list ->
+                Triple(famId, me, list)
+            }.collect { (famId, me, list) ->
+                if (famId.isNullOrBlank()) {
+                    _isolatedLockedMemberId.value = null
+                    return@collect
+                }
+                val persistedLock = prefs.getIsolatedDeviceLockedMemberId(famId)
+                if (me != null && MemberVisibilityHelper.isMemberRestricted(me)) {
+                    if (persistedLock != me.id) {
+                        prefs.setIsolatedDeviceLockedMemberId(famId, me.id)
+                    }
+                    _isolatedLockedMemberId.value = me.id
+                    if (_selectedTab.value == MainTab.GROUPS) {
+                        _selectedTab.value = MainTab.CHATS
+                    }
+                } else if (!persistedLock.isNullOrBlank()) {
+                    val lockedTarget = list.find { it.id == persistedLock }
+                    if (lockedTarget != null && !MemberVisibilityHelper.isMemberRestricted(lockedTarget)) {
+                        prefs.setIsolatedDeviceLockedMemberId(famId, null)
+                        _isolatedLockedMemberId.value = null
+                    } else if (_isolatedLockedMemberId.value != persistedLock) {
+                        _isolatedLockedMemberId.value = persistedLock
+                    }
+                } else if (_isolatedLockedMemberId.value != null) {
+                    _isolatedLockedMemberId.value = null
+                }
+            }
+        }
+
         // Keep WebRTC TURN relay credentials synced with local preferences
         viewModelScope.launch {
             combine(turnUrl, turnUsername, turnCredential) { url, user, cred ->
@@ -1923,6 +1992,7 @@ class FamilyViewModel(
     fun selectFamilySpace(familyId: String) {
         _showFamilySpacesSetup.value = false
         _activeFamilyId.value = familyId
+        _isolatedLockedMemberId.value = prefs.getIsolatedDeviceLockedMemberId(familyId)
         _activeMemberId.value = null
         viewModelScope.launch {
             prefs.setActiveFamilyId(familyId)
@@ -1935,6 +2005,7 @@ class FamilyViewModel(
         val prevMemberId = _activeMemberId.value
         _showFamilySpacesSetup.value = true
         _activeFamilyId.value = null
+        _isolatedLockedMemberId.value = null
         _activeMemberId.value = null
         _activeChatId.value = null
         stopPlayback()
@@ -1976,6 +2047,7 @@ class FamilyViewModel(
             res.onSuccess { (famId, _) ->
                 _showFamilySpacesSetup.value = false
                 _activeFamilyId.value = famId
+                _isolatedLockedMemberId.value = prefs.getIsolatedDeviceLockedMemberId(famId)
                 prefs.setActiveFamilyId(famId)
                 _activeMemberId.value = null
                 prefs.setActiveMemberId(null)
@@ -1995,6 +2067,7 @@ class FamilyViewModel(
             res.onSuccess { famId ->
                 _showFamilySpacesSetup.value = false
                 _activeFamilyId.value = famId
+                _isolatedLockedMemberId.value = prefs.getIsolatedDeviceLockedMemberId(famId)
                 prefs.setActiveFamilyId(famId)
                 _activeMemberId.value = null
                 prefs.setActiveMemberId(null)
@@ -2205,11 +2278,63 @@ class FamilyViewModel(
         }
     }
 
+    fun enterIsolatedProfileWithCode(
+        rawCode: String,
+        onResult: (success: Boolean, errorMessage: String?) -> Unit
+    ) {
+        val normalized = MemberVisibilityHelper.normalizeAccessCodeInput(rawCode)
+        if (normalized.length < 4) {
+            onResult(false, "Ingresa la clave privada de 6 caracteres.")
+            return
+        }
+        val famId = _activeFamilyId.value
+        if (famId.isNullOrBlank()) {
+            onResult(false, "Aún no se conecta con el espacio familiar. Intenta en unos segundos.")
+            return
+        }
+        viewModelScope.launch {
+            val localPool = rawMembers.value.ifEmpty { members.value }
+            var match = localPool.firstOrNull {
+                MemberVisibilityHelper.matchesIsolatedAccessCode(famId, it, normalized)
+            }
+            if (match == null) {
+                val serverList = cloudRepo.fetchMembersOnceFromServer(famId, currentUserId)
+                    .ifEmpty { cloudRepo.fetchBootstrapMembersById(famId) }
+                if (serverList.isNotEmpty()) {
+                    match = serverList.firstOrNull {
+                        MemberVisibilityHelper.matchesIsolatedAccessCode(famId, it, normalized)
+                    }
+                }
+            }
+            if (match == null) {
+                onResult(false, "Clave privada incorrecta. Pídesela al administrador.")
+                return@launch
+            }
+            if (isMemberOccupiedByOtherDevice(match, currentDeviceId)) {
+                _occupiedProfilePrompt.value = match
+                onResult(false, "Este perfil ya está activo en otro dispositivo.")
+                return@launch
+            }
+            prefs.setIsolatedDeviceLockedMemberId(famId, match.id)
+            _isolatedLockedMemberId.value = match.id
+            _selectedTab.value = MainTab.CHATS
+            selectProfile(match.id)
+            onResult(true, null)
+        }
+    }
+
     fun selectProfile(memberId: String, forceRebind: Boolean = false) {
         val candidate = rawMembers.value.find { it.id == memberId } ?: members.value.find { it.id == memberId }
         if (!forceRebind && candidate != null && isMemberOccupiedByOtherDevice(candidate, currentDeviceId)) {
             _occupiedProfilePrompt.value = candidate
             return
+        }
+        if (candidate != null && MemberVisibilityHelper.isMemberRestricted(candidate)) {
+            _activeFamilyId.value?.let { fid ->
+                prefs.setIsolatedDeviceLockedMemberId(fid, candidate.id)
+                _isolatedLockedMemberId.value = candidate.id
+            }
+            _selectedTab.value = MainTab.CHATS
         }
         val famIdSnapshot = _activeFamilyId.value
         val currentListSnapshot = members.value
@@ -2352,6 +2477,9 @@ class FamilyViewModel(
     }
 
     fun logoutToSelector() {
+        if (MemberVisibilityHelper.isMemberRestricted(activeMember.value)) {
+            return
+        }
         val famId = _activeFamilyId.value
         val prevMemberId = _activeMemberId.value
         val prevRaw = prevMemberId?.let { id -> rawMembers.value.find { it.id == id } }
@@ -2395,7 +2523,12 @@ class FamilyViewModel(
     }
 
     fun selectTab(tab: MainTab) {
-        _selectedTab.value = tab
+        val safeTab = if (tab == MainTab.GROUPS && MemberVisibilityHelper.isMemberRestricted(activeMember.value)) {
+            MainTab.CHATS
+        } else {
+            tab
+        }
+        _selectedTab.value = safeTab
     }
 
     fun updateSearchQuery(query: String) {

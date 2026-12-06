@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
@@ -37,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -46,7 +49,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,7 +157,9 @@ fun ProfileSelectorScreen(
     isDarkTheme: Boolean = LocalDarkTheme.current,
     currentDeviceId: String = "",
     occupiedMemberPrompt: FamilyMemberEntity? = null,
-    onDismissOccupiedPrompt: () -> Unit = {}
+    onDismissOccupiedPrompt: () -> Unit = {},
+    isDeviceLockedToIsolated: Boolean = false,
+    onEnterIsolatedCode: ((code: String, onResult: (Boolean, String?) -> Unit) -> Unit)? = null
 ) {
     val screenBg = if (isDarkTheme) MaterialTheme.colorScheme.background else SelectorScreenBg
     val titleInk = if (isDarkTheme) MaterialTheme.colorScheme.onBackground else SelectorTitleInk
@@ -192,6 +201,11 @@ fun ProfileSelectorScreen(
         resolveProfileSelectorColors(orderedMembers)
     }
 
+    var showPrivateAccessDialog by remember { mutableStateOf(false) }
+    var privateAccessCode by remember { mutableStateOf("") }
+    var privateAccessError by remember { mutableStateOf<String?>(null) }
+    var isVerifyingPrivateAccess by remember { mutableStateOf(false) }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = screenBg,
@@ -216,7 +230,7 @@ fun ProfileSelectorScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "¿Quién eres?",
+                    text = if (isDeviceLockedToIsolated) "Acceso privado" else "¿Quién eres?",
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 22.sp,
@@ -226,7 +240,11 @@ fun ProfileSelectorScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Toca tu perfil para entrar a FamiChat",
+                    text = if (isDeviceLockedToIsolated) {
+                        "Ingresa tu clave privada para continuar"
+                    } else {
+                        "Toca tu perfil para entrar a FamiChat"
+                    },
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.sp,
@@ -260,6 +278,84 @@ fun ProfileSelectorScreen(
                                 color = subtitleInk,
                                 textAlign = TextAlign.Center
                             )
+                        }
+                    }
+
+                    isDeviceLockedToIsolated && orderedMembers.isEmpty() -> {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = cardBg,
+                            border = BorderStroke(1.dp, cardBorder),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("selector_isolated_locked_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Acceso privado",
+                                    tint = adminBlue,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Text(
+                                    text = "Dispositivo en modo privado",
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                    color = titleInk,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Este teléfono solo tiene acceso a su chat privado. Ingresa la clave privada que te entregó el administrador.",
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = subtitleInk,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (onEnterIsolatedCode != null) {
+                                    Button(
+                                        onClick = {
+                                            privateAccessCode = ""
+                                            privateAccessError = null
+                                            showPrivateAccessDialog = true
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = adminBlue,
+                                            contentColor = retryContentColor
+                                        ),
+                                        elevation = ButtonDefaults.buttonElevation(
+                                            defaultElevation = 0.dp,
+                                            pressedElevation = 0.dp
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("selector_private_access_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Ingresar clave privada",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -380,7 +476,134 @@ fun ProfileSelectorScreen(
                         }
                     }
                 }
+                if (onEnterIsolatedCode != null && !(isDeviceLockedToIsolated && orderedMembers.isEmpty())) {
+                    Spacer(modifier = Modifier.height(22.dp))
+                    TextButton(
+                        onClick = {
+                            privateAccessCode = ""
+                            privateAccessError = null
+                            showPrivateAccessDialog = true
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("selector_private_access_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            tint = subtitleInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Entrar con clave privada",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = subtitleInk
+                        )
+                    }
+                }
             }
+        }
+
+        if (showPrivateAccessDialog && onEnterIsolatedCode != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!isVerifyingPrivateAccess) {
+                        showPrivateAccessDialog = false
+                    }
+                },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Key,
+                        contentDescription = null,
+                        tint = adminBlue
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Acceso privado",
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Escribe la clave privada de 6 caracteres entregada por el administrador.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = subtitleInk
+                        )
+                        OutlinedTextField(
+                            value = privateAccessCode,
+                            onValueChange = { input ->
+                                privateAccessCode = input.uppercase().take(12)
+                                privateAccessError = null
+                            },
+                            label = { Text("Clave privada") },
+                            placeholder = { Text("Ej. K7M9P2") },
+                            singleLine = true,
+                            enabled = !isVerifyingPrivateAccess,
+                            isError = !privateAccessError.isNullOrBlank(),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("private_access_code_input")
+                        )
+                        if (!privateAccessError.isNullOrBlank()) {
+                            Text(
+                                text = privateAccessError!!,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("private_access_error")
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isVerifyingPrivateAccess && privateAccessCode.trim().isNotEmpty(),
+                        onClick = {
+                            isVerifyingPrivateAccess = true
+                            privateAccessError = null
+                            onEnterIsolatedCode(privateAccessCode) { success, errMsg ->
+                                isVerifyingPrivateAccess = false
+                                if (success) {
+                                    showPrivateAccessDialog = false
+                                } else {
+                                    privateAccessError = errMsg ?: "Clave privada incorrecta."
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("private_access_submit_button")
+                    ) {
+                        if (isVerifyingPrivateAccess) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                                color = retryContentColor
+                            )
+                        } else {
+                            Text("Entrar")
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !isVerifyingPrivateAccess,
+                        onClick = { showPrivateAccessDialog = false }
+                    ) {
+                        Text("Cancelar")
+                    }
+                },
+                modifier = Modifier.testTag("private_access_dialog")
+            )
         }
 
         occupiedMemberPrompt?.let { occupied ->

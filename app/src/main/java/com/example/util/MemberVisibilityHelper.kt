@@ -7,10 +7,71 @@ import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.FamilyStatusEntity
 import com.example.data.model.JsonHelpers
 
+import java.security.MessageDigest
+
 object MemberVisibilityHelper {
+
+    private const val ISOLATED_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    private const val ISOLATED_CODE_LENGTH = 6
 
     fun isMemberRestricted(member: FamilyMemberEntity?): Boolean =
         member?.restrictedToMemberId?.trim()?.isNotEmpty() == true
+
+    /**
+     * Profiles marked as isolated ([FamilyMemberEntity.restrictedToMemberId] non-blank)
+     * must NEVER appear on the shared "¿Quién eres?" profile selector cards.
+     * They enter strictly via their private access code.
+     */
+    fun isMemberEligibleForPublicSelector(member: FamilyMemberEntity): Boolean =
+        !isMemberRestricted(member)
+
+    fun normalizeAccessCodeInput(rawInput: String): String =
+        rawInput.trim()
+            .uppercase()
+            .replace("-", "")
+            .replace(" ", "")
+
+    /**
+     * Deterministic 6-character uppercase access code derived from (familyId, memberId, restrictedToMemberId).
+     * Shared across devices via Firestore metadata without needing extra member document fields.
+     */
+    fun computeIsolatedAccessCode(
+        familyId: String,
+        memberId: String,
+        restrictedToMemberId: String
+    ): String {
+        val fid = familyId.trim()
+        val mid = memberId.trim()
+        val targetId = restrictedToMemberId.trim()
+        if (fid.isEmpty() || mid.isEmpty() || targetId.isEmpty()) return ""
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("FamiChatIsoCodeV1:$fid:$mid:$targetId".toByteArray(Charsets.UTF_8))
+        return buildString(ISOLATED_CODE_LENGTH) {
+            for (i in 0 until ISOLATED_CODE_LENGTH) {
+                val idx = (digest[i].toInt() and 0xFF) % ISOLATED_CODE_ALPHABET.length
+                append(ISOLATED_CODE_ALPHABET[idx])
+            }
+        }
+    }
+
+    fun matchesIsolatedAccessCode(
+        familyId: String,
+        member: FamilyMemberEntity,
+        rawInput: String
+    ): Boolean {
+        if (!isMemberRestricted(member)) return false
+        val expected = computeIsolatedAccessCode(
+            familyId = familyId,
+            memberId = member.id,
+            restrictedToMemberId = member.restrictedToMemberId
+        )
+        val candidate = normalizeAccessCodeInput(rawInput)
+        if (expected.isEmpty() || candidate.length != expected.length) return false
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            candidate.toByteArray(Charsets.UTF_8)
+        )
+    }
 
     /**
      * Symmetric isolation rule:

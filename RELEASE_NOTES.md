@@ -1,5 +1,12 @@
 # Novedades de FamiChat
 
+## 2.9.18
+- Aislamiento total bidireccional (Opción 3) para perfiles privados:
+  - Los perfiles marcados como aislados ya nunca aparecen en la pantalla pública «¿Quién eres?» de ningún dispositivo familiar.
+  - Cada perfil aislado cuenta ahora con su propia **clave privada de 6 caracteres** visible desde Panel de Administración → Miembros (con botón de copiar en un toque).
+  - Al ingresar esa clave en «Entrar con clave privada», el dispositivo queda bloqueado exclusivamente en modo privado para ese contacto: no ve la pestaña Grupos, no tiene opción «Cambiar de perfil», no muestra el conteo familiar y solo se comunica con el administrador asignado.
+  - En el editor de miembros del Panel de Administración, la opción «Perfil aislado (solo un administrador)» ahora aparece destacada en la parte superior justo debajo del rol familiar, junto con etiquetas claras para distinguir perfiles aislados de perfiles familiares visibles para todos.
+
 ## 2.9.17
 - Corrección definitiva de pruebas y conexión TURN en redes IPv6/4G/5G:
   - El probador de conectividad TURN ahora ignora direcciones IPv6 bloqueadas (`100::1` / RFC 6666), prioriza IPv4 y prueba automáticamente puertos `:443` y TLS antes que `:80`, evitando falsos errores por tiempo agotado.

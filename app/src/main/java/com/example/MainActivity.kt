@@ -625,6 +625,8 @@ fun FamiChatApp(
     val isMembersLoading by vm.isMembersLoading.collectAsStateWithLifecycle()
     val profileLoadError by vm.profileLoadError.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
+    val selectorMembers by vm.selectorMembers.collectAsStateWithLifecycle()
+    val isDeviceLockedToIsolated by vm.isDeviceLockedToIsolatedProfile.collectAsStateWithLifecycle()
     val visibleMembers by vm.visibleMembers.collectAsStateWithLifecycle()
     val adminManageableMembers by vm.adminManageableMembers.collectAsStateWithLifecycle()
     val isCurrentUserFamilyOwner by vm.isCurrentUserFamilyOwner.collectAsStateWithLifecycle()
@@ -902,7 +904,7 @@ fun FamiChatApp(
                     }
                 }
                 ProfileSelectorScreen(
-                    members = members,
+                    members = selectorMembers,
                     isMembersLoading = isMembersLoading,
                     snackbarMessage = null,
                     onClearSnackbar = {},
@@ -918,7 +920,9 @@ fun FamiChatApp(
                     isDarkTheme = isDarkTheme,
                     currentDeviceId = vm.currentDeviceId,
                     occupiedMemberPrompt = occupiedMemberPrompt,
-                    onDismissOccupiedPrompt = vm::dismissOccupiedProfilePrompt
+                    onDismissOccupiedPrompt = vm::dismissOccupiedProfilePrompt,
+                    isDeviceLockedToIsolated = isDeviceLockedToIsolated,
+                    onEnterIsolatedCode = vm::enterIsolatedProfileWithCode
                 )
             }
 
@@ -1003,7 +1007,9 @@ fun FamiChatApp(
                             }
                         },
                         onSwitchProfile = {
-                            if (member.isAdmin) {
+                            if (com.example.util.MemberVisibilityHelper.isMemberRestricted(member)) {
+                                // Isolated profiles cannot switch to other family profiles
+                            } else if (member.isAdmin) {
                                 vm.logoutToSelector()
                                 navController.navigate(Routes.SELECTOR) {
                                     popUpTo(0) { inclusive = true }
@@ -1359,7 +1365,9 @@ fun FamiChatApp(
                             }
                         },
                         onSwitchProfile = {
-                            if (member.isAdmin) {
+                            if (com.example.util.MemberVisibilityHelper.isMemberRestricted(member)) {
+                                // Isolated profiles cannot switch to other family profiles
+                            } else if (member.isAdmin) {
                                 vm.closeChat()
                                 vm.logoutToSelector()
                                 navController.navigate(Routes.SELECTOR) {
@@ -1416,6 +1424,7 @@ fun FamiChatApp(
                         onVerifyMasterPin = vm::verifyPin,
                         isCloudAdminAuthorized = isCurrentUserFamilyOwner || (activeFamily?.adminUids?.contains(vm.currentUserId) == true),
                         currentAuthUid = vm.currentUserId,
+                        familyId = activeFamilyId.orEmpty(),
                         onOpenDiagnostics = { navigateSingleTop(Routes.ADMIN_DIAGNOSTICS) }
                     )
                 }
@@ -1495,7 +1504,7 @@ fun FamiChatApp(
         }
 
         incomingCall?.let { call ->
-            val caller = members.find { it.id == call.callerId }
+            val caller = visibleMembers.find { it.id == call.callerId }
             IncomingCallOverlay(
                 call = call,
                 callerMember = caller,
