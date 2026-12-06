@@ -716,10 +716,8 @@ fun MainHomeScreen(
                             isDarkTheme = isDarkTheme,
                             isSwitchPinActive = isSwitchPinActive,
                             showSwitchProfile = !MemberVisibilityHelper.isMemberRestricted(activeMember),
-                            starredCount = starredMessages.size,
                             onDismiss = { showOverflowMenu = false },
                             onOpenProfile = { showProfileOptionsDialog = true },
-                            onOpenStarredMessages = { showStarredMessagesDialog = true },
                             onSwitchProfile = onSwitchProfile,
                             onOpenSettings = onOpenSettings,
                             onOpenAdminPanel = onOpenAdminPanel

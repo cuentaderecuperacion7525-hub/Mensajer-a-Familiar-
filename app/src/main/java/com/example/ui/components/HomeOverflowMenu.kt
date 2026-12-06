@@ -55,10 +55,8 @@ fun HomeOverflowMenuPopup(
     isDarkTheme: Boolean,
     isSwitchPinActive: Boolean,
     showSwitchProfile: Boolean = true,
-    starredCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenStarredMessages: () -> Unit = {},
     onSwitchProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAdminPanel: () -> Unit
@@ -79,9 +77,6 @@ fun HomeOverflowMenuPopup(
 
     val profileIconBg = if (isDarkTheme) Color(0xFF1A5FD4).copy(alpha = 0.22f) else Color(0xFFE4EDFC)
     val profileIconTint = if (isDarkTheme) MaterialTheme.colorScheme.primary else Color(0xFF1A5FD4)
-
-    val starredIconBg = if (isDarkTheme) Color(0xFFEAB308).copy(alpha = 0.22f) else Color(0xFFFEF6DC)
-    val starredIconTint = if (isDarkTheme) Color(0xFFFACC15) else Color(0xFFB45309)
 
     val switchIconBg = if (isDarkTheme) Color(0xFFA45F08).copy(alpha = 0.24f) else Color(0xFFFAEEDA)
     val switchIconTint = if (isDarkTheme) Color(0xFFF5B759) else Color(0xFFA45F08)
@@ -142,30 +137,6 @@ fun HomeOverflowMenuPopup(
                     leadingIcon = {
                         HomeMenuPersonIcon(
                             tint = profileIconTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                )
-
-                HomeOverflowMenuRow(
-                    title = "Mensajes destacados",
-                    subtitle = if (starredCount > 0) {
-                        if (starredCount == 1) "1 mensaje guardado" else "$starredCount mensajes guardados"
-                    } else {
-                        "Tus mensajes favoritos"
-                    },
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
-                    pressedBg = pressedBg,
-                    iconBoxBg = starredIconBg,
-                    testTag = "menu_starred_messages",
-                    onClick = {
-                        onDismiss()
-                        onOpenStarredMessages()
-                    },
-                    leadingIcon = {
-                        HomeMenuStarIcon(
-                            tint = starredIconTint,
                             modifier = Modifier.size(22.dp)
                         )
                     }
