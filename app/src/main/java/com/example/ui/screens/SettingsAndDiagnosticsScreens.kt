@@ -1362,6 +1362,91 @@ fun AdminDiagnosticsScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                val isOwnerMatch = familyOwnerUid.isNotBlank() && familyOwnerUid == currentAuthUid
+                val hasCloudAdminMismatch = currentAuthUid.isNotBlank() && !isOwnerMatch && !isCloudAdmin
+                if (hasCloudAdminMismatch) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("diagnostics_cloud_admin_mismatch_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DiagnosticStackedRow(
+                                label = "Permiso de administrador en Firestore",
+                                ok = false,
+                                detail = "Tu UID actual ($currentAuthUid) no está en ownerUid ni adminUids de la familia.",
+                                detailMaxLines = 3
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Esto ocurre al reinstalar o cambiar de teléfono porque Firebase genera un UID nuevo. ")
+                                    append("Para recuperar permisos de administrador en la nube: abre Firebase Console → Firestore (base famichat-prod) → colección families")
+                                    if (familyId.isNotBlank()) append(" → documento $familyId")
+                                    append(" y actualiza ownerUid y adminUids con tu UID actual.")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            if (familyId.isNotBlank() || familyOwnerUid.isNotBlank()) {
+                                Text(
+                                    text = "ID de familia: ${familyId.ifBlank { "-" }}\nownerUid en Firestore: ${familyOwnerUid.ifBlank { "-" }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(currentAuthUid))
+                                        copiedBanner = "UID de sesión copiado: $currentAuthUid"
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("UID copiado al portapapeles")
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("copy_auth_uid_alert_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copiar tu UID")
+                                }
+                                if (familyId.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(familyId))
+                                            copiedBanner = "ID de familia copiado: $familyId"
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("ID de familia copiado")
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("copy_family_id_alert_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Copiar ID familia")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -1521,7 +1606,6 @@ fun AdminDiagnosticsScreen(
                             }
                             if (currentAuthUid.isNotBlank()) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
-                                val isOwnerMatch = familyOwnerUid.isNotBlank() && familyOwnerUid == currentAuthUid
                                 val cloudRoleLabel = when {
                                     isOwnerMatch -> "Propietario original (ownerUid coincide)"
                                     isCloudAdmin -> "Admin secundario (en adminUids; ownerUid: ${familyOwnerUid.ifBlank { "-" }})"
@@ -1530,13 +1614,16 @@ fun AdminDiagnosticsScreen(
                                 DiagnosticStackedRow(
                                     label = "Permisos de administrador en Firestore",
                                     ok = isOwnerMatch || isCloudAdmin,
-                                    detail = "Tu UID: $currentAuthUid\n$cloudRoleLabel",
-                                    detailMaxLines = 4
+                                    detail = "ID familia: ${familyId.ifBlank { "-" }}\nTu UID: $currentAuthUid\n$cloudRoleLabel",
+                                    detailMaxLines = 5
                                 )
                                 OutlinedButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(currentAuthUid))
                                         copiedBanner = "UID de sesión copiado al portapapeles"
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("UID copiado al portapapeles")
+                                        }
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()

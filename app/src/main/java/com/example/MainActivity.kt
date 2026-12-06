@@ -1413,7 +1413,10 @@ fun FamiChatApp(
                         onUpdateRepoSlug = { vm.saveUpdateRepoSlug(it, triggerCheck = false) },
                         onChangeFamilySpace = vm::clearActiveFamilySpace,
                         onReleaseMemberDevice = vm::releaseMemberDevice,
-                        onVerifyMasterPin = vm::verifyPin
+                        onVerifyMasterPin = vm::verifyPin,
+                        isCloudAdminAuthorized = isCurrentUserFamilyOwner || (activeFamily?.adminUids?.contains(vm.currentUserId) == true),
+                        currentAuthUid = vm.currentUserId,
+                        onOpenDiagnostics = { navigateSingleTop(Routes.ADMIN_DIAGNOSTICS) }
                     )
                 }
             }

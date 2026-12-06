@@ -3022,26 +3022,6 @@ class FamilyViewModel(
             return
         }
         viewModelScope.launch {
-            if (famSnapshot != null && activeMe?.isAdmin == true && currentUserId !in famSnapshot.adminUids) {
-                val expectedAdmins = computeExpectedAdminUids(famSnapshot, rawMembers.value + FamilyMemberEntity(
-                    id = activeMe.id,
-                    name = activeMe.name,
-                    roleLabel = activeMe.roleLabel,
-                    isAdmin = true,
-                    avatarColorHex = activeMe.avatarColorHex,
-                    avatarEmoji = activeMe.avatarEmoji,
-                    linkedAuthUid = currentUserId
-                ))
-                runCatching {
-                    cloudRepo.updateFamilySettings(
-                        famId,
-                        mapOf(
-                            "adminUids" to expectedAdmins,
-                            "memberUids" to (famSnapshot.memberUids + currentUserId).distinct().take(500)
-                        )
-                    )
-                }
-            }
             val isCreate = existingId == null
             val id = existingId ?: "member_${UUID.randomUUID().toString().replace("-", "").take(8)}"
             val existing = rawMembers.value.find { it.id == id }
@@ -3390,7 +3370,21 @@ class FamilyViewModel(
             }
             val delRes = cloudRepo.deleteMember(famId, memberId)
             if (delRes.isFailure) {
-                showMessage("No se pudo eliminar a ${target.name}")
+                val fsErr = delRes.exceptionOrNull()?.unwrapFirestoreException()
+                val famSnapshot = activeFamily.value
+                val errMsg = when (fsErr?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                        if (famSnapshot != null && famSnapshot.ownerUid != currentUserId && currentUserId !in famSnapshot.adminUids) {
+                            "Permiso denegado: tu UID (${currentUserId.take(8)}…) no está en ownerUid/adminUids en Firestore. Revisa Ajustes → Diagnóstico."
+                        } else {
+                            "Permiso denegado al eliminar a ${target.name} en Firestore."
+                        }
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE,
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "Sin conexión con la nube al eliminar a ${target.name}."
+                    else -> "No se pudo eliminar a ${target.name}"
+                }
+                showMessage(errMsg)
                 return@launch
             }
             val fam = activeFamily.value
@@ -3455,8 +3449,26 @@ class FamilyViewModel(
                 updatedAt = System.currentTimeMillis(),
                 authorUid = existing?.authorUid ?: currentUserId
             )
-            cloudRepo.upsertChat(famId, group, uids, currentUserId, isCreate)
-            showMessage(if (isCreate) "Grupo \"$cleanTitle\" creado" else "Grupo actualizado")
+            val upsertRes = cloudRepo.upsertChat(famId, group, uids, currentUserId, isCreate)
+            if (upsertRes.isFailure) {
+                val fsErr = upsertRes.exceptionOrNull()?.unwrapFirestoreException()
+                val famSnapshot = activeFamily.value
+                val errMsg = when (fsErr?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                        if (famSnapshot != null && famSnapshot.ownerUid != currentUserId && currentUserId !in famSnapshot.adminUids) {
+                            "Permiso denegado: tu UID (${currentUserId.take(8)}…) no está en ownerUid/adminUids en Firestore. Revisa Ajustes → Diagnóstico."
+                        } else {
+                            "Permiso denegado al guardar el grupo en Firestore."
+                        }
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE,
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "Sin conexión con la nube al guardar el grupo."
+                    else -> "No se pudo guardar el grupo \"$cleanTitle\""
+                }
+                showMessage(errMsg)
+            } else {
+                showMessage(if (isCreate) "Grupo \"$cleanTitle\" creado" else "Grupo actualizado")
+            }
         }
     }
 
@@ -3471,7 +3483,16 @@ class FamilyViewModel(
             if (res.isSuccess) {
                 showMessage("Grupo eliminado")
             } else {
-                showMessage("No se pudo eliminar el grupo")
+                val fsErr = res.exceptionOrNull()?.unwrapFirestoreException()
+                val famSnapshot = activeFamily.value
+                val errMsg = if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    famSnapshot != null && famSnapshot.ownerUid != currentUserId && currentUserId !in famSnapshot.adminUids
+                ) {
+                    "Permiso denegado: tu UID (${currentUserId.take(8)}…) no está en ownerUid/adminUids en Firestore."
+                } else {
+                    "No se pudo eliminar el grupo"
+                }
+                showMessage(errMsg)
             }
         }
     }

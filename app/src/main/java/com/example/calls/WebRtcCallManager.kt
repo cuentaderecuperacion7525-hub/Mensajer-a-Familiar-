@@ -555,9 +555,10 @@ class WebRtcCallManager(
             val turnUrls = TurnServerHelper.normalizeTurnUrls(customTurnUrl)
                 .ifEmpty {
                     listOf(
-                        "turn:openrelay.metered.ca:80",
                         "turn:openrelay.metered.ca:443",
-                        "turn:openrelay.metered.ca:443?transport=tcp"
+                        "turn:openrelay.metered.ca:443?transport=tcp",
+                        "turns:openrelay.metered.ca:443?transport=tcp",
+                        "turn:openrelay.metered.ca:80"
                     )
                 }
             turnUrls.forEach { turnUri ->
@@ -570,13 +571,23 @@ class WebRtcCallManager(
             }
             val isUsingPublicOpenRelay = customTurnUrl.isBlank() ||
                 turnUrls.all { it.contains("openrelay.metered.ca", ignoreCase = true) }
-            if (isUsingPublicOpenRelay && !turnUrls.any { it.contains("openrelay.metered.ca:443") }) {
-                add(
-                    PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443?transport=tcp")
-                        .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)
-                        .setPassword(PreferencesManager.DEFAULT_TURN_CREDENTIAL)
-                        .createIceServer()
-                )
+            if (isUsingPublicOpenRelay) {
+                if (!turnUrls.any { it.contains("openrelay.metered.ca:443?transport=tcp") }) {
+                    add(
+                        PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443?transport=tcp")
+                            .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)
+                            .setPassword(PreferencesManager.DEFAULT_TURN_CREDENTIAL)
+                            .createIceServer()
+                    )
+                }
+                if (!turnUrls.any { it.startsWith("turns:openrelay.metered.ca:443") }) {
+                    add(
+                        PeerConnection.IceServer.builder("turns:openrelay.metered.ca:443?transport=tcp")
+                            .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)
+                            .setPassword(PreferencesManager.DEFAULT_TURN_CREDENTIAL)
+                            .createIceServer()
+                    )
+                }
             }
         }
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {

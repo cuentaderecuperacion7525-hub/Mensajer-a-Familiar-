@@ -132,7 +132,10 @@ fun AdminPanelScreen(
     onReleaseMemberDevice: (String) -> Unit = {},
     onVerifyMasterPin: (String) -> Boolean = { it == currentMasterPin },
     onSaveMemberWithRestriction: ((id: String?, name: String, role: String, isAdmin: Boolean, color: String, emoji: String, phoneNumber: String, bioText: String, newPhotoUri: Uri?, removePhoto: Boolean, restrictedToMemberId: String) -> Unit)? = null,
-    canManageIsolatedProfiles: Boolean = true
+    canManageIsolatedProfiles: Boolean = true,
+    isCloudAdminAuthorized: Boolean = true,
+    currentAuthUid: String = "",
+    onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -213,6 +216,68 @@ fun AdminPanelScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             Column(modifier = Modifier.fillMaxSize().widthIn(max = 650.dp)) {
+                if (!isCloudAdminAuthorized) {
+                    val clipboard = LocalClipboardManager.current
+                    var uidCopied by remember { mutableStateOf(false) }
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("admin_cloud_permission_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Permiso en la nube pendiente para este dispositivo",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = if (currentAuthUid.isNotBlank()) {
+                                    "Tu UID actual (${currentAuthUid.take(10)}…) no está en ownerUid/adminUids en Firestore (famichat-prod). Copia tu UID y actualiza el documento familiar."
+                                } else {
+                                    "Tu sesión actual aún no coincide con ownerUid/adminUids en Firestore (famichat-prod)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (currentAuthUid.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(currentAuthUid))
+                                            uidCopied = true
+                                        },
+                                        modifier = Modifier.testTag("admin_banner_copy_uid_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (uidCopied) "UID copiado" else "Copiar UID")
+                                    }
+                                }
+                                if (onOpenDiagnostics != null) {
+                                    Button(
+                                        onClick = onOpenDiagnostics,
+                                        modifier = Modifier.testTag("admin_banner_open_diagnostics_button")
+                                    ) {
+                                        Text("Ir a Diagnóstico")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 TabRow(selectedTabIndex = selectedSection) {
                     Tab(
                         selected = selectedSection == 0,

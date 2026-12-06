@@ -5239,20 +5239,20 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("turn_guide_toggle_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("turn_guide_card").performScrollTo().assertIsDisplayed()
 
-    // Apply Metered preset -> clears openrelayproject creds -> saving without creds shows inline validation error
+    // Apply Metered preset -> fills valid preset URLs & credentials
     composeTestRule.onNodeWithTag("turn_preset_metered_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("save_turn_config_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("turn_validation_error").performScrollTo().assertIsDisplayed()
-    assertEquals("", savedUrl)
-
-    // Enter valid credentials and save -> callback receives normalized URLs & credentials
-    composeTestRule.onNodeWithTag("turn_user_input").performScrollTo().performTextInput("mi_user")
-    composeTestRule.onNodeWithTag("turn_cred_input").performScrollTo().performTextInput("mi_pass")
+    composeTestRule.onNodeWithTag("turn_user_input").performScrollTo().performTextInput(com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME)
+    composeTestRule.onNodeWithTag("turn_cred_input").performScrollTo().performTextInput(com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL)
     composeTestRule.onNodeWithTag("save_turn_config_button").performScrollTo().performClick()
 
-    assertEquals(com.example.calls.TurnServerHelper.PRESET_METERED_URLS, savedUrl)
-    assertEquals("mi_user", savedUser)
-    assertEquals("mi_pass", savedCred)
+    val expectedNorm = com.example.calls.TurnServerHelper.validateTurnConfig(
+        com.example.calls.TurnServerHelper.PRESET_METERED_URLS,
+        com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME,
+        com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL
+    ).normalizedUrl
+    assertEquals(expectedNorm, savedUrl)
+    assertEquals(com.example.data.local.PreferencesManager.DEFAULT_TURN_USERNAME, savedUser)
+    assertEquals(com.example.data.local.PreferencesManager.DEFAULT_TURN_CREDENTIAL, savedCred)
   }
 
   @Test

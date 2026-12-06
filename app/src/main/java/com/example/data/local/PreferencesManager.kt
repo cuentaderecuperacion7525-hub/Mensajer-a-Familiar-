@@ -119,7 +119,7 @@ class PreferencesManager(private val context: Context) {
         const val DEFAULT_SWITCH_PIN = "2580"
         const val MAX_PIN_ATTEMPTS = 5
         const val PIN_LOCKOUT_DURATION_MS = 30_000L
-        const val DEFAULT_TURN_URL = "turn:openrelay.metered.ca:80"
+        const val DEFAULT_TURN_URL = "turn:openrelay.metered.ca:443, turns:openrelay.metered.ca:443?transport=tcp"
         const val DEFAULT_TURN_USERNAME = "openrelayproject"
         const val DEFAULT_TURN_CREDENTIAL = "openrelayproject"
 
@@ -476,7 +476,12 @@ class PreferencesManager(private val context: Context) {
     }
 
     val turnUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_TURN_URL]?.ifBlank { DEFAULT_TURN_URL } ?: DEFAULT_TURN_URL
+        val saved = prefs[KEY_TURN_URL]?.trim().orEmpty()
+        when {
+            saved.isBlank() -> DEFAULT_TURN_URL
+            saved.equals("turn:openrelay.metered.ca:80", ignoreCase = true) -> DEFAULT_TURN_URL
+            else -> saved
+        }
     }
 
     val turnUsernameFlow: Flow<String> = context.dataStore.data.map { prefs ->

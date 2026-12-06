@@ -1,8 +1,20 @@
 # Novedades de FamiChat
 
+## 2.9.17
+- Corrección definitiva de pruebas y conexión TURN en redes IPv6/4G/5G:
+  - El probador de conectividad TURN ahora ignora direcciones IPv6 bloqueadas (`100::1` / RFC 6666), prioriza IPv4 y prueba automáticamente puertos `:443` y TLS antes que `:80`, evitando falsos errores por tiempo agotado.
+  - Se actualiza automáticamente la configuración heredada de `openrelay.metered.ca:80` hacia `:443` y `turns:openrelay.metered.ca:443?transport=tcp`.
+- Diagnóstico inmediato de permisos de administrador en Firestore:
+  - Tanto en Panel de Administración como en Ajustes → Diagnóstico ahora aparece de inmediato un aviso claro cuando el UID actual de tu sesión no está registrado en `ownerUid`/`adminUids` en Firestore, mostrando el ID de familia y botones de 1 toque para copiar tu UID y actualizar el documento en Firebase Console (`famichat-prod`).
+  - Se corrigió el reporte de errores al eliminar miembros o crear/borrar grupos cuando Firestore rechaza por permisos o falta de red.
+
+## 2.9.16
+- Optimización de conectividad en llamadas TURN (4G/5G / redes estrictas):
+  - Se cambió el puerto predeterminado del servidor TURN público de `80` a `443` (`turn:openrelay.metered.ca:443`), evitando bloqueos o rechazos de conexión en redes móviles o firewalls estrictos que filtran el puerto 80.
+
 ## 2.9.15
-- Auto-sincronización instantánea de permisos administrativos en Firestore:
-  - Al crear o editar un perfil en el Panel de Administración, si tu cuenta activa tiene privilegios de administrador pero su UID anónimo aún no estaba registrado en la lista `adminUids` de la familia en la nube, la aplicación lo actualiza y sincroniza al instante antes de guardar el nuevo miembro, evitando cualquier rechazo por permisos.
+- Sincronización de permisos administrativos y mensajes de diagnóstico en Firestore:
+  - Se agregaron verificaciones previas de seguridad para administradores y mensajes claros en el Panel de Administración al guardar perfiles.
 
 ## 2.9.14
 - Diagnóstico directo de permisos administrativos en la nube:

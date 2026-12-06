@@ -1151,4 +1151,28 @@ class ExampleUnitTest {
     )
     assertTrue(clearMap.containsKey("restrictedToMemberId"))
   }
+
+  @Test
+  fun `turn server helper filters RFC 6666 discard IPv6 addresses prioritizes IPv4 and prefers port 443`() {
+    val discardAddr = java.net.InetAddress.getByName("100::1")
+    val validV6 = java.net.InetAddress.getByName("2606:4700:4700::1111")
+    val validV4 = java.net.InetAddress.getByName("159.203.10.20")
+
+    assertTrue(com.example.calls.TurnServerHelper.isDiscardIpv6(discardAddr))
+    assertFalse(com.example.calls.TurnServerHelper.isDiscardIpv6(validV6))
+    assertFalse(com.example.calls.TurnServerHelper.isDiscardIpv6(validV4))
+
+    val prioritizedAddrs = com.example.calls.TurnServerHelper.prioritizeUsableAddresses(
+      listOf(discardAddr, validV6, validV4)
+    )
+    assertEquals(listOf(validV4, validV6), prioritizedAddrs)
+
+    val endpoints = com.example.calls.TurnServerHelper.normalizeTurnUrls(
+      "turn:openrelay.metered.ca:80, turn:openrelay.metered.ca:443, turns:openrelay.metered.ca:443?transport=tcp"
+    ).mapNotNull(com.example.calls.TurnServerHelper::parseTurnEndpoint)
+    val ordered = com.example.calls.TurnServerHelper.prioritizeEndpointsForProbe(endpoints)
+    assertEquals(443, ordered.first().port)
+    assertTrue(ordered.first().isTls)
+    assertEquals(80, ordered.last().port)
+  }
 }
