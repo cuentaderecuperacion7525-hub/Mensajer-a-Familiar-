@@ -867,9 +867,9 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("chat_menu_clear_chat").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("¿Deseas vaciar todos los mensajes de este chat para ti?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Vaciar chat").assertIsDisplayed()
     dispatchSystemBack()
-    assertEquals(0, composeTestRule.onAllNodesWithText("¿Deseas vaciar todos los mensajes de este chat para ti?").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithText("Vaciar chat").fetchSemanticsNodes().size)
     assertFalse(deletedMessages)
     assertFalse(leftChat)
 
@@ -5831,6 +5831,205 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("isolated_access_code_${isolatedMarcos.id}").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("copy_isolated_code_${isolatedMarcos.id}").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Perfil familiar · visible para todos").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `message notification exposes Responder with RemoteInput, Marcar como leido, and Silenciar actions`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+
+    val receiverInfo = app.packageManager.getReceiverInfo(
+      android.content.ComponentName(app, com.example.push.FamiChatNotificationActionReceiver::class.java),
+      android.content.pm.PackageManager.GET_META_DATA
+    )
+    assertFalse(receiverInfo.exported)
+
+    val chatId = "chat_notif_actions_test"
+    com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
+    com.example.util.FamiChatNotificationHelper.notifyNewMessage(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Mamá",
+      senderName = "Mamá",
+      body = "¿Ya llegaste?",
+      isGroup = false
+    )
+
+    val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val posted = org.robolectric.Shadows.shadowOf(nm).getNotification(chatId.hashCode())
+    assertNotNull(posted)
+
+    val actions = posted!!.actions.orEmpty()
+    assertEquals(3, actions.size)
+    assertEquals("Responder", actions[0].title.toString())
+    assertEquals("Marcar como leído", actions[1].title.toString())
+    assertEquals("Silenciar", actions[2].title.toString())
+
+    val replyInputs = actions[0].remoteInputs.orEmpty()
+    assertEquals(1, replyInputs.size)
+    assertEquals(com.example.util.FamiChatNotificationHelper.KEY_REMOTE_REPLY_TEXT, replyInputs[0].resultKey)
+
+    val replyIntent = org.robolectric.Shadows.shadowOf(actions[0].actionIntent).savedIntent
+    val markReadIntent = org.robolectric.Shadows.shadowOf(actions[1].actionIntent).savedIntent
+    val muteIntent = org.robolectric.Shadows.shadowOf(actions[2].actionIntent).savedIntent
+    assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_REPLY, replyIntent.action)
+    assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_MARK_READ, markReadIntent.action)
+    assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_MUTE, muteIntent.action)
+    assertEquals(chatId, replyIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CHAT_ID))
+    assertEquals(chatId, markReadIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CHAT_ID))
+    assertEquals(chatId, muteIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CHAT_ID))
+
+    com.example.util.FamiChatNotificationHelper.appendOutgoingReplyAndNotify(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Mamá",
+      isGroup = false,
+      replyText = "Sí, ya voy llegando"
+    )
+    val updated = org.robolectric.Shadows.shadowOf(nm).getNotification(chatId.hashCode())
+    assertNotNull(updated)
+    val style = androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(updated!!)
+    assertNotNull(style)
+    assertEquals(2, style!!.messages.size)
+    assertEquals("¿Ya llegaste?", style.messages[0].text.toString())
+    assertEquals("Sí, ya voy llegando", style.messages[1].text.toString())
+
+    com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
+    assertNull(org.robolectric.Shadows.shadowOf(nm).getNotification(chatId.hashCode()))
+  }
+
+  @Test
+  fun `preferences manager setChatMuted is idempotent across DataStore and boot sync prefs`() = kotlinx.coroutines.test.runTest {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PreferencesManager(app)
+    val chatId = "chat_mute_test_2919"
+
+    assertTrue(prefs.setChatMuted(chatId, true))
+    assertTrue(prefs.setChatMuted(chatId, true))
+    assertTrue(prefs.mutedChatIdsFlow.first().contains(chatId))
+    assertTrue(prefs.getMutedChatIdsSync()?.contains(chatId) == true)
+
+    assertFalse(prefs.setChatMuted(chatId, false))
+    assertFalse(prefs.mutedChatIdsFlow.first().contains(chatId))
+    assertFalse(prefs.getMutedChatIdsSync()?.contains(chatId) == true)
+  }
+
+  @Test
+  fun `preferences manager persists biometric lock, lockscreen privacy, ephemeral chat TTL, and starred messages`() = kotlinx.coroutines.test.runTest {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PreferencesManager(app)
+
+    prefs.setHideLockscreenNotifContent(true)
+    assertTrue(prefs.hideLockscreenNotifContentFlow.first())
+    assertTrue(prefs.getHideLockscreenNotifContentSync())
+    prefs.setHideLockscreenNotifContent(false)
+    assertFalse(prefs.getHideLockscreenNotifContentSync())
+
+    prefs.setBiometricLockEnabled(true)
+    assertTrue(prefs.biometricLockEnabledFlow.first())
+    assertTrue(prefs.getBiometricLockEnabledSync())
+    prefs.setBiometricLockEnabled(false)
+    assertFalse(prefs.getBiometricLockEnabledSync())
+
+    prefs.setChatEphemeralTtlHours("chat_eph_1", 24)
+    assertEquals(24, prefs.ephemeralChatTtlMapFlow.first()["chat_eph_1"])
+    prefs.setChatEphemeralTtlHours("chat_eph_1", 168)
+    assertEquals(168, prefs.ephemeralChatTtlMapFlow.first()["chat_eph_1"])
+    prefs.setChatEphemeralTtlHours("chat_eph_1", 0)
+    assertNull(prefs.ephemeralChatTtlMapFlow.first()["chat_eph_1"])
+
+    assertTrue(prefs.toggleStarMessage("m_jose", "msg_star_1"))
+    assertTrue(prefs.starredMessageIdsMapFlow.first()["m_jose"]?.contains("msg_star_1") == true)
+    assertFalse(prefs.toggleStarMessage("m_jose", "msg_star_1"))
+    assertFalse(prefs.starredMessageIdsMapFlow.first()["m_jose"]?.contains("msg_star_1") == true)
+  }
+
+  @Test
+  fun `incoming call notification adds Contestar and Rechazar actions and message notification honors lockscreen privacy`() = kotlinx.coroutines.test.runTest {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val prefs = com.example.data.local.PreferencesManager(app)
+    prefs.setHideLockscreenNotifContent(true)
+
+    val callId = "call_notif_test_2920"
+    val chatId = "chat_call_test_2920"
+    com.example.util.FamiChatNotificationHelper.notifyIncomingCall(
+      context = app,
+      callId = callId,
+      chatId = chatId,
+      callerName = "Mamá",
+      isVideo = true
+    )
+    val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val callNotif = org.robolectric.Shadows.shadowOf(nm).getNotification(("call_$callId").hashCode())
+    assertNotNull(callNotif)
+    assertEquals(android.app.Notification.VISIBILITY_PRIVATE, callNotif!!.visibility)
+    assertNotNull(callNotif.publicVersion)
+    val callActions = callNotif.actions.orEmpty()
+    assertEquals(2, callActions.size)
+    assertEquals("Contestar", callActions[0].title.toString())
+    assertEquals("Rechazar", callActions[1].title.toString())
+
+    val answerIntent = org.robolectric.Shadows.shadowOf(callActions[0].actionIntent).savedIntent
+    val declineIntent = org.robolectric.Shadows.shadowOf(callActions[1].actionIntent).savedIntent
+    assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_ANSWER_CALL, answerIntent.action)
+    assertEquals(callId, answerIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CALL_ID))
+    assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_DECLINE_CALL, declineIntent.action)
+    assertEquals(callId, declineIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CALL_ID))
+
+    com.example.util.FamiChatNotificationHelper.notifyNewMessage(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Mamá",
+      senderName = "Mamá",
+      body = "Secreto privado",
+      isGroup = false
+    )
+    val msgNotif = org.robolectric.Shadows.shadowOf(nm).getNotification(chatId.hashCode())
+    assertNotNull(msgNotif)
+    assertEquals(android.app.Notification.VISIBILITY_PRIVATE, msgNotif!!.visibility)
+    assertNotNull(msgNotif.publicVersion)
+
+    prefs.setHideLockscreenNotifContent(false)
+    com.example.util.FamiChatNotificationHelper.cancelCallNotification(app, callId)
+    com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
+  }
+
+  @Test
+  fun `call overlay screen renders screen share control on video calls`() {
+    var stopped = false
+    val sharingState = androidx.compose.runtime.mutableStateOf(false)
+    composeTestRule.setContent {
+      CallOverlayScreen(
+        callState = ActiveCallUiState(
+          callId = "call_ss_1",
+          chatId = "chat_1",
+          title = "Mamá",
+          avatarEmoji = "👩🏽",
+          avatarColorHex = "#1A5FD4",
+          callType = CallType.VIDEO,
+          isConnected = true,
+          isCameraOn = false,
+          isScreenSharing = sharingState.value
+        ),
+        webRtcCallManager = null,
+        onToggleMute = {},
+        onToggleSpeaker = {},
+        onToggleCamera = {},
+        onRequestStartScreenShare = { _, _ -> },
+        onStopScreenShare = { stopped = true },
+        onEndCall = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("call_screen_share_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Pantalla").assertIsDisplayed()
+
+    composeTestRule.runOnUiThread { sharingState.value = true }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Dejar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("call_screen_share_button").performClick()
+    assertTrue(stopped)
   }
 }
 

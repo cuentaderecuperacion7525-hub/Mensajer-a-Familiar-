@@ -1240,4 +1240,68 @@ class ExampleUnitTest {
     assertFalse(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_other", isolated, code))
     assertFalse(com.example.util.MemberVisibilityHelper.matchesIsolatedAccessCode("fam_abc123", normal, code))
   }
+
+  @Test
+  fun `ephemeral message visibility respects disabled 24h and 7d deadlines`() {
+    val now = 1_750_000_000_000L
+    val hourMs = 3_600_000L
+    val freshMsg = com.example.data.model.ChatMessageEntity(
+      id = "msg_fresh",
+      chatId = "chat_ephemeral",
+      senderId = "m_papa",
+      text = "Hola",
+      timestamp = now - 2L * hourMs
+    )
+    val expired24Msg = freshMsg.copy(
+      id = "msg_old_25h",
+      timestamp = now - 25L * hourMs
+    )
+    val old6DaysMsg = freshMsg.copy(
+      id = "msg_old_6d",
+      timestamp = now - 144L * hourMs
+    )
+    val expired8DaysMsg = freshMsg.copy(
+      id = "msg_old_8d",
+      timestamp = now - 192L * hourMs
+    )
+    val deletedExpiredMsg = expired8DaysMsg.copy(
+      id = "msg_deleted_8d",
+      type = com.example.data.model.MessageType.DELETED
+    )
+
+    // TTL = 0 (disabled): all visible
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        expired8DaysMsg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 0, nowMs = now
+      )
+    )
+    // TTL = 24h
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        freshMsg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 24, nowMs = now
+      )
+    )
+    assertFalse(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        expired24Msg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 24, nowMs = now
+      )
+    )
+    // TTL = 168h (7 days)
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        old6DaysMsg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 168, nowMs = now
+      )
+    )
+    assertFalse(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        expired8DaysMsg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 168, nowMs = now
+      )
+    )
+    // Deleted tombstone messages stay unaffected
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isMessageVisibleForMember(
+        deletedExpiredMsg, "m_mama", emptyMap(), emptySet(), ephemeralTtlHours = 24, nowMs = now
+      )
+    )
+  }
 }

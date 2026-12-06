@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -155,14 +156,35 @@ data class ActiveCallUiState(
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
     val isCameraOn: Boolean = true,
+    val isScreenSharing: Boolean = false,
     val targetPhoneNumber: String = "",
     val isMinimized: Boolean = false
 )
 
 data class VoiceRecordingState(
     val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
     val elapsedSec: Int = 0,
     val amplitudes: List<Float> = emptyList()
+)
+
+enum class ExternalShareContentKind {
+    TEXT, IMAGE, VIDEO, DOCUMENT
+}
+
+data class ExternalSharePayload(
+    val kind: ExternalShareContentKind,
+    val text: String = "",
+    val uris: List<Uri> = emptyList(),
+    val displayLabel: String = ""
+)
+
+data class GlobalMessageSearchHit(
+    val message: ChatMessageEntity,
+    val chatId: String,
+    val chatTitle: String,
+    val senderName: String,
+    val previewText: String
 )
 
 internal fun normalizeProfileKey(value: String): String {
@@ -738,6 +760,30 @@ class FamilyViewModel(
     val locallyHiddenMessageKeys: StateFlow<Set<String>> = prefs.locallyHiddenMessageKeysFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    val hideLockscreenNotifContent: StateFlow<Boolean> = prefs.hideLockscreenNotifContentFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            prefs.getHideLockscreenNotifContentSync()
+        )
+
+    val biometricLockEnabled: StateFlow<Boolean> = prefs.biometricLockEnabledFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            prefs.getBiometricLockEnabledSync()
+        )
+
+    val ephemeralChatTtlMap: StateFlow<Map<String, Int>> = prefs.ephemeralChatTtlMapFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val starredMessageIds: StateFlow<Set<String>> = combine(
+        prefs.starredMessageIdsMapFlow,
+        _activeMemberId
+    ) { starredMap, memberId ->
+        if (memberId.isNullOrBlank()) emptySet() else starredMap[memberId].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     val blockedMemberIds: StateFlow<Set<String>> = combine(
         prefs.blockedMemberIdsMapFlow,
         _activeMemberId
@@ -983,8 +1029,14 @@ class FamilyViewModel(
         allMessages,
         members,
         _activeMemberId,
-        combine(chatClearedAtMap, locallyHiddenMessageKeys) { cleared, localHidden -> cleared to localHidden }
-    ) { chatsList, msgsList, membersList, currentId, (clearedMap, localHiddenKeys) ->
+        combine(
+            chatClearedAtMap,
+            locallyHiddenMessageKeys,
+            ephemeralChatTtlMap
+        ) { cleared, localHidden, ttlMap ->
+            Triple(cleared, localHidden, ttlMap)
+        }
+    ) { chatsList, msgsList, membersList, currentId, (clearedMap, localHiddenKeys, ttlMap) ->
         if (currentId == null) return@combine emptyList()
         val membersMap = membersList.associateBy { it.id }
         val meMember = membersMap[currentId]
@@ -1001,13 +1053,16 @@ class FamilyViewModel(
             val participants = participantIds.mapNotNull { membersMap[it] }.filter { participant ->
                 meMember == null || MemberVisibilityHelper.canMembersInteract(meMember, participant)
             }
+            val chatTtlHours = ttlMap[chat.id] ?: 0
             val visibleMsgs = msgsList.filter { msg ->
                 msg.chatId == chat.id &&
                     isMessageVisibleForMember(
                         msg = msg,
                         memberId = currentId,
                         clearedAtMap = clearedMap,
-                        locallyHiddenKeys = localHiddenKeys
+                        locallyHiddenKeys = localHiddenKeys,
+                        ephemeralTtlHours = chatTtlHours,
+                        nowMs = now
                     )
             }
             val lastMsg = visibleMsgs.lastOrNull()
@@ -1173,6 +1228,122 @@ class FamilyViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val starredMessages: StateFlow<List<GlobalMessageSearchHit>> = combine(
+        allMessages,
+        chatPreviews,
+        members,
+        _activeMemberId,
+        combine(
+            starredMessageIds,
+            chatClearedAtMap,
+            locallyHiddenMessageKeys,
+            ephemeralChatTtlMap
+        ) { starred, cleared, localHidden, ttlMap ->
+            Tuple5(starred, cleared, localHidden, ttlMap, Unit)
+        }
+    ) { msgs, previews, membersList, meId, extras ->
+        if (meId.isNullOrBlank() || extras.a.isEmpty()) return@combine emptyList()
+        val starred = extras.a
+        val clearedMap = extras.b
+        val localHidden = extras.c
+        val ttlMap = extras.d
+        val chatsMap = previews.associateBy { it.chat.id }
+        val membersMap = membersList.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        msgs.asSequence()
+            .filter { msg ->
+                starred.contains(msg.id) &&
+                    msg.type != MessageType.DELETED &&
+                    chatsMap.containsKey(msg.chatId) &&
+                    isMessageVisibleForMember(
+                        msg = msg,
+                        memberId = meId,
+                        clearedAtMap = clearedMap,
+                        locallyHiddenKeys = localHidden,
+                        ephemeralTtlHours = ttlMap[msg.chatId] ?: 0,
+                        nowMs = now
+                    )
+            }
+            .sortedByDescending { it.timestamp }
+            .map { msg ->
+                val chatTitle = chatsMap[msg.chatId]?.displayTitle ?: "Chat"
+                val senderName = if (msg.senderId == meId) {
+                    "Tú"
+                } else {
+                    membersMap[msg.senderId]?.name ?: "Familiar"
+                }
+                GlobalMessageSearchHit(
+                    message = msg,
+                    chatId = msg.chatId,
+                    chatTitle = chatTitle,
+                    senderName = senderName,
+                    previewText = formatSearchableMessagePreview(msg)
+                )
+            }
+            .toList()
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val globalMessageSearchHits: StateFlow<List<GlobalMessageSearchHit>> = combine(
+        _searchQuery,
+        allMessages,
+        chatPreviews,
+        members,
+        combine(
+            _activeMemberId,
+            chatClearedAtMap,
+            locallyHiddenMessageKeys,
+            ephemeralChatTtlMap
+        ) { meId, cleared, localHidden, ttlMap ->
+            Tuple5(meId, cleared, localHidden, ttlMap, Unit)
+        }
+    ) { query, msgs, previews, membersList, extras ->
+        val cleanQuery = query.trim()
+        val meId = extras.a
+        if (cleanQuery.length < 2 || meId.isNullOrBlank()) return@combine emptyList()
+        val clearedMap = extras.b
+        val localHidden = extras.c
+        val ttlMap = extras.d
+        val chatsMap = previews.associateBy { it.chat.id }
+        val membersMap = membersList.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        msgs.asSequence()
+            .filter { msg ->
+                msg.type != MessageType.DELETED &&
+                    chatsMap.containsKey(msg.chatId) &&
+                    isMessageVisibleForMember(
+                        msg = msg,
+                        memberId = meId,
+                        clearedAtMap = clearedMap,
+                        locallyHiddenKeys = localHidden,
+                        ephemeralTtlHours = ttlMap[msg.chatId] ?: 0,
+                        nowMs = now
+                    ) &&
+                    matchesGlobalSearchQuery(msg, cleanQuery)
+            }
+            .sortedByDescending { it.timestamp }
+            .take(40)
+            .map { msg ->
+                val chatTitle = chatsMap[msg.chatId]?.displayTitle ?: "Chat"
+                val senderName = if (msg.senderId == meId) {
+                    "Tú"
+                } else {
+                    membersMap[msg.senderId]?.name ?: "Familiar"
+                }
+                GlobalMessageSearchHit(
+                    message = msg,
+                    chatId = msg.chatId,
+                    chatTitle = chatTitle,
+                    senderName = senderName,
+                    previewText = formatSearchableMessagePreview(msg)
+                )
+            }
+            .toList()
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var pendingAnswerCallId: String? = null
+
     init {
         if (_pinLockoutRemainingSec.value > 0) {
             startPinLockoutTicker()
@@ -1187,6 +1358,32 @@ class FamilyViewModel(
             viewModelScope.launch {
                 delay(400L)
                 _secondaryStreamsReady.value = true
+            }
+        }
+        // Auto-answer call if launched via notification "Contestar" action
+        viewModelScope.launch {
+            incomingCall.collect { call ->
+                val targetId = pendingAnswerCallId
+                if (call != null && targetId != null && call.id == targetId && _activeCall.value == null) {
+                    pendingAnswerCallId = null
+                    acceptIncomingCall(call)
+                }
+            }
+        }
+        // Periodic sweep for per-chat ephemeral messages (local + authorized cloud cleanup)
+        viewModelScope.launch {
+            combine(
+                _activeFamilyId,
+                _activeMemberId,
+                ephemeralChatTtlMap,
+                allMessages
+            ) { famId, meId, ttlMap, msgs ->
+                Tuple5(famId, meId, ttlMap, msgs, Unit)
+            }.collect { (famId, meId, ttlMap, msgs, _) ->
+                if (!famId.isNullOrBlank() && !meId.isNullOrBlank() && ttlMap.isNotEmpty() && msgs.isNotEmpty()) {
+                    delay(1_200L)
+                    sweepExpiredEphemeralMessages(famId, meId, ttlMap, msgs)
+                }
             }
         }
         // Silent automatic update check at most once every 24 hours after session is ready
@@ -2690,11 +2887,18 @@ class FamilyViewModel(
         val currentId = _activeMemberId.value ?: return
         val clearedMap = chatClearedAtMap.value
         val localHiddenKeys = locallyHiddenMessageKeys.value
+        val chatTtlHours = ephemeralChatTtlMap.value[chatId] ?: 0
         val toMark = allMessages.value.filter {
             it.chatId == chatId &&
                 it.senderId != currentId &&
                 it.type != MessageType.DELETED &&
-                isMessageVisibleForMember(it, currentId, clearedMap, localHiddenKeys) &&
+                isMessageVisibleForMember(
+                    msg = it,
+                    memberId = currentId,
+                    clearedAtMap = clearedMap,
+                    locallyHiddenKeys = localHiddenKeys,
+                    ephemeralTtlHours = chatTtlHours
+                ) &&
                 (it.status != MessageStatus.READ ||
                     !JsonHelpers.decodeStringList(it.readByMemberIdsJson).contains(currentId))
         }
@@ -4327,18 +4531,21 @@ class FamilyViewModel(
         }
         _voiceRecording.value = VoiceRecordingState(
             isRecording = true,
+            isPaused = false,
             elapsedSec = 0,
             amplitudes = listOf(0.25f)
         )
         recordingJob = viewModelScope.launch {
-            var ticks = 0
+            var activeElapsedMs = 0L
             while (true) {
                 delay(150)
-                ticks++
                 val current = _voiceRecording.value
+                if (!current.isRecording) break
+                if (current.isPaused) continue
+                activeElapsedMs += 150L
                 val realAmp = voiceAudio.readNormalizedAmplitude()
                 val updatedAmps = (current.amplitudes + realAmp).takeLast(28)
-                val sec = (ticks * 150) / 1000
+                val sec = (activeElapsedMs / 1000L).toInt()
                 _voiceRecording.value = current.copy(
                     elapsedSec = sec,
                     amplitudes = updatedAmps
@@ -4348,6 +4555,30 @@ class FamilyViewModel(
                     break
                 }
             }
+        }
+    }
+
+    fun pauseVoiceRecording() {
+        val current = _voiceRecording.value
+        if (!current.isRecording || current.isPaused) return
+        if (voiceAudio.pauseRecording()) {
+            _voiceRecording.value = current.copy(isPaused = true)
+            _activeChatId.value?.let { updateLivePresence(it, PresenceStatus.ONLINE, forceClear = true) }
+        } else {
+            showMessage("No se pudo pausar la grabación en este dispositivo")
+        }
+    }
+
+    fun resumeVoiceRecording(chatId: String? = _activeChatId.value) {
+        val current = _voiceRecording.value
+        if (!current.isRecording || !current.isPaused) return
+        if (voiceAudio.resumeRecording()) {
+            _voiceRecording.value = current.copy(isPaused = false)
+            if (chatId != null) {
+                updateLivePresence(chatId, PresenceStatus.RECORDING)
+            }
+        } else {
+            showMessage("No se pudo reanudar la grabación")
         }
     }
 
@@ -4855,6 +5086,78 @@ class FamilyViewModel(
                 directionName = CallDirection.MISSED.name
             )
         }
+    }
+
+    fun acceptIncomingCallById(callId: String) {
+        val cleanId = callId.trim()
+        if (cleanId.isBlank()) return
+        val existing = rawCalls.value.find { it.id == cleanId } ?: calls.value.find { it.id == cleanId }
+        if (existing != null && existing.callStatus == CallSignalStatus.RINGING && _activeCall.value == null) {
+            pendingAnswerCallId = null
+            acceptIncomingCall(existing)
+        } else {
+            pendingAnswerCallId = cleanId
+        }
+    }
+
+    fun startCallScreenShare(resultCode: Int, data: Intent) {
+        val current = _activeCall.value ?: return
+        if (current.callType != CallType.VIDEO) return
+        if (resultCode != android.app.Activity.RESULT_OK) {
+            showMessage("Permiso de compartir pantalla cancelado")
+            return
+        }
+        viewModelScope.launch {
+            FamiChatCallService.updateMediaProjection(
+                context = appContext,
+                callTitle = current.title,
+                isVideo = true,
+                enabled = true
+            )
+            delay(220L)
+            val started = webRtcCallManager.startScreenShare(
+                mediaProjectionPermissionResultCode = resultCode,
+                data = data,
+                onProjectionStopped = {
+                    _activeCall.update { cur -> cur?.copy(isScreenSharing = false) }
+                    val latest = _activeCall.value
+                    if (latest != null) {
+                        FamiChatCallService.updateMediaProjection(
+                            context = appContext,
+                            callTitle = latest.title,
+                            isVideo = latest.callType == CallType.VIDEO,
+                            enabled = false
+                        )
+                    }
+                }
+            )
+            if (started) {
+                _activeCall.update { cur ->
+                    cur?.copy(isScreenSharing = true, isCameraOn = true)
+                }
+                showMessage("Compartiendo tu pantalla en la videollamada")
+            } else {
+                FamiChatCallService.updateMediaProjection(
+                    context = appContext,
+                    callTitle = current.title,
+                    isVideo = true,
+                    enabled = false
+                )
+                showMessage("No se pudo iniciar la pantalla compartida")
+            }
+        }
+    }
+
+    fun stopCallScreenShare() {
+        val current = _activeCall.value ?: return
+        webRtcCallManager.stopScreenShare()
+        _activeCall.update { cur -> cur?.copy(isScreenSharing = false) }
+        FamiChatCallService.updateMediaProjection(
+            context = appContext,
+            callTitle = current.title,
+            isVideo = current.callType == CallType.VIDEO,
+            enabled = false
+        )
     }
 
     private fun monitorCallLifecycle(
@@ -5873,6 +6176,132 @@ class FamilyViewModel(
         }
     }
 
+    fun setHideLockscreenNotifContent(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setHideLockscreenNotifContent(enabled)
+        }
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setBiometricLockEnabled(enabled)
+            showMessage(
+                if (enabled) "Bloqueo biométrico activado"
+                else "Bloqueo biométrico desactivado"
+            )
+        }
+    }
+
+    fun setChatEphemeralTtlHours(chatId: String, ttlHours: Int) {
+        viewModelScope.launch {
+            prefs.setChatEphemeralTtlHours(chatId, ttlHours)
+            val label = when (ttlHours) {
+                24 -> "Mensajes temporales: 24 horas"
+                168 -> "Mensajes temporales: 7 días"
+                else -> "Mensajes temporales desactivados"
+            }
+            showMessage(label)
+        }
+    }
+
+    fun toggleStarMessage(messageId: String) {
+        val meId = _activeMemberId.value ?: return
+        if (messageId.isBlank()) return
+        viewModelScope.launch {
+            val nowStarred = prefs.toggleStarMessage(meId, messageId)
+            showMessage(
+                if (nowStarred) "Mensaje agregado a destacados"
+                else "Mensaje quitado de destacados"
+            )
+        }
+    }
+
+    fun sendExternalShareToChat(
+        chatId: String,
+        payload: ExternalSharePayload,
+        onOpenedChat: (String) -> Unit
+    ) {
+        if (isDirectPartnerBlocked(chatId)) {
+            showMessage("Desbloquea este contacto para compartir mensajes")
+            return
+        }
+        when (payload.kind) {
+            ExternalShareContentKind.TEXT -> {
+                if (payload.text.isNotBlank()) {
+                    sendTextMessage(chatId, payload.text)
+                }
+            }
+            ExternalShareContentKind.IMAGE -> {
+                payload.uris.take(8).forEachIndexed { idx, uri ->
+                    sendImageMessage(chatId, uri, if (idx == 0) payload.text else "")
+                }
+            }
+            ExternalShareContentKind.VIDEO -> {
+                payload.uris.firstOrNull()?.let { uri ->
+                    sendVideoMessage(chatId, uri, payload.text)
+                }
+            }
+            ExternalShareContentKind.DOCUMENT -> {
+                payload.uris.firstOrNull()?.let { uri ->
+                    sendDocumentMessage(chatId, uri)
+                }
+            }
+        }
+        onOpenedChat(chatId)
+    }
+
+    private suspend fun sweepExpiredEphemeralMessages(
+        famId: String,
+        meId: String,
+        ttlMap: Map<String, Int>,
+        msgs: List<ChatMessageEntity>
+    ) {
+        val now = System.currentTimeMillis()
+        val localHidden = locallyHiddenMessageKeys.value
+        val expired = msgs.filter { msg ->
+            val ttlHours = ttlMap[msg.chatId] ?: 0
+            ttlHours > 0 &&
+                msg.type != MessageType.DELETED &&
+                !localHidden.contains(PreferencesManager.hiddenMessageKey(meId, msg.id)) &&
+                msg.timestamp < (now - ttlHours * 3_600_000L)
+        }
+        if (expired.isEmpty()) return
+        val expiredIds = expired.map { it.id }
+        prefs.addLocallyHiddenMessages(meId, expiredIds)
+        val isAdmin = isCallerAuthorizedAdmin()
+        val deletable = expired.filter { it.authorUid == currentUserId || isAdmin }
+        val hideOnly = expired.filter { it.authorUid != currentUserId && !isAdmin }
+        if (hideOnly.isNotEmpty()) {
+            cloudRepo.hideMessagesForMember(famId, hideOnly.map { it.id }, meId)
+        }
+        deletable.take(25).forEach { msg ->
+            if (msg.chunkCount > 0) {
+                cloudRepo.deleteMediaChunksForMessage(famId, msg.id, msg.chunkCount, currentUserId)
+            }
+            cloudRepo.deleteMessage(famId, msg.id)
+        }
+    }
+
+    private fun matchesGlobalSearchQuery(msg: ChatMessageEntity, cleanQuery: String): Boolean {
+        if (msg.text.contains(cleanQuery, ignoreCase = true)) return true
+        if (!msg.fileName.isNullOrBlank() && msg.fileName.contains(cleanQuery, ignoreCase = true)) return true
+        if (!msg.locationName.isNullOrBlank() && msg.locationName.contains(cleanQuery, ignoreCase = true)) return true
+        if (!msg.locationAddress.isNullOrBlank() && msg.locationAddress.contains(cleanQuery, ignoreCase = true)) return true
+        if (!msg.pollQuestion.isNullOrBlank() && msg.pollQuestion.contains(cleanQuery, ignoreCase = true)) return true
+        return false
+    }
+
+    private fun formatSearchableMessagePreview(msg: ChatMessageEntity): String = when (msg.type) {
+        MessageType.IMAGE -> msg.text.ifBlank { "📷 Foto" }
+        MessageType.VIDEO -> msg.text.ifBlank { "🎬 Video" }
+        MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(msg.voiceDurationSec)})"
+        MessageType.DOCUMENT -> "📄 ${msg.fileName ?: msg.text.ifBlank { "Documento" }}"
+        MessageType.LOCATION -> "📍 ${msg.locationName ?: "Ubicación"}"
+        MessageType.POLL -> "📊 ${msg.pollQuestion ?: "Encuesta"}"
+        MessageType.DELETED -> "Mensaje eliminado"
+        MessageType.TEXT -> msg.text
+    }
+
     private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     override fun onCleared() {
@@ -5906,12 +6335,18 @@ class FamilyViewModel(
             msg: ChatMessageEntity,
             memberId: String,
             clearedAtMap: Map<String, Long>,
-            locallyHiddenKeys: Set<String>
+            locallyHiddenKeys: Set<String>,
+            ephemeralTtlHours: Int = 0,
+            nowMs: Long = System.currentTimeMillis()
         ): Boolean {
             if (JsonHelpers.decodeStringList(msg.hiddenForMemberIdsJson).contains(memberId)) return false
             if (locallyHiddenKeys.contains(PreferencesManager.hiddenMessageKey(memberId, msg.id))) return false
             val clearedAt = clearedAtMap[PreferencesManager.chatClearedAtKey(memberId, msg.chatId)] ?: 0L
             if (clearedAt > 0L && msg.timestamp <= clearedAt) return false
+            if (ephemeralTtlHours > 0 && msg.type != MessageType.DELETED) {
+                val cutoffMs = nowMs - ephemeralTtlHours * 3_600_000L
+                if (msg.timestamp < cutoffMs) return false
+            }
             return true
         }
     }

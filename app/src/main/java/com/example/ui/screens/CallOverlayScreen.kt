@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -43,6 +47,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Icon
@@ -97,6 +103,9 @@ fun CallOverlayScreen(
     onToggleSpeaker: () -> Unit,
     onToggleCamera: () -> Unit,
     onSwitchCamera: () -> Unit = {},
+    onRequestStartScreenShare: ((resultCode: Int, data: Intent) -> Unit)? = null,
+    onStopScreenShare: () -> Unit = {},
+    onBeforeLaunchSystemPrompt: () -> Unit = {},
     onMinimizeCall: () -> Unit = {},
     onEndCall: () -> Unit
 ) {
@@ -105,6 +114,14 @@ fun CallOverlayScreen(
     }
     val context = LocalContext.current
     val view = LocalView.current
+    val screenShareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            onRequestStartScreenShare?.invoke(result.resultCode, data)
+        }
+    }
 
     val shouldKeepScreenOn = callState.callType == CallType.VIDEO || callState.isSpeakerOn
     DisposableEffect(view, shouldKeepScreenOn) {
@@ -312,7 +329,7 @@ fun CallOverlayScreen(
 
             // Local PiP Camera View for Video Calls (Draggable & Instant Sync)
             if (callState.callType == CallType.VIDEO) {
-                if (callState.isCameraOn && webRtcCallManager != null) {
+                if ((callState.isCameraOn || callState.isScreenSharing) && webRtcCallManager != null) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = Color.Black.copy(alpha = 0.65f),
@@ -349,7 +366,7 @@ fun CallOverlayScreen(
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (!isCameraStreaming) {
+                            if (!isCameraStreaming && !callState.isScreenSharing) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -372,29 +389,31 @@ fun CallOverlayScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    color = Color.Black.copy(alpha = 0.55f),
+                                    color = if (callState.isScreenSharing) Color(0xFF1A5FD4).copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.55f),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = "Tú",
+                                        text = if (callState.isScreenSharing) "Pantalla" else "Tú",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
-                                IconButton(
-                                    onClick = onSwitchCamera,
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.55f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Cameraswitch,
-                                        contentDescription = "Girar cámara",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                if (!callState.isScreenSharing) {
+                                    IconButton(
+                                        onClick = onSwitchCamera,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Cameraswitch,
+                                            contentDescription = "Girar cámara",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -410,7 +429,7 @@ fun CallOverlayScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "📷 Cámara pausada",
+                                text = if (callState.isScreenSharing) "🖥️ Compartiendo pantalla" else "📷 Cámara pausada",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White
                             )
@@ -456,7 +475,26 @@ fun CallOverlayScreen(
                             tag = "call_camera_button",
                             onClick = onToggleCamera
                         )
-                        if (callState.isCameraOn) {
+                        if (onRequestStartScreenShare != null) {
+                            CallControlButton(
+                                icon = if (callState.isScreenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+                                label = if (callState.isScreenSharing) "Dejar" else "Pantalla",
+                                active = callState.isScreenSharing,
+                                tag = "call_screen_share_button",
+                                onClick = {
+                                    if (callState.isScreenSharing) {
+                                        onStopScreenShare()
+                                    } else {
+                                        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                                        if (mpm != null) {
+                                            onBeforeLaunchSystemPrompt()
+                                            screenShareLauncher.launch(mpm.createScreenCaptureIntent())
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        if (callState.isCameraOn && !callState.isScreenSharing) {
                             CallControlButton(
                                 icon = Icons.Filled.Cameraswitch,
                                 label = "Girar",

@@ -13,9 +13,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.PreferencesManager
+import com.example.push.FamiChatNotificationActionReceiver
 import java.util.concurrent.ConcurrentHashMap
 
 object FamiChatNotificationHelper {
@@ -29,10 +32,22 @@ object FamiChatNotificationHelper {
     const val NOTIFICATION_ID_REALTIME_REACTIVATE = 9003
     const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
+    const val ACTION_NOTIFICATION_REPLY = "com.example.action.NOTIFICATION_REPLY"
+    const val ACTION_NOTIFICATION_MARK_READ = "com.example.action.NOTIFICATION_MARK_READ"
+    const val ACTION_NOTIFICATION_MUTE = "com.example.action.NOTIFICATION_MUTE"
+    const val ACTION_NOTIFICATION_ANSWER_CALL = "com.example.action.NOTIFICATION_ANSWER_CALL"
+    const val ACTION_NOTIFICATION_DECLINE_CALL = "com.example.action.NOTIFICATION_DECLINE_CALL"
+    const val KEY_REMOTE_REPLY_TEXT = "famichat_reply_text"
+    const val EXTRA_CHAT_ID = "notif_chat_id"
+    const val EXTRA_CHAT_TITLE = "notif_chat_title"
+    const val EXTRA_IS_GROUP = "notif_is_group"
+    const val EXTRA_CALL_ID = "notif_call_id"
+
     private data class ChatNotifMessage(
         val senderName: String,
         val body: String,
-        val timestampMs: Long
+        val timestampMs: Long,
+        val isOwnReply: Boolean = false
     )
 
     private val activeCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -180,7 +195,95 @@ object FamiChatNotificationHelper {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
 
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val cleanSender = senderName.ifBlank { "Familiar" }
+        val entries = synchronized(chatMessageHistory) {
+            val list = chatMessageHistory.getOrPut(chatId) { mutableListOf() }
+            list.add(ChatNotifMessage(cleanSender, body, System.currentTimeMillis(), isOwnReply = false))
+            while (list.size > 8) {
+                list.removeAt(0)
+            }
+            list.toList()
+        }
+
+        postChatNotification(
+            context = context,
+            chatId = chatId,
+            chatTitle = chatTitle,
+            isGroup = isGroup,
+            entries = entries,
+            silent = false
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    fun appendOutgoingReplyAndNotify(
+        context: Context,
+        chatId: String,
+        chatTitle: String,
+        isGroup: Boolean,
+        replyText: String
+    ) {
+        if (!canPostNotifications(context) || chatId.isBlank() || replyText.isBlank()) return
+        ensureChannels(context)
+
+        val entries = synchronized(chatMessageHistory) {
+            val list = chatMessageHistory.getOrPut(chatId) { mutableListOf() }
+            list.add(ChatNotifMessage("Tú", replyText, System.currentTimeMillis(), isOwnReply = true))
+            while (list.size > 8) {
+                list.removeAt(0)
+            }
+            list.toList()
+        }
+
+        postChatNotification(
+            context = context,
+            chatId = chatId,
+            chatTitle = chatTitle,
+            isGroup = isGroup,
+            entries = entries,
+            silent = true
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    fun refreshChatNotificationAfterReplyFailure(
+        context: Context,
+        chatId: String,
+        chatTitle: String,
+        isGroup: Boolean
+    ) {
+        if (chatId.isBlank()) return
+        val entries = synchronized(chatMessageHistory) {
+            chatMessageHistory[chatId]?.toList().orEmpty()
+        }
+        if (entries.isEmpty()) {
+            cancelChatNotifications(context, chatId)
+            return
+        }
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        postChatNotification(
+            context = context,
+            chatId = chatId,
+            chatTitle = chatTitle,
+            isGroup = isGroup,
+            entries = entries,
+            silent = true
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postChatNotification(
+        context: Context,
+        chatId: String,
+        chatTitle: String,
+        isGroup: Boolean,
+        entries: List<ChatNotifMessage>,
+        silent: Boolean
+    ) {
+        if (entries.isEmpty()) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_CHAT_ID, chatId)
         }
@@ -188,51 +291,166 @@ object FamiChatNotificationHelper {
         val pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,
-            intent,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val cleanSender = senderName.ifBlank { "Familiar" }
-        val entries = synchronized(chatMessageHistory) {
-            val list = chatMessageHistory.getOrPut(chatId) { mutableListOf() }
-            list.add(ChatNotifMessage(cleanSender, body, System.currentTimeMillis()))
-            while (list.size > 8) {
-                list.removeAt(0)
-            }
-            list.toList()
-        }
-
+        val latest = entries.last()
+        val cleanTitle = chatTitle.ifBlank { latest.senderName.ifBlank { "Familiar" } }
         val selfUser = Person.Builder().setName("Tú").build()
-        val style: NotificationCompat.Style = if (entries.size > 1) {
+        val useMessagingStyle = entries.size > 1 || entries.any { it.isOwnReply }
+        val style: NotificationCompat.Style = if (useMessagingStyle) {
             val msgStyle = NotificationCompat.MessagingStyle(selfUser)
-                .setConversationTitle(chatTitle)
+                .setConversationTitle(cleanTitle)
                 .setGroupConversation(isGroup)
             entries.forEach { entry ->
-                val senderPerson = Person.Builder().setName(entry.senderName).build()
+                val senderPerson = if (entry.isOwnReply) {
+                    null
+                } else {
+                    Person.Builder().setName(entry.senderName.ifBlank { "Familiar" }).build()
+                }
                 msgStyle.addMessage(entry.body, entry.timestampMs, senderPerson)
             }
             msgStyle
         } else {
-            NotificationCompat.BigTextStyle().bigText(body)
+            NotificationCompat.BigTextStyle().bigText(latest.body)
         }
 
-        val title = if (isGroup) "$cleanSender en $chatTitle" else cleanSender
-        val summaryText = if (entries.size > 1) "$body (+${entries.size - 1} más)" else body
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+        val headerTitle = if (isGroup && !latest.isOwnReply) {
+            "${latest.senderName.ifBlank { "Familiar" }} en $cleanTitle"
+        } else if (!latest.isOwnReply) {
+            latest.senderName.ifBlank { cleanTitle }
+        } else {
+            cleanTitle
+        }
+        val incomingCount = entries.count { !it.isOwnReply }.coerceAtLeast(1)
+        val summaryText = if (entries.size > 1 && !latest.isOwnReply) {
+            "${latest.body} (+${entries.size - 1} más)"
+        } else if (latest.isOwnReply) {
+            "Tú: ${latest.body}"
+        } else {
+            latest.body
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_famichat)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
-            .setContentTitle(title)
+            .setContentTitle(headerTitle)
             .setContentText(summaryText)
             .setStyle(style)
-            .setNumber(entries.size)
+            .setNumber(incomingCount)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+
+        if (silent) {
+            builder.setSilent(true).setOnlyAlertOnce(true)
+        }
+
+        val hideLockscreenContent = runCatching {
+            PreferencesManager(context).getHideLockscreenNotifContentSync()
+        }.getOrDefault(false)
+        if (hideLockscreenContent) {
+            val publicVersion = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+                .setSmallIcon(R.drawable.ic_stat_famichat)
+                .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+                .setContentTitle("FamiChat")
+                .setContentText(
+                    if (isGroup) "Nuevo mensaje grupal privado" else "Nuevo mensaje privado"
+                )
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .build()
+            builder
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
+        }
+
+        if (chatId.isNotBlank()) {
+            val replyIntent = Intent(context, FamiChatNotificationActionReceiver::class.java).apply {
+                action = ACTION_NOTIFICATION_REPLY
+                putExtra(EXTRA_CHAT_ID, chatId)
+                putExtra(EXTRA_CHAT_TITLE, cleanTitle)
+                putExtra(EXTRA_IS_GROUP, isGroup)
+            }
+            val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val replyPendingIntent = PendingIntent.getBroadcast(
+                context,
+                ("reply_$chatId").hashCode(),
+                replyIntent,
+                replyFlags
+            )
+            val remoteInput = RemoteInput.Builder(KEY_REMOTE_REPLY_TEXT)
+                .setLabel("Responder...")
+                .build()
+            val replyAction = NotificationCompat.Action.Builder(
+                R.drawable.ic_stat_famichat,
+                "Responder",
+                replyPendingIntent
+            )
+                .addRemoteInput(remoteInput)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
+                .setAllowGeneratedReplies(true)
+                .build()
+
+            val markReadIntent = Intent(context, FamiChatNotificationActionReceiver::class.java).apply {
+                action = ACTION_NOTIFICATION_MARK_READ
+                putExtra(EXTRA_CHAT_ID, chatId)
+                putExtra(EXTRA_CHAT_TITLE, cleanTitle)
+                putExtra(EXTRA_IS_GROUP, isGroup)
+            }
+            val markReadPendingIntent = PendingIntent.getBroadcast(
+                context,
+                ("read_$chatId").hashCode(),
+                markReadIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val markReadAction = NotificationCompat.Action.Builder(
+                R.drawable.ic_stat_famichat,
+                "Marcar como leído",
+                markReadPendingIntent
+            )
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .build()
+
+            val muteIntent = Intent(context, FamiChatNotificationActionReceiver::class.java).apply {
+                action = ACTION_NOTIFICATION_MUTE
+                putExtra(EXTRA_CHAT_ID, chatId)
+                putExtra(EXTRA_CHAT_TITLE, cleanTitle)
+                putExtra(EXTRA_IS_GROUP, isGroup)
+            }
+            val mutePendingIntent = PendingIntent.getBroadcast(
+                context,
+                ("mute_$chatId").hashCode(),
+                muteIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val muteAction = NotificationCompat.Action.Builder(
+                R.drawable.ic_stat_famichat,
+                "Silenciar",
+                mutePendingIntent
+            )
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MUTE)
+                .setShowsUserInterface(false)
+                .build()
+
+            builder
+                .addAction(replyAction)
+                .addAction(markReadAction)
+                .addAction(muteAction)
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(requestCode, notification)
+            NotificationManagerCompat.from(context).notify(requestCode, builder.build())
         }
     }
 
@@ -259,9 +477,48 @@ object FamiChatNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val answerIntent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_NOTIFICATION_ANSWER_CALL
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_OPEN_CHAT_ID, chatId)
+        }
+        val answerPendingIntent = PendingIntent.getActivity(
+            context,
+            ("answer_$callId").hashCode(),
+            answerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val answerAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_stat_famichat,
+            "Contestar",
+            answerPendingIntent
+        )
+            .setShowsUserInterface(true)
+            .build()
+
+        val declineIntent = Intent(context, FamiChatNotificationActionReceiver::class.java).apply {
+            action = ACTION_NOTIFICATION_DECLINE_CALL
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_CHAT_ID, chatId)
+        }
+        val declinePendingIntent = PendingIntent.getBroadcast(
+            context,
+            ("decline_$callId").hashCode(),
+            declineIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val declineAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_stat_famichat,
+            "Rechazar",
+            declinePendingIntent
+        )
+            .setShowsUserInterface(false)
+            .build()
+
         val title = if (isVideo) "Videollamada entrante" else "Llamada entrante"
         val body = "$callerName te está llamando en FamiChat"
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        val callBuilder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_famichat)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
@@ -270,11 +527,31 @@ object FamiChatNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+            .addAction(answerAction)
+            .addAction(declineAction)
+
+        val hideLockscreenContent = runCatching {
+            PreferencesManager(context).getHideLockscreenNotifContentSync()
+        }.getOrDefault(false)
+        if (hideLockscreenContent) {
+            val publicCallVersion = NotificationCompat.Builder(context, CHANNEL_CALLS)
+                .setSmallIcon(R.drawable.ic_stat_famichat)
+                .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+                .setContentTitle("FamiChat")
+                .setContentText(if (isVideo) "Videollamada entrante" else "Llamada entrante")
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .build()
+            callBuilder
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicCallVersion)
+        }
 
         runCatching {
             activeCallIds.add(callId)
-            NotificationManagerCompat.from(context).notify(requestCode, notification)
+            NotificationManagerCompat.from(context).notify(requestCode, callBuilder.build())
         }
     }
 

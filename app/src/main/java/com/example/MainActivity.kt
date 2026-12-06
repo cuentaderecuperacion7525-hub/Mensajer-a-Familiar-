@@ -19,7 +19,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Rational
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -28,33 +27,55 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,11 +88,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -96,6 +119,7 @@ import com.example.data.model.PresenceStatus
 import com.example.data.remote.FamilyCloudRepository
 import com.example.data.remote.GoogleAuthHelper
 import com.example.data.remote.authStateFlow
+import com.example.ui.components.MemberAvatar
 import com.example.ui.components.PinVerificationDialog
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AdminAdvancedSettingsScreen
@@ -119,6 +143,8 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WhatsNewScreen
 import com.example.ui.theme.FamiChatTheme
 import com.example.ui.viewmodel.ActiveCallUiState
+import com.example.ui.viewmodel.ExternalShareContentKind
+import com.example.ui.viewmodel.ExternalSharePayload
 import com.example.ui.viewmodel.FamilyViewModel
 import com.example.ui.viewmodel.MainTab
 import com.example.util.FamiChatNotificationHelper
@@ -151,9 +177,10 @@ object Routes {
     fun chat(chatId: String) = "chat/$chatId"
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         private const val SPLASH_MAX_HOLD_MS = 2_000L
+        private const val BIOMETRIC_RELOCK_IDLE_MS = 1_500L
         const val ACTION_PIP_TOGGLE_MUTE = "com.example.calls.ACTION_PIP_TOGGLE_MUTE"
         const val ACTION_PIP_END_CALL = "com.example.calls.ACTION_PIP_END_CALL"
 
@@ -162,6 +189,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingNotifChatId by mutableStateOf<String?>(null)
+    private var pendingAnswerCallId by mutableStateOf<String?>(null)
+    private var pendingExternalSharePayload by mutableStateOf<ExternalSharePayload?>(null)
+    private var isBiometricUnlocked by mutableStateOf(true)
+    private var biometricPromptInFlight = false
+    private var lastStoppedElapsedMs = 0L
+    private var suppressNextBiometricRelock = false
     private var currentActiveCallGetter: (() -> ActiveCallUiState?)? = null
     private var onPipToggleMute: (() -> Unit)? = null
     private var onPipEndCall: (() -> Unit)? = null
@@ -270,13 +303,142 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var isStartupReadyForSplash: Boolean = false
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
         val chatId = intent.getStringExtra(FamiChatNotificationHelper.EXTRA_OPEN_CHAT_ID)
         if (!chatId.isNullOrBlank()) {
             pendingNotifChatId = chatId
         }
+        if (intent.action == FamiChatNotificationHelper.ACTION_NOTIFICATION_ANSWER_CALL) {
+            val callId = intent.getStringExtra(FamiChatNotificationHelper.EXTRA_CALL_ID)
+            if (!callId.isNullOrBlank()) {
+                pendingAnswerCallId = callId
+            }
+        } else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val payload = parseExternalShareIntent(intent)
+            if (payload != null) {
+                pendingExternalSharePayload = payload
+            }
+        }
+    }
+
+    private fun parseExternalShareIntent(intent: Intent): ExternalSharePayload? {
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+        val body = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+        val combinedText = listOf(subject, body).filter { it.isNotBlank() }.joinToString("\n")
+        val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                ?.filterNotNull()
+                .orEmpty()
+        } else {
+            listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java))
+        }
+        if (uris.isEmpty() && combinedText.isBlank()) return null
+
+        val resolvedMime = (intent.type ?: uris.firstOrNull()?.let { contentResolver.getType(it) })
+            .orEmpty()
+            .lowercase()
+
+        val kind = when {
+            uris.isNotEmpty() && resolvedMime.startsWith("image/") -> ExternalShareContentKind.IMAGE
+            uris.isNotEmpty() && resolvedMime.startsWith("video/") -> ExternalShareContentKind.VIDEO
+            uris.isNotEmpty() -> ExternalShareContentKind.DOCUMENT
+            else -> ExternalShareContentKind.TEXT
+        }
+        val label = when (kind) {
+            ExternalShareContentKind.IMAGE ->
+                if (uris.size > 1) "${uris.size} fotos compartidas" else "Foto compartida"
+            ExternalShareContentKind.VIDEO -> "Video compartido"
+            ExternalShareContentKind.DOCUMENT ->
+                if (uris.size > 1) "${uris.size} archivos compartidos" else "Archivo compartido"
+            ExternalShareContentKind.TEXT -> combinedText.take(80)
+        }
+        return ExternalSharePayload(
+            kind = kind,
+            text = combinedText,
+            uris = uris,
+            displayLabel = label
+        )
+    }
+
+    private fun launchBiometricAuth(onFallbackUnavailable: () -> Unit = {}) {
+        if (biometricPromptInFlight) return
+        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            isBiometricUnlocked = true
+            onFallbackUnavailable()
+            return
+        }
+        biometricPromptInFlight = true
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricPromptInFlight = false
+                    isBiometricUnlocked = true
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    biometricPromptInFlight = false
+                }
+
+                override fun onAuthenticationFailed() {
+                    // Wait for retry or cancel
+                }
+            }
+        )
+        val infoBuilder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Desbloquear FamiChat")
+            .setSubtitle("Confirma tu huella, rostro o PIN del dispositivo")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            infoBuilder.setAllowedAuthenticators(authenticators)
+        } else {
+            @Suppress("DEPRECATION")
+            infoBuilder.setDeviceCredentialAllowed(true)
+        }
+        runCatching {
+            prompt.authenticate(infoBuilder.build())
+        }.onFailure {
+            biometricPromptInFlight = false
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val prefs = PreferencesManager(applicationContext)
+        val elapsedBg = if (lastStoppedElapsedMs > 0L) SystemClock.elapsedRealtime() - lastStoppedElapsedMs else 0L
+        val inCall = currentActiveCallGetter?.invoke() != null
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode
+        if (prefs.getBiometricLockEnabledSync() &&
+            lastStoppedElapsedMs > 0L &&
+            elapsedBg >= BIOMETRIC_RELOCK_IDLE_MS &&
+            !inCall &&
+            !inPip &&
+            !suppressNextBiometricRelock &&
+            !biometricPromptInFlight
+        ) {
+            isBiometricUnlocked = false
+        }
+        suppressNextBiometricRelock = false
+    }
+
+    override fun onStop() {
+        lastStoppedElapsedMs = SystemClock.elapsedRealtime()
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -307,6 +469,7 @@ class MainActivity : ComponentActivity() {
         StartupTimelineTracker.recordOnCreate(appCtx, savedInstanceState != null)
 
         val bootPrefs = PreferencesManager(appCtx)
+        isBiometricUnlocked = !bootPrefs.getBiometricLockEnabledSync()
         val initialDisplayPrefs = bootPrefs.readBootDisplayPrefsSync()
         val systemDarkNow =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -344,7 +507,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val hadInitialFirebaseUser = Firebase.auth.currentUser != null
-        pendingNotifChatId = intent?.getStringExtra(FamiChatNotificationHelper.EXTRA_OPEN_CHAT_ID)
+        handleIncomingIntent(intent)
         setContent {
             val context = LocalContext.current
             val appContext = context.applicationContext
@@ -491,31 +654,58 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
-                    FamiChatApp(
-                        vm = vm,
-                        userEmail = signedInUser.email.orEmpty(),
-                        userName = signedInUser.displayName.orEmpty(),
-                        isDarkTheme = isDarkTheme,
-                        isInPipMode = isInPictureInPictureState,
-                        externalOpenChatId = pendingNotifChatId,
-                        onConsumeExternalOpenChatId = { pendingNotifChatId = null },
-                        onStartupFirstFrameReady = {
-                            isStartupReadyForSplash = true
-                        },
-                        onStartupVisualReady = { screenName ->
-                            StartupTimelineTracker.recordFirstScreenVisible(appContext, screenName)
-                            isStartupReadyForSplash = true
-                        },
-                        onSignOutGoogle = {
-                            isExplicitSignedOut = true
-                            signedInOverride = null
-                            scope.launch {
-                                prefs.setActiveMemberId(null)
-                                prefs.setActiveFamilyId(null)
-                                GoogleAuthHelper.signOut(appContext)
+                    val biometricLockPref by vm.biometricLockEnabled.collectAsStateWithLifecycle()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        FamiChatApp(
+                            vm = vm,
+                            userEmail = signedInUser.email.orEmpty(),
+                            userName = signedInUser.displayName.orEmpty(),
+                            isDarkTheme = isDarkTheme,
+                            isInPipMode = isInPictureInPictureState,
+                            externalOpenChatId = pendingNotifChatId,
+                            onConsumeExternalOpenChatId = { pendingNotifChatId = null },
+                            externalAnswerCallId = pendingAnswerCallId,
+                            onConsumeExternalAnswerCallId = { pendingAnswerCallId = null },
+                            externalSharePayload = pendingExternalSharePayload,
+                            onConsumeExternalSharePayload = { pendingExternalSharePayload = null },
+                            onBeforeLaunchSystemPrompt = { suppressNextBiometricRelock = true },
+                            onStartupFirstFrameReady = {
+                                isStartupReadyForSplash = true
+                            },
+                            onStartupVisualReady = { screenName ->
+                                StartupTimelineTracker.recordFirstScreenVisible(appContext, screenName)
+                                isStartupReadyForSplash = true
+                            },
+                            onSignOutGoogle = {
+                                isExplicitSignedOut = true
+                                signedInOverride = null
+                                scope.launch {
+                                    prefs.setActiveMemberId(null)
+                                    prefs.setActiveFamilyId(null)
+                                    GoogleAuthHelper.signOut(appContext)
+                                }
                             }
+                        )
+
+                        if (biometricLockPref && !isBiometricUnlocked) {
+                            LaunchedEffect(biometricLockPref, isBiometricUnlocked) {
+                                launchBiometricAuth(
+                                    onFallbackUnavailable = {
+                                        vm.setBiometricLockEnabled(false)
+                                    }
+                                )
+                            }
+                            BiometricLockOverlay(
+                                onUnlockClick = {
+                                    launchBiometricAuth(
+                                        onFallbackUnavailable = {
+                                            vm.setBiometricLockEnabled(false)
+                                        }
+                                    )
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
         }
@@ -577,6 +767,11 @@ fun FamiChatApp(
     isInPipMode: Boolean = false,
     externalOpenChatId: String?,
     onConsumeExternalOpenChatId: () -> Unit,
+    externalAnswerCallId: String? = null,
+    onConsumeExternalAnswerCallId: () -> Unit = {},
+    externalSharePayload: ExternalSharePayload? = null,
+    onConsumeExternalSharePayload: () -> Unit = {},
+    onBeforeLaunchSystemPrompt: () -> Unit = {},
     onSignOutGoogle: () -> Unit,
     onStartupFirstFrameReady: () -> Unit = {},
     onStartupVisualReady: (String) -> Unit = {}
@@ -720,6 +915,12 @@ fun FamiChatApp(
     val isFcmTokenSavedInCloud by vm.isFcmTokenSavedInCloud.collectAsStateWithLifecycle()
     val cloudPushSyncError by vm.cloudPushSyncError.collectAsStateWithLifecycle()
     val realtimeBackgroundEnabled by vm.realtimeBackgroundServiceEnabled.collectAsStateWithLifecycle()
+    val hideLockscreenNotifContent by vm.hideLockscreenNotifContent.collectAsStateWithLifecycle()
+    val biometricLockEnabled by vm.biometricLockEnabled.collectAsStateWithLifecycle()
+    val ephemeralChatTtlMap by vm.ephemeralChatTtlMap.collectAsStateWithLifecycle()
+    val starredMessageIds by vm.starredMessageIds.collectAsStateWithLifecycle()
+    val starredMessages by vm.starredMessages.collectAsStateWithLifecycle()
+    val globalMessageSearchHits by vm.globalMessageSearchHits.collectAsStateWithLifecycle()
     val turnUrl by vm.turnUrl.collectAsStateWithLifecycle()
     val turnUsername by vm.turnUsername.collectAsStateWithLifecycle()
     val turnCredential by vm.turnCredential.collectAsStateWithLifecycle()
@@ -832,6 +1033,17 @@ fun FamiChatApp(
                 launchSingleTop = true
             }
             vm.consumePendingNotificationChatId()
+        }
+    }
+
+    LaunchedEffect(externalAnswerCallId, activeMember?.id) {
+        val targetCallId = externalAnswerCallId ?: return@LaunchedEffect
+        if (activeMember != null) {
+            val callTypeToRequest = incomingCall?.callType ?: CallType.VOICE
+            runWithCallPermissions(callTypeToRequest) {
+                vm.acceptIncomingCallById(targetCallId)
+            }
+            onConsumeExternalAnswerCallId()
         }
     }
 
@@ -1040,7 +1252,10 @@ fun FamiChatApp(
                         onOpenNotifications = { navigateSingleTop(Routes.NOTIFICATIONS) },
                         isSwitchPinActive = switchPin.isNotBlank(),
                         favoriteMusicTracks = favoriteMusicTracks,
-                        onToggleFavoriteMusicTrack = vm::toggleFavoriteMusicTrack
+                        onToggleFavoriteMusicTrack = vm::toggleFavoriteMusicTrack,
+                        starredMessages = starredMessages,
+                        globalSearchHits = globalMessageSearchHits,
+                        onToggleStarMessage = vm::toggleStarMessage
                     )
                 }
             }
@@ -1084,7 +1299,9 @@ fun FamiChatApp(
                             }
                         },
                         onOpenAbout = { navigateSingleTop(Routes.SETTINGS_ABOUT) },
-                        onOpenHelp = { navigateSingleTop(Routes.SETTINGS_HELP) }
+                        onOpenHelp = { navigateSingleTop(Routes.SETTINGS_HELP) },
+                        biometricLockEnabled = biometricLockEnabled,
+                        onToggleBiometricLock = vm::setBiometricLockEnabled
                     )
                 }
             }
@@ -1179,10 +1396,12 @@ fun FamiChatApp(
                 NotificationSettingsScreen(
                     notificationsEnabled = notificationsEnabled,
                     realtimeBackgroundEnabled = realtimeBackgroundEnabled,
+                    hideLockscreenContent = hideLockscreenNotifContent,
                     snackbarMessage = null,
                     onClearSnackbar = {},
                     onToggleNotifications = vm::setNotificationsEnabled,
                     onToggleRealtimeBackground = vm::setRealtimeBackgroundServiceEnabled,
+                    onToggleHideLockscreenContent = vm::setHideLockscreenNotifContent,
                     onSendTestNotification = vm::sendTestPushNotification,
                     onBack = { safePopBack(Routes.NOTIFICATIONS) }
                 )
@@ -1263,20 +1482,25 @@ fun FamiChatApp(
                         }
                     }
                 } else {
+                    val chatEphemeralTtl = ephemeralChatTtlMap[chatId] ?: 0
                     val chatMessages = remember(
                         allMessages,
                         chatId,
                         member.id,
                         chatClearedAtMap,
-                        locallyHiddenMessageKeys
+                        locallyHiddenMessageKeys,
+                        chatEphemeralTtl
                     ) {
+                        val nowMs = System.currentTimeMillis()
                         allMessages.filter { msg ->
                             msg.chatId == chatId &&
                                 FamilyViewModel.isMessageVisibleForMember(
                                     msg = msg,
                                     memberId = member.id,
                                     clearedAtMap = chatClearedAtMap,
-                                    locallyHiddenKeys = locallyHiddenMessageKeys
+                                    locallyHiddenKeys = locallyHiddenMessageKeys,
+                                    ephemeralTtlHours = chatEphemeralTtl,
+                                    nowMs = nowMs
                                 )
                         }
                     }
@@ -1336,6 +1560,8 @@ fun FamiChatApp(
                         onClearChat = { vm.clearChatForMe(chatId) },
                         onDeleteForEveryone = vm::deleteMessagesForEveryone,
                         onStartVoiceRecording = { vm.startVoiceRecording(chatId) },
+                        onPauseVoiceRecording = vm::pauseVoiceRecording,
+                        onResumeVoiceRecording = { vm.resumeVoiceRecording(chatId) },
                         onCancelVoiceRecording = vm::cancelVoiceRecording,
                         onSendVoiceRecording = { replyId -> vm.finishAndSendVoiceRecording(chatId, replyId) },
                         onToggleVoicePlay = vm::toggleVoicePlayback,
@@ -1376,7 +1602,11 @@ fun FamiChatApp(
                             } else {
                                 showSwitchKeyDialog = true
                             }
-                        }
+                        },
+                        ephemeralTtlHours = chatEphemeralTtl,
+                        starredMessageIds = starredMessageIds,
+                        onSetEphemeralTtlHours = { hrs -> vm.setChatEphemeralTtlHours(chatId, hrs) },
+                        onToggleStarMessage = vm::toggleStarMessage
                     )
                 }
             }
@@ -1497,6 +1727,9 @@ fun FamiChatApp(
                     onToggleSpeaker = vm::toggleCallSpeaker,
                     onToggleCamera = vm::toggleCallCamera,
                     onSwitchCamera = vm::switchCallCamera,
+                    onRequestStartScreenShare = vm::startCallScreenShare,
+                    onStopScreenShare = vm::stopCallScreenShare,
+                    onBeforeLaunchSystemPrompt = onBeforeLaunchSystemPrompt,
                     onMinimizeCall = vm::minimizeCall,
                     onEndCall = vm::endActiveCall
                 )
@@ -1517,6 +1750,127 @@ fun FamiChatApp(
             )
         }
 
+        val sharePayload = externalSharePayload
+        val shareMember = activeMember
+        if (sharePayload != null && shareMember != null) {
+            val realShareableChats = remember(chatPreviews) {
+                chatPreviews.filter { !it.chat.id.startsWith("virtual_direct_") }
+            }
+            AlertDialog(
+                onDismissRequest = onConsumeExternalSharePayload,
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text("Compartir en FamiChat")
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (sharePayload.displayLabel.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = sharePayload.displayLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Elige el chat al que deseas enviar este contenido:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (realShareableChats.isEmpty()) {
+                            Text(
+                                text = "No hay chats disponibles todavía.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .testTag("external_share_chat_list"),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(realShareableChats, key = { it.chat.id }) { chatUi ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                vm.sendExternalShareToChat(chatUi.chat.id, sharePayload) { openedId ->
+                                                    vm.openChat(openedId)
+                                                    navigateToChatSingleTop(openedId)
+                                                }
+                                                onConsumeExternalSharePayload()
+                                            }
+                                            .testTag("external_share_target_${chatUi.chat.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            MemberAvatar(
+                                                emoji = chatUi.displayEmoji,
+                                                colorHex = chatUi.displayColorHex,
+                                                photoData = chatUi.displayPhotoData,
+                                                size = 40.dp,
+                                                isOnline = chatUi.isOnline,
+                                                showOnlineDot = false,
+                                                nameForInitials = chatUi.displayTitle,
+                                                isGroupAvatar = chatUi.chat.type == ChatType.GROUP
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = chatUi.displayTitle,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (chatUi.subtitleStatus.isNotBlank()) {
+                                                    Text(
+                                                        text = chatUi.subtitleStatus,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onConsumeExternalSharePayload) {
+                        Text("Cancelar")
+                    }
+                },
+                modifier = Modifier.testTag("external_share_dialog")
+            )
+        }
+
         SnackbarHost(
             hostState = globalSnackbarHostState,
             modifier = Modifier
@@ -1530,6 +1884,71 @@ fun FamiChatApp(
                 snackbarData = data,
                 shape = RoundedCornerShape(14.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun BiometricLockOverlay(
+    onUnlockClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(enabled = false) {}
+            .testTag("biometric_lock_overlay")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(84.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "FamiChat bloqueado",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "FamiChat bloqueado",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Verifica tu huella, rostro o PIN para ver tus chats familiares.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = onUnlockClick,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("biometric_unlock_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Fingerprint,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Desbloquear")
+                }
+            }
         }
     }
 }

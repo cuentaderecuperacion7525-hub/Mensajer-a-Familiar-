@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Videocam
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -150,6 +152,7 @@ import com.example.ui.components.UserProfileOptionsDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ChatThreadUi
+import com.example.ui.viewmodel.GlobalMessageSearchHit
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.StatusComposerMode
 import com.example.ui.viewmodel.StatusPublishRequest
@@ -228,7 +231,10 @@ fun MainHomeScreen(
     onOpenNotifications: () -> Unit = {},
     isSwitchPinActive: Boolean = true,
     favoriteMusicTracks: List<StatusMusicTrack> = emptyList(),
-    onToggleFavoriteMusicTrack: (StatusMusicTrack) -> Unit = {}
+    onToggleFavoriteMusicTrack: (StatusMusicTrack) -> Unit = {},
+    starredMessages: List<GlobalMessageSearchHit> = emptyList(),
+    globalSearchHits: List<GlobalMessageSearchHit> = emptyList(),
+    onToggleStarMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -238,6 +244,7 @@ fun MainHomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showProfileOptionsDialog by remember { mutableStateOf(false) }
+    var showStarredMessagesDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCreateStatusDialog by remember { mutableStateOf(false) }
     var viewingStatusMemberId by remember { mutableStateOf<String?>(null) }
@@ -661,6 +668,7 @@ fun MainHomeScreen(
                                     },
                                     onTogglePinChat = onTogglePinChat,
                                     onToggleMuteChat = onToggleMuteChat,
+                                    globalSearchHits = globalSearchHits,
                                     emptyTip = "No hay chats que coincidan con tu búsqueda."
                                 )
                             }
@@ -708,8 +716,10 @@ fun MainHomeScreen(
                             isDarkTheme = isDarkTheme,
                             isSwitchPinActive = isSwitchPinActive,
                             showSwitchProfile = !MemberVisibilityHelper.isMemberRestricted(activeMember),
+                            starredCount = starredMessages.size,
                             onDismiss = { showOverflowMenu = false },
                             onOpenProfile = { showProfileOptionsDialog = true },
+                            onOpenStarredMessages = { showStarredMessagesDialog = true },
                             onSwitchProfile = onSwitchProfile,
                             onOpenSettings = onOpenSettings,
                             onOpenAdminPanel = onOpenAdminPanel
@@ -856,6 +866,124 @@ fun MainHomeScreen(
             confirmButton = {
                 TextButton(onClick = { showNewChatDialog = false }) { Text("Cerrar") }
             }
+        )
+    }
+
+    if (showStarredMessagesDialog) {
+        AlertDialog(
+            onDismissRequest = { showStarredMessagesDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFEAB308)
+                    )
+                    Text("Mensajes destacados")
+                }
+            },
+            text = {
+                if (starredMessages.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.StarOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Aún no tienes mensajes destacados. Mantén presionado cualquier mensaje en un chat y elige \"Destacar mensaje\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .testTag("starred_messages_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(starredMessages, key = { it.message.id }) { hit ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showStarredMessagesDialog = false
+                                        onOpenChat(hit.chatId)
+                                    }
+                                    .testTag("starred_hit_${hit.message.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${hit.senderName} · ${hit.chatTitle}",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = TimeFormatters.formatDateTime(hit.message.timestamp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = hit.previewText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleStarMessage(hit.message.id) },
+                                        modifier = Modifier.testTag("unstar_hit_${hit.message.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Star,
+                                            contentDescription = "Quitar de destacados",
+                                            tint = Color(0xFFEAB308),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStarredMessagesDialog = false }) { Text("Cerrar") }
+            },
+            modifier = Modifier.testTag("starred_messages_dialog")
         )
     }
 }
@@ -1067,6 +1195,7 @@ private fun ChatsListSection(
     onOpenChat: (String) -> Unit,
     onTogglePinChat: (String) -> Unit = {},
     onToggleMuteChat: (String) -> Unit = {},
+    globalSearchHits: List<GlobalMessageSearchHit> = emptyList(),
     emptyTip: String
 ) {
     val brandBlue = if (isDarkTheme) MaterialTheme.colorScheme.primary else Color(0xFF1A5FD4)
@@ -1082,6 +1211,7 @@ private fun ChatsListSection(
                 it.lastMessagePreview.contains(searchQuery, ignoreCase = true)
         }
     }
+    val activeMessageHits = if (searchQuery.trim().length >= 2) globalSearchHits else emptyList()
 
     val atHomeCount = remember(allMembers) {
         allMembers.count { it.lastSeenText.trim().equals("En casa", ignoreCase = true) }
@@ -1175,7 +1305,7 @@ private fun ChatsListSection(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (filtered.isEmpty() && activeMessageHits.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 contentAlignment = Alignment.Center
@@ -1211,6 +1341,73 @@ private fun ChatsListSection(
                             modifier = Modifier
                                 .padding(start = 72.dp)
                                 .testTag("chat_divider_${item.chat.id}")
+                        )
+                    }
+                }
+
+                if (activeMessageHits.isNotEmpty()) {
+                    item(key = "global_search_hits_header") {
+                        Text(
+                            text = "Mensajes encontrados (${activeMessageHits.size})",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = brandBlue,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("global_search_hits_header")
+                        )
+                    }
+                    items(activeMessageHits, key = { "msg_hit_${it.message.id}" }) { hit ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenChat(hit.chatId) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("global_search_hit_${hit.message.id}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${hit.chatTitle} · ${hit.senderName}",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = TimeFormatters.formatDateTime(hit.message.timestamp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = InterFontFamily),
+                                        color = textSecondary
+                                    )
+                                }
+                                Text(
+                                    text = hit.previewText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                                    color = textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = chatDividerColor,
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
                 }

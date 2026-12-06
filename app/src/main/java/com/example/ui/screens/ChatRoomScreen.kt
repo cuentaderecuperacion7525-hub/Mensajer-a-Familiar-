@@ -88,8 +88,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -99,6 +102,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -250,6 +254,8 @@ fun ChatRoomScreen(
     onClearChat: (() -> Unit)? = null,
     onDeleteForEveryone: (List<String>) -> Unit,
     onStartVoiceRecording: () -> Unit,
+    onPauseVoiceRecording: () -> Unit = {},
+    onResumeVoiceRecording: () -> Unit = {},
     onCancelVoiceRecording: () -> Unit,
     onSendVoiceRecording: (replyToId: String?) -> Unit,
     onToggleVoicePlay: (messageId: String) -> Unit,
@@ -257,7 +263,11 @@ fun ChatRoomScreen(
     onTypingChange: (isTyping: Boolean) -> Unit,
     onToggleTheme: () -> Unit,
     onGoToHomePanel: () -> Unit,
-    onSwitchProfile: () -> Unit
+    onSwitchProfile: () -> Unit,
+    ephemeralTtlHours: Int = 0,
+    starredMessageIds: Set<String> = emptySet(),
+    onSetEphemeralTtlHours: (Int) -> Unit = {},
+    onToggleStarMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -318,6 +328,7 @@ fun ChatRoomScreen(
     var viewerVideoFile by remember { mutableStateOf<File?>(null) }
     var viewerVideoCaption by remember { mutableStateOf("") }
     var showPrivacyInfoSheet by remember { mutableStateOf(false) }
+    var showEphemeralDialog by remember { mutableStateOf(false) }
 
     // Capture initial unread incoming messages snapshot upon opening this chat (before they are marked read)
     var initialUnreadMessageId by remember(chatUi.chat.id) { mutableStateOf<String?>(null) }
@@ -530,6 +541,8 @@ fun ChatRoomScreen(
             }
             showChatInfoDialog -> showChatInfoDialog = false
             showPrivacyInfoSheet -> showPrivacyInfoSheet = false
+            showClearChatConfirmDialog -> showClearChatConfirmDialog = false
+            showEphemeralDialog -> showEphemeralDialog = false
             showHeaderMenu -> showHeaderMenu = false
             showAttachmentMenu -> showAttachmentMenu = false
             showEmojiDrawer -> showEmojiDrawer = false
@@ -579,7 +592,9 @@ fun ChatRoomScreen(
             onOpenDocument = onOpenDocument,
             onRequestClearChat = { showClearChatConfirmDialog = true },
             onRequestToggleBlockContact = { showBlockContactConfirmDialog = true },
-            onBack = { showChatInfoDialog = false }
+            onBack = { showChatInfoDialog = false },
+            ephemeralTtlHours = ephemeralTtlHours,
+            onSetEphemeralTtlHours = onSetEphemeralTtlHours
         )
     } else {
     Scaffold(
@@ -865,6 +880,33 @@ fun ChatRoomScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             Column(modifier = Modifier.fillMaxSize().widthIn(max = 720.dp)) {
+                if (ephemeralTtlHours > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showEphemeralDialog = true }
+                            .testTag("ephemeral_chat_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Timer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Mensajes temporales activados · ${if (ephemeralTtlHours == 24) "24 horas" else "7 días"}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
                 // Pinned Message Banner
                 if (pinnedMsg != null) {
                     Surface(
@@ -1046,7 +1088,8 @@ fun ChatRoomScreen(
                                             viewerVideoFile = readyFile
                                         }
                                     },
-                                    onDocumentClick = onOpenDocument
+                                    onDocumentClick = onOpenDocument,
+                                    isStarred = starredMessageIds.contains(msg.id)
                                 )
                             }
                         }
@@ -1289,13 +1332,13 @@ fun ChatRoomScreen(
                                         modifier = Modifier
                                             .size(10.dp)
                                             .clip(CircleShape)
-                                            .background(DangerRed)
+                                            .background(if (voiceRecording.isPaused) Color(0xFFF59E0B) else DangerRed)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = TimeFormatters.formatDuration(voiceRecording.elapsedSec),
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = DangerRed
+                                        color = if (voiceRecording.isPaused) Color(0xFFD97706) else DangerRed
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Surface(
@@ -1308,13 +1351,13 @@ fun ChatRoomScreen(
                                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.Lock,
-                                                contentDescription = "Manos libres activo",
+                                                imageVector = if (voiceRecording.isPaused) Icons.Filled.Pause else Icons.Filled.Lock,
+                                                contentDescription = if (voiceRecording.isPaused) "Grabación en pausa" else "Manos libres activo",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
-                                                text = "Manos libres",
+                                                text = if (voiceRecording.isPaused) "En pausa" else "Manos libres",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                                 color = MaterialTheme.colorScheme.primary
                                             )
@@ -1332,9 +1375,25 @@ fun ChatRoomScreen(
                                                     .weight(1f)
                                                     .fillMaxHeight(amp.coerceIn(0.2f, 1f))
                                                     .clip(RoundedCornerShape(2.dp))
-                                                    .background(MaterialTheme.colorScheme.primary)
+                                                    .background(
+                                                        if (voiceRecording.isPaused) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                        else MaterialTheme.colorScheme.primary
+                                                    )
                                             )
                                         }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (voiceRecording.isPaused) onResumeVoiceRecording()
+                                            else onPauseVoiceRecording()
+                                        },
+                                        modifier = Modifier.testTag("pause_resume_voice_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (voiceRecording.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                            contentDescription = if (voiceRecording.isPaused) "Reanudar grabación" else "Pausar grabación",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                     IconButton(
                                         onClick = onCancelVoiceRecording,
@@ -1839,6 +1898,39 @@ fun ChatRoomScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showHeaderMenu = false
+                                        showEphemeralDialog = true
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 13.dp)
+                                    .testTag("chat_menu_ephemeral"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column {
+                                    Text(
+                                        text = "Mensajes temporales",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (ephemeralTtlHours > 0) {
+                                        Text(
+                                            text = if (ephemeralTtlHours == 24) "24 horas" else "7 días",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 6.dp),
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
@@ -1907,6 +1999,7 @@ fun ChatRoomScreen(
             isMine = target.senderId == activeMember.id,
             isAdmin = activeMember.isAdmin,
             isPinned = chatUi.chat.pinnedMessageId == target.id,
+            isStarred = starredMessageIds.contains(target.id),
             onDismiss = { actionTargetMessage = null },
             onReact = { emoji -> onToggleReaction(target.id, emoji) },
             onReply = {
@@ -1926,6 +2019,7 @@ fun ChatRoomScreen(
                 inputTextValue = TextFieldValue(editableText, TextRange(editableText.length))
             },
             onTogglePin = { onTogglePin(target.id) },
+            onToggleStar = { onToggleStarMessage(target.id) },
             onStartMultiSelect = {
                 if (!selectedIds.contains(target.id)) selectedIds.add(target.id)
             },
@@ -2167,6 +2261,69 @@ fun ChatRoomScreen(
                 ChatSoundHelper.playSendSound(context)
                 onSendPoll(q, opts)
                 showPollDialog = false
+            }
+        )
+    }
+
+    if (showEphemeralDialog) {
+        AlertDialog(
+            onDismissRequest = { showEphemeralDialog = false },
+            title = { Text("Mensajes temporales") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Elige el tiempo tras el cual los mensajes de este chat se ocultarán en este dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    listOf(
+                        0 to "Desactivado",
+                        24 to "24 horas",
+                        168 to "7 días"
+                    ).forEach { (hours, label) ->
+                        val isChosen = ephemeralTtlHours == hours
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isChosen) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onSetEphemeralTtlHours(hours)
+                                    showEphemeralDialog = false
+                                }
+                                .testTag("chat_ephemeral_option_$hours")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isChosen) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = "Seleccionado",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showEphemeralDialog = false }) { Text("Cerrar") }
             }
         )
     }

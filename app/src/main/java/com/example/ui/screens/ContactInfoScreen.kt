@@ -51,7 +51,9 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,7 +141,9 @@ fun ContactInfoScreen(
     onRequestClearChat: () -> Unit,
     onRequestToggleBlockContact: () -> Unit,
     onBack: () -> Unit,
-    isDarkTheme: Boolean = LocalDarkTheme.current
+    isDarkTheme: Boolean = LocalDarkTheme.current,
+    ephemeralTtlHours: Int = 0,
+    onSetEphemeralTtlHours: (Int) -> Unit = {}
 ) {
     val screenBg = if (isDarkTheme) MaterialTheme.colorScheme.background else Color.White
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surface else ContactCardBg
@@ -1045,6 +1050,121 @@ fun ContactInfoScreen(
                                         uncheckedBorderColor = Color.Transparent
                                     ),
                                     modifier = Modifier.testTag("contact_setting_mute_switch")
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = dividerColor,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+
+                            // 5. Mensajes temporales
+                            var showEphemeralPickerDialog by remember { mutableStateOf(false) }
+                            val ephemeralLabel = when (ephemeralTtlHours) {
+                                24 -> "24 horas"
+                                168 -> "7 días"
+                                else -> "Desactivados"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .clickable { showEphemeralPickerDialog = true }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("contact_setting_ephemeral"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Mensajes temporales",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = inkPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = ephemeralLabel,
+                                    fontSize = 13.sp,
+                                    color = if (ephemeralTtlHours > 0) accentColor else inkSecondary
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = inkSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            if (showEphemeralPickerDialog) {
+                                AlertDialog(
+                                    onDismissRequest = { showEphemeralPickerDialog = false },
+                                    title = { Text("Mensajes temporales") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                text = "Los mensajes nuevos y existentes en este chat se ocultarán en este dispositivo al cumplirse el plazo.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            listOf(
+                                                0 to "Desactivados",
+                                                24 to "24 horas",
+                                                168 to "7 días"
+                                            ).forEach { (hours, label) ->
+                                                val isChosen = ephemeralTtlHours == hours
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (isChosen) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable {
+                                                            onSetEphemeralTtlHours(hours)
+                                                            showEphemeralPickerDialog = false
+                                                        }
+                                                        .testTag("ephemeral_option_$hours")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                                fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium
+                                                            ),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (isChosen) {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.Check,
+                                                                contentDescription = "Seleccionado",
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { showEphemeralPickerDialog = false }) {
+                                            Text("Cerrar")
+                                        }
+                                    }
                                 )
                             }
                         }

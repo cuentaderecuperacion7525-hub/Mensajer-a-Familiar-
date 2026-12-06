@@ -1,9 +1,11 @@
 package com.example.calls
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +31,7 @@ import org.webrtc.RendererCommon
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpSender
+import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -68,6 +71,10 @@ class WebRtcCallManager(
     private var remoteVideoTrack: VideoTrack? = null
     private var videoCapturer: CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
+    private var screenCapturer: ScreenCapturerAndroid? = null
+    private var screenSurfaceTextureHelper: SurfaceTextureHelper? = null
+    private var screenVideoSource: VideoSource? = null
+    private var screenVideoTrack: VideoTrack? = null
 
     private var boundLocalRenderer: SurfaceViewRenderer? = null
     private var boundRemoteRenderer: SurfaceViewRenderer? = null
@@ -100,6 +107,9 @@ class WebRtcCallManager(
 
     private val _isCameraStreaming = MutableStateFlow(false)
     val isCameraStreaming: StateFlow<Boolean> = _isCameraStreaming.asStateFlow()
+
+    private val _isScreenSharing = MutableStateFlow(false)
+    val isScreenSharing: StateFlow<Boolean> = _isScreenSharing.asStateFlow()
 
     companion object {
         @Volatile
@@ -1030,6 +1040,116 @@ class WebRtcCallManager(
         }
     }
 
+    fun startScreenShare(
+        mediaProjectionPermissionResultCode: Int,
+        data: Intent,
+        onProjectionStopped: () -> Unit = {}
+    ): Boolean {
+        if (mediaProjectionPermissionResultCode != android.app.Activity.RESULT_OK) return false
+        val factory = peerConnectionFactory ?: return false
+        val egl = eglBase ?: return false
+        val sender = videoSender ?: return false
+        return try {
+            disposeScreenShareResources()
+            val capturer = ScreenCapturerAndroid(
+                data,
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        mainHandler.post {
+                            if (_isScreenSharing.value) {
+                                stopScreenShare()
+                                onProjectionStopped()
+                            }
+                        }
+                    }
+                }
+            )
+            val texHelper = SurfaceTextureHelper.create("FamiChatScreenThread", egl.eglBaseContext)
+            val sSource = factory.createVideoSource(true)
+            capturer.initialize(texHelper, appContext, sSource.capturerObserver)
+
+            val dm = appContext.resources.displayMetrics
+            val maxDim = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+            val scale = minOf(1f, 1280f / maxDim)
+            val captureW = ((dm.widthPixels * scale).toInt() / 2 * 2).coerceIn(360, 1280)
+            val captureH = ((dm.heightPixels * scale).toInt() / 2 * 2).coerceIn(360, 1280)
+            capturer.startCapture(captureW, captureH, 15)
+
+            runCatching { videoCapturer?.stopCapture() }
+            boundLocalRenderer?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
+
+            val sTrack = factory.createVideoTrack("FAMICHAT_SCREEN_0", sSource)
+            sTrack.setEnabled(true)
+            sender.setTrack(sTrack, false)
+
+            screenCapturer = capturer
+            screenSurfaceTextureHelper = texHelper
+            screenVideoSource = sSource
+            screenVideoTrack = sTrack
+            _isScreenSharing.value = true
+
+            mainHandler.post {
+                boundLocalRenderer?.let { renderer ->
+                    initRenderer(renderer, egl, isLocal = true)
+                    renderer.setMirror(false)
+                    runCatching { sTrack.addSink(renderer) }
+                }
+            }
+            true
+        } catch (_: Throwable) {
+            disposeScreenShareResources()
+            _isScreenSharing.value = false
+            false
+        }
+    }
+
+    fun stopScreenShare() {
+        val wasSharing = _isScreenSharing.value || screenCapturer != null || screenVideoTrack != null
+        _isScreenSharing.value = false
+        try {
+            boundLocalRenderer?.let { r -> runCatching { screenVideoTrack?.removeSink(r) } }
+            localVideoTrack?.let { camTrack ->
+                runCatching { videoSender?.setTrack(camTrack, false) }
+            }
+            if (currentIsVideoCall) {
+                runCatching { videoCapturer?.startCapture(640, 480, 24) }
+            }
+            mainHandler.post {
+                val renderer = boundLocalRenderer
+                val camTrack = localVideoTrack
+                if (renderer != null && camTrack != null) {
+                    renderer.setMirror(_isFrontCamera.value)
+                    runCatching { camTrack.removeSink(renderer) }
+                    runCatching { camTrack.addSink(renderer) }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        if (wasSharing) {
+            disposeScreenShareResources()
+        }
+    }
+
+    private fun disposeScreenShareResources() {
+        try {
+            screenCapturer?.let { cap ->
+                runCatching { cap.stopCapture() }
+                runCatching { cap.dispose() }
+            }
+            screenCapturer = null
+        } catch (_: Throwable) {}
+        try {
+            screenSurfaceTextureHelper?.dispose()
+            screenSurfaceTextureHelper = null
+        } catch (_: Throwable) {}
+        try {
+            screenVideoTrack?.dispose()
+            screenVideoTrack = null
+            screenVideoSource?.dispose()
+            screenVideoSource = null
+        } catch (_: Throwable) {}
+    }
+
     fun bindLocalVideoRenderer(renderer: SurfaceViewRenderer) {
         boundLocalRenderer = renderer
         mainHandler.post {
@@ -1038,7 +1158,9 @@ class WebRtcCallManager(
                 val egl = eglBase
                 if (egl != null) {
                     initRenderer(renderer, egl, isLocal = true)
-                    localVideoTrack?.let { track ->
+                    val activeTrack = if (_isScreenSharing.value) screenVideoTrack ?: localVideoTrack else localVideoTrack
+                    renderer.setMirror(!_isScreenSharing.value && _isFrontCamera.value)
+                    activeTrack?.let { track ->
                         runCatching { track.removeSink(renderer) }
                         runCatching { track.addSink(renderer) }
                     }
@@ -1107,12 +1229,16 @@ class WebRtcCallManager(
             pendingRemoteCandidates.clear()
         }
         _hasRemoteVideo.value = false
+        _isScreenSharing.value = false
         _iceStateText.value = "Conectando red..."
 
         try {
             val localR = boundLocalRenderer
             val remoteR = boundRemoteRenderer
-            localR?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
+            localR?.let { r ->
+                runCatching { localVideoTrack?.removeSink(r) }
+                runCatching { screenVideoTrack?.removeSink(r) }
+            }
             remoteR?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
             if (clearRenderers) {
                 boundLocalRenderer = null
@@ -1128,6 +1254,8 @@ class WebRtcCallManager(
             }
         } catch (_: Throwable) {
         }
+
+        disposeScreenShareResources()
 
         try {
             videoCapturer?.let { cap ->

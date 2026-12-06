@@ -55,8 +55,10 @@ fun HomeOverflowMenuPopup(
     isDarkTheme: Boolean,
     isSwitchPinActive: Boolean,
     showSwitchProfile: Boolean = true,
+    starredCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenStarredMessages: () -> Unit = {},
     onSwitchProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAdminPanel: () -> Unit
@@ -77,6 +79,9 @@ fun HomeOverflowMenuPopup(
 
     val profileIconBg = if (isDarkTheme) Color(0xFF1A5FD4).copy(alpha = 0.22f) else Color(0xFFE4EDFC)
     val profileIconTint = if (isDarkTheme) MaterialTheme.colorScheme.primary else Color(0xFF1A5FD4)
+
+    val starredIconBg = if (isDarkTheme) Color(0xFFEAB308).copy(alpha = 0.22f) else Color(0xFFFEF6DC)
+    val starredIconTint = if (isDarkTheme) Color(0xFFFACC15) else Color(0xFFB45309)
 
     val switchIconBg = if (isDarkTheme) Color(0xFFA45F08).copy(alpha = 0.24f) else Color(0xFFFAEEDA)
     val switchIconTint = if (isDarkTheme) Color(0xFFF5B759) else Color(0xFFA45F08)
@@ -137,6 +142,30 @@ fun HomeOverflowMenuPopup(
                     leadingIcon = {
                         HomeMenuPersonIcon(
                             tint = profileIconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                )
+
+                HomeOverflowMenuRow(
+                    title = "Mensajes destacados",
+                    subtitle = if (starredCount > 0) {
+                        if (starredCount == 1) "1 mensaje guardado" else "$starredCount mensajes guardados"
+                    } else {
+                        "Tus mensajes favoritos"
+                    },
+                    titleColor = titleColor,
+                    subtitleColor = subtitleColor,
+                    pressedBg = pressedBg,
+                    iconBoxBg = starredIconBg,
+                    testTag = "menu_starred_messages",
+                    onClick = {
+                        onDismiss()
+                        onOpenStarredMessages()
+                    },
+                    leadingIcon = {
+                        HomeMenuStarIcon(
+                            tint = starredIconTint,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -511,5 +540,34 @@ private fun HomeMenuLockIcon(
             lineTo(w * 0.68f, h * 0.46f)
         }
         drawPath(path = shackle, color = tint, style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuStarIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(
+            width = 1.8.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outerR = size.minDimension * 0.38f
+        val innerR = outerR * 0.45f
+        val path = Path()
+        for (i in 0 until 10) {
+            val angleDeg = -90.0 + i * 36.0
+            val rad = angleDeg * PI / 180.0
+            val r = if (i % 2 == 0) outerR else innerR
+            val x = cx + cos(rad).toFloat() * r
+            val y = cy + sin(rad).toFloat() * r
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path = path, color = tint, style = stroke)
     }
 }

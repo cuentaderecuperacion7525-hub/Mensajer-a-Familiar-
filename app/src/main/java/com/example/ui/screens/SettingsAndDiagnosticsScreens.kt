@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -55,10 +56,12 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -151,7 +154,9 @@ fun SettingsScreen(
     onOpenAdminPanel: () -> Unit = onOpenAdvanced,
     onOpenDiagnostics: () -> Unit = onOpenAdvanced,
     onOpenAbout: () -> Unit = {},
-    onOpenHelp: () -> Unit = {}
+    onOpenHelp: () -> Unit = {},
+    biometricLockEnabled: Boolean = false,
+    onToggleBiometricLock: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -334,6 +339,53 @@ fun SettingsScreen(
                     chevronTint = chevronTint,
                     testTag = "settings_font_size_row",
                     onClick = onOpenFontSize
+                )
+                SettingsInsetDivider(color = dividerColor)
+                val toggleBiometricWithCheck: (Boolean) -> Unit = { wantEnable ->
+                    if (!wantEnable) {
+                        onToggleBiometricLock(false)
+                    } else {
+                        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        } else {
+                            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        }
+                        val status = BiometricManager.from(context).canAuthenticate(authenticators)
+                        if (status == BiometricManager.BIOMETRIC_SUCCESS) {
+                            onToggleBiometricLock(true)
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Configura huella, rostro o PIN en el teléfono para activar el bloqueo biométrico."
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsFlatRow(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    title = "Bloqueo biométrico",
+                    titleColor = inkPrimary,
+                    trailingContent = {
+                        Switch(
+                            checked = biometricLockEnabled,
+                            onCheckedChange = toggleBiometricWithCheck,
+                            modifier = Modifier.testTag("settings_biometric_lock_switch")
+                        )
+                    },
+                    showChevron = false,
+                    chevronTint = chevronTint,
+                    testTag = "settings_biometric_lock_row",
+                    onClick = { toggleBiometricWithCheck(!biometricLockEnabled) }
                 )
 
                 // Section: APLICACIÓN
@@ -726,10 +778,12 @@ private fun FourPointSparkleOutlineIcon(
 fun NotificationSettingsScreen(
     notificationsEnabled: Boolean,
     realtimeBackgroundEnabled: Boolean = false,
+    hideLockscreenContent: Boolean = false,
     snackbarMessage: String?,
     onClearSnackbar: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onToggleRealtimeBackground: (Boolean) -> Unit = {},
+    onToggleHideLockscreenContent: (Boolean) -> Unit = {},
     onSendTestNotification: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -1021,6 +1075,51 @@ fun NotificationSettingsScreen(
                             enabled = notificationsEnabled,
                             onCheckedChange = onToggleRealtimeBackground,
                             modifier = Modifier.testTag("notifications_realtime_bg_switch")
+                        )
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = notificationsEnabled) {
+                                onToggleHideLockscreenContent(!hideLockscreenContent)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VisibilityOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ocultar contenido en pantalla bloqueada",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Muestra solo \"Nuevo mensaje privado\" cuando el teléfono está bloqueado.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = hideLockscreenContent && notificationsEnabled,
+                            enabled = notificationsEnabled,
+                            onCheckedChange = onToggleHideLockscreenContent,
+                            modifier = Modifier.testTag("notifications_hide_lockscreen_switch")
                         )
                     }
                 }

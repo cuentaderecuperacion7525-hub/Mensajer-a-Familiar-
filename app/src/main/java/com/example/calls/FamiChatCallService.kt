@@ -39,15 +39,22 @@ class FamiChatCallService : Service() {
 
         val title = intent?.getStringExtra(EXTRA_CALL_TITLE).orEmpty()
         val isVideo = intent?.getBooleanExtra(EXTRA_IS_VIDEO, false) == true
+        val includeMediaProjection =
+            intent?.getBooleanExtra(EXTRA_INCLUDE_MEDIA_PROJECTION, false) == true
         val notification = FamiChatNotificationHelper.buildActiveCallNotification(
             context = this,
             callTitle = title,
             isVideo = isVideo
         )
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val baseType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         } else {
             0
+        }
+        val fgsType = if (includeMediaProjection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            baseType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        } else {
+            baseType
         }
         val promoted = runCatching {
             ServiceCompat.startForeground(
@@ -75,8 +82,14 @@ class FamiChatCallService : Service() {
         private const val ACTION_STOP = "com.example.calls.ACTION_STOP_CALL_SERVICE"
         private const val EXTRA_CALL_TITLE = "extra_call_title"
         private const val EXTRA_IS_VIDEO = "extra_is_video"
+        private const val EXTRA_INCLUDE_MEDIA_PROJECTION = "extra_include_media_projection"
 
-        fun start(context: Context, callTitle: String, isVideo: Boolean) {
+        fun start(
+            context: Context,
+            callTitle: String,
+            isVideo: Boolean,
+            includeMediaProjection: Boolean = false
+        ) {
             val appCtx = context.applicationContext
             val hasMicPermission = ContextCompat.checkSelfPermission(
                 appCtx,
@@ -88,10 +101,25 @@ class FamiChatCallService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_CALL_TITLE, callTitle)
                 putExtra(EXTRA_IS_VIDEO, isVideo)
+                putExtra(EXTRA_INCLUDE_MEDIA_PROJECTION, includeMediaProjection)
             }
             runCatching {
                 ContextCompat.startForegroundService(appCtx, intent)
             }
+        }
+
+        fun updateMediaProjection(
+            context: Context,
+            callTitle: String,
+            isVideo: Boolean,
+            enabled: Boolean
+        ) {
+            start(
+                context = context,
+                callTitle = callTitle,
+                isVideo = isVideo,
+                includeMediaProjection = enabled
+            )
         }
 
         fun stop(context: Context) {

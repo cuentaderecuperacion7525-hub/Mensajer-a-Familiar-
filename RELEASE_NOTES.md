@@ -1,5 +1,21 @@
 # Novedades de FamiChat
 
+## 2.9.20
+- **Contestar o rechazar llamadas desde la barra de notificaciones**: Las notificaciones de llamada entrante muestran los botones directos **Contestar** y **Rechazar** sin tener que abrir primero el chat.
+- **Privacidad de notificaciones en pantalla bloqueada**: Nuevo ajuste en Notificaciones para ocultar remitente y texto cuando el teléfono está bloqueado (muestra solo un aviso privado genérico).
+- **Compartir pantalla en videollamadas**: Botón **Pantalla** durante videollamadas para transmitir tu pantalla en tiempo real tras tu confirmación.
+- **Bloqueo biométrico en Ajustes**: Protege el acceso a la aplicación con tu huella, rostro o PIN del dispositivo al abrir o volver de segundo plano.
+- **Mensajes temporales por chat**: Configura en cada chat (Desactivado, 24 horas o 7 días) cuándo ocultar automáticamente mensajes vencidos en el dispositivo.
+- **Compartir hacia FamiChat desde otras apps**: Comparte enlaces, textos, fotos, videos o documentos desde cualquier aplicación directamente a un chat familiar.
+- **Pausa y reanudación en notas de voz**: Pausa y continúa la grabación de notas de voz antes de enviarlas, manteniendo el selector de velocidad 1x / 1.5x / 2x al reproducir.
+- **Buscador global de mensajes y Mensajes destacados**: Busca texto dentro de cualquier chat desde la pestaña Chats y guarda o consulta mensajes destacados con estrella desde el menú superior.
+
+## 2.9.19
+- Acciones rápidas directamente desde la barra de notificaciones (estilo WhatsApp / Telegram):
+  - **Responder**: Ahora puedes escribir y enviar respuestas de texto directamente desde la notificación sin abrir la aplicación; la notificación muestra tu respuesta enviada al instante.
+  - **Marcar como leído**: Marca los mensajes recibidos de ese chat como leídos en la nube y limpia la notificación en un toque.
+  - **Silenciar**: Silencia las notificaciones de ese chat al instante y cierra la notificación sin necesidad de entrar a la conversación.
+
 ## 2.9.18
 - Aislamiento total bidireccional (Opción 3) para perfiles privados:
   - Los perfiles marcados como aislados ya nunca aparecen en la pantalla pública «¿Quién eres?» de ningún dispositivo familiar.

@@ -75,8 +75,10 @@ import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -204,7 +206,8 @@ fun ChatMessageBubble(
     onCycleVoiceSpeed: () -> Unit = {},
     downloadProgress: Float? = null,
     onVideoClick: (ChatMessageEntity) -> Unit = {},
-    onDocumentClick: ((ChatMessageEntity) -> Unit)? = null
+    onDocumentClick: ((ChatMessageEntity) -> Unit)? = null,
+    isStarred: Boolean = false
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
@@ -1195,6 +1198,16 @@ fun ChatMessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (isStarred && message.type != MessageType.DELETED) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Mensaje destacado",
+                            tint = Color(0xFFEAB308),
+                            modifier = Modifier
+                                .size(12.dp)
+                                .testTag("bubble_starred_icon_${message.id}")
+                        )
+                    }
                     if (message.isEdited && message.type != MessageType.DELETED) {
                         Text(
                             text = "editado",
@@ -1408,6 +1421,7 @@ fun MessageActionsBottomSheet(
     isMine: Boolean,
     isAdmin: Boolean,
     isPinned: Boolean,
+    isStarred: Boolean = false,
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
@@ -1416,6 +1430,7 @@ fun MessageActionsBottomSheet(
     onCopy: () -> Unit,
     onEdit: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleStar: () -> Unit = {},
     onStartMultiSelect: () -> Unit,
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: () -> Unit
@@ -1484,6 +1499,17 @@ fun MessageActionsBottomSheet(
                     headlineContent = { Text(if (isPinned) "Desfijar mensaje" else "Fijar mensaje arriba") },
                     leadingContent = { Icon(Icons.Filled.PushPin, contentDescription = null) },
                     modifier = Modifier.clickable { onTogglePin(); onDismiss() }.testTag("action_pin")
+                )
+                ListItem(
+                    headlineContent = { Text(if (isStarred) "Quitar de destacados" else "Destacar mensaje") },
+                    leadingContent = {
+                        Icon(
+                            imageVector = if (isStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            contentDescription = null,
+                            tint = if (isStarred) Color(0xFFEAB308) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    modifier = Modifier.clickable { onToggleStar(); onDismiss() }.testTag("message_action_star")
                 )
             }
             ListItem(

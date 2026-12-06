@@ -77,6 +77,8 @@ class PreferencesManager(private val context: Context) {
         private const val BOOT_SESSION_KEY_BLOCKED_MAP_JSON = "blocked_members_map_json"
         private const val BOOT_SESSION_KEY_NOTIF_ENABLED = "notifications_enabled"
         private const val BOOT_SESSION_KEY_MUTED_CHATS_JSON = "muted_chat_ids_json"
+        private const val BOOT_SESSION_KEY_HIDE_LOCKSCREEN_NOTIF = "hide_lockscreen_notif_content"
+        private const val BOOT_SESSION_KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
 
         private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
         private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
@@ -116,6 +118,10 @@ class PreferencesManager(private val context: Context) {
         private val KEY_REALTIME_BACKGROUND_SERVICE = booleanPreferencesKey("realtime_background_service_enabled")
         private val KEY_FAVORITE_STATUS_MUSIC_JSON = stringPreferencesKey("favorite_status_music_json")
         private val KEY_BLOCKED_MEMBERS_MAP_JSON = stringPreferencesKey("blocked_members_map_json")
+        private val KEY_HIDE_LOCKSCREEN_NOTIF_CONTENT = booleanPreferencesKey("hide_lockscreen_notif_content")
+        private val KEY_BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
+        private val KEY_EPHEMERAL_CHAT_TTL_JSON = stringPreferencesKey("ephemeral_chat_ttl_json")
+        private val KEY_STARRED_MESSAGE_IDS_JSON = stringPreferencesKey("starred_message_ids_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
         const val MAX_PIN_ATTEMPTS = 5
@@ -549,6 +555,28 @@ class PreferencesManager(private val context: Context) {
         return com.example.data.model.JsonHelpers.decodeStringList(raw).toSet()
     }
 
+    val hideLockscreenNotifContentFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_HIDE_LOCKSCREEN_NOTIF_CONTENT] ?: false
+    }
+
+    val biometricLockEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_BIOMETRIC_LOCK_ENABLED] ?: false
+    }
+
+    val ephemeralChatTtlMapFlow: Flow<Map<String, Int>> = context.dataStore.data.map { prefs ->
+        decodeIntMap(prefs[KEY_EPHEMERAL_CHAT_TTL_JSON] ?: "{}")
+    }
+
+    val starredMessageIdsMapFlow: Flow<Map<String, Set<String>>> = context.dataStore.data.map { prefs ->
+        decodeStringSetMap(prefs[KEY_STARRED_MESSAGE_IDS_JSON] ?: "{}")
+    }
+
+    fun getHideLockscreenNotifContentSync(): Boolean =
+        bootSessionPrefs().getBoolean(BOOT_SESSION_KEY_HIDE_LOCKSCREEN_NOTIF, false)
+
+    fun getBiometricLockEnabledSync(): Boolean =
+        bootSessionPrefs().getBoolean(BOOT_SESSION_KEY_BIOMETRIC_LOCK, false)
+
     suspend fun setMemberBlocked(
         ownerMemberId: String,
         targetMemberId: String,
@@ -838,6 +866,55 @@ class PreferencesManager(private val context: Context) {
         }
     }
 
+    suspend fun setHideLockscreenNotifContent(enabled: Boolean) {
+        bootSessionPrefs().edit().putBoolean(BOOT_SESSION_KEY_HIDE_LOCKSCREEN_NOTIF, enabled).apply()
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HIDE_LOCKSCREEN_NOTIF_CONTENT] = enabled
+        }
+    }
+
+    suspend fun setBiometricLockEnabled(enabled: Boolean) {
+        bootSessionPrefs().edit().putBoolean(BOOT_SESSION_KEY_BIOMETRIC_LOCK, enabled).apply()
+        context.dataStore.edit { prefs ->
+            prefs[KEY_BIOMETRIC_LOCK_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setChatEphemeralTtlHours(chatId: String, ttlHours: Int) {
+        val cleanChatId = chatId.trim()
+        if (cleanChatId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = decodeIntMap(prefs[KEY_EPHEMERAL_CHAT_TTL_JSON] ?: "{}").toMutableMap()
+            if (ttlHours <= 0) {
+                current.remove(cleanChatId)
+            } else {
+                current[cleanChatId] = ttlHours
+            }
+            prefs[KEY_EPHEMERAL_CHAT_TTL_JSON] = encodeIntMap(current)
+        }
+    }
+
+    suspend fun toggleStarMessage(memberId: String, messageId: String): Boolean {
+        if (memberId.isBlank() || messageId.isBlank()) return false
+        var nowStarred = false
+        context.dataStore.edit { prefs ->
+            val current = decodeStringSetMap(prefs[KEY_STARRED_MESSAGE_IDS_JSON] ?: "{}")
+                .mapValues { it.value.toMutableSet() }
+                .toMutableMap()
+            val set = current.getOrPut(memberId) { mutableSetOf() }
+            if (set.contains(messageId)) {
+                set.remove(messageId)
+                if (set.isEmpty()) current.remove(memberId)
+                nowStarred = false
+            } else {
+                set.add(messageId)
+                nowStarred = true
+            }
+            prefs[KEY_STARRED_MESSAGE_IDS_JSON] = encodeStringSetMap(current)
+        }
+        return nowStarred
+    }
+
     suspend fun setChatWallpaper(chatId: String, wallpaperKey: String) {
         context.dataStore.edit { prefs ->
             val current = com.example.data.model.JsonHelpers.decodeReactions(
@@ -923,6 +1000,28 @@ class PreferencesManager(private val context: Context) {
         }
         bootSessionPrefs().edit().putString(BOOT_SESSION_KEY_MUTED_CHATS_JSON, encoded).apply()
         return nowMuted
+    }
+
+    suspend fun setChatMuted(chatId: String, muted: Boolean): Boolean {
+        val cleanChatId = chatId.trim()
+        if (cleanChatId.isBlank()) return false
+        var encoded = "[]"
+        context.dataStore.edit { prefs ->
+            val current = com.example.data.model.JsonHelpers.decodeStringList(
+                prefs[KEY_MUTED_CHAT_IDS_JSON] ?: "[]"
+            ).toMutableList()
+            if (muted) {
+                if (!current.contains(cleanChatId)) {
+                    current.add(cleanChatId)
+                }
+            } else {
+                current.removeAll { it == cleanChatId }
+            }
+            encoded = com.example.data.model.JsonHelpers.encodeStringList(current)
+            prefs[KEY_MUTED_CHAT_IDS_JSON] = encoded
+        }
+        bootSessionPrefs().edit().putString(BOOT_SESSION_KEY_MUTED_CHATS_JSON, encoded).apply()
+        return muted
     }
 
     suspend fun saveTurnConfig(url: String, username: String, credential: String) {
@@ -1024,6 +1123,24 @@ class PreferencesManager(private val context: Context) {
     private fun encodeLongMap(map: Map<String, Long>): String {
         val obj = org.json.JSONObject()
         map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeIntMap(json: String): Map<String, Int> = runCatching {
+        val obj = org.json.JSONObject(json)
+        val result = mutableMapOf<String, Int>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optInt(k, 0)
+            if (v > 0) result[k] = v
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    private fun encodeIntMap(map: Map<String, Int>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (k, v) -> if (v > 0) obj.put(k, v) }
         return obj.toString()
     }
 

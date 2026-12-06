@@ -270,6 +270,8 @@ class VoiceAudioHelper(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var recordingFile: File? = null
     private var recordingStartMs: Long = 0L
+    private var accumulatedRecordingMs: Long = 0L
+    private var isPausedState: Boolean = false
 
     private var player: MediaPlayer? = null
     private var activeRingtone: Ringtone? = null
@@ -307,6 +309,8 @@ class VoiceAudioHelper(private val context: Context) {
             mr.start()
             recorder = mr
             recordingFile = outFile
+            accumulatedRecordingMs = 0L
+            isPausedState = false
             recordingStartMs = System.currentTimeMillis()
             true
         } catch (_: Exception) {
@@ -315,7 +319,36 @@ class VoiceAudioHelper(private val context: Context) {
         }
     }
 
+    fun pauseRecording(): Boolean {
+        val mr = recorder ?: return false
+        if (isPausedState) return true
+        return try {
+            mr.pause()
+            accumulatedRecordingMs += (System.currentTimeMillis() - recordingStartMs).coerceAtLeast(0L)
+            isPausedState = true
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun resumeRecording(): Boolean {
+        val mr = recorder ?: return false
+        if (!isPausedState) return true
+        return try {
+            mr.resume()
+            recordingStartMs = System.currentTimeMillis()
+            isPausedState = false
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isRecordingPaused(): Boolean = isPausedState
+
     fun readNormalizedAmplitude(): Float {
+        if (isPausedState) return 0.16f
         return try {
             val maxAmp = recorder?.maxAmplitude ?: 0
             (maxAmp / 16000f).coerceIn(0.18f, 1.0f)
@@ -326,7 +359,12 @@ class VoiceAudioHelper(private val context: Context) {
 
     suspend fun stopAndEncodeToDataUri(): Pair<Int, String>? = withContext(Dispatchers.IO) {
         val file = recordingFile
-        val elapsedSec = ((System.currentTimeMillis() - recordingStartMs) / 1000L).toInt().coerceAtLeast(1)
+        val totalMs = if (isPausedState) {
+            accumulatedRecordingMs
+        } else {
+            accumulatedRecordingMs + (System.currentTimeMillis() - recordingStartMs).coerceAtLeast(0L)
+        }
+        val elapsedSec = (totalMs / 1000L).toInt().coerceAtLeast(1)
         try {
             recorder?.stop()
         } catch (_: Exception) {
@@ -337,6 +375,8 @@ class VoiceAudioHelper(private val context: Context) {
         }
         recorder = null
         recordingFile = null
+        accumulatedRecordingMs = 0L
+        isPausedState = false
 
         if (file == null || !file.exists() || file.length() <= 0L) return@withContext null
         return@withContext try {
@@ -371,6 +411,8 @@ class VoiceAudioHelper(private val context: Context) {
         recorder = null
         recordingFile?.delete()
         recordingFile = null
+        accumulatedRecordingMs = 0L
+        isPausedState = false
     }
 
     suspend fun prepareAndStartPlayback(
