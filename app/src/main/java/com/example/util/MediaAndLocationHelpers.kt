@@ -47,8 +47,8 @@ data class GpsLocationResult(
 )
 
 object ImageCompressionHelper {
-    private const val MAX_DIM_PX = 1280
-    private const val MAX_BYTES = 420 * 1024
+    private const val MAX_DIM_PX = 800
+    private const val MAX_BYTES = 250 * 1024
 
     private val byteArrayCache = object : LruCache<String, ByteArray>(36) {}
     private val bitmapCache = object : LruCache<String, Bitmap>(24) {}
