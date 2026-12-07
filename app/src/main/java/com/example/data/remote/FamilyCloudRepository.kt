@@ -808,18 +808,33 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
     suspend fun updateMemberProfileDetails(
         familyId: String,
         memberId: String,
-        fields: Map<String, Any>
+        fields: Map<String, Any>,
+        callerUid: String? = null
     ): Result<Unit> {
         val docRef = familyRef(familyId).collection("members").document(memberId)
+        val payload = fields.toMutableMap().apply {
+            this["updatedAt"] = FieldValue.serverTimestamp()
+        }
         return try {
-            val payload = fields.toMutableMap().apply {
-                this["updatedAt"] = FieldValue.serverTimestamp()
-            }
             docRef.update(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val fsErr = e.unwrapFirestoreException()
+            val uidToSync = callerUid?.takeIf { it.isNotBlank() }
+            if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !uidToSync.isNullOrBlank()) {
+                val healed = runCatching {
+                    docRef.update(
+                        mapOf(
+                            "memberUids" to FieldValue.arrayUnion(uidToSync),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    docRef.update(payload).await()
+                }
+                if (healed.isSuccess) return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }

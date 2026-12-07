@@ -3074,9 +3074,18 @@ class FamilyViewModel(
         viewModelScope.launch {
             prefs.setMemberShowLastSeen(memberId, showLastSeen)
             val existingPhoto = currentMember?.avatarPhotoData.orEmpty()
+            val compressedNewPhoto = if (!removePhoto && newPhotoUri != null) {
+                ImageCompressionHelper.compressAvatarToDataUri(appContext, newPhotoUri)
+            } else {
+                null
+            }
+            if (!removePhoto && newPhotoUri != null && compressedNewPhoto.isNullOrBlank()) {
+                showMessage("No se pudo procesar la foto elegida. Intenta con otra imagen.")
+                return@launch
+            }
             val resolvedPhoto = when {
                 removePhoto -> ""
-                newPhotoUri != null -> ImageCompressionHelper.compressToDataUri(appContext, newPhotoUri) ?: existingPhoto
+                compressedNewPhoto != null -> compressedNewPhoto.take(750_000)
                 else -> existingPhoto
             }
             val presenceResult = cloudRepo.updateMemberPresence(
@@ -3091,16 +3100,21 @@ class FamilyViewModel(
                 showLastSeen = showLastSeen,
                 callerUid = currentUserId
             )
+            val detailsFields = mutableMapOf<String, Any>(
+                "name" to cleanNickname,
+                "avatarColorHex" to cleanColor,
+                "bioText" to bioText.trim().take(80),
+                "avatarPhotoData" to resolvedPhoto.take(750_000),
+                "showLastSeen" to showLastSeen
+            )
+            if (currentUserId.isNotBlank()) {
+                detailsFields["linkedAuthUid"] = currentUserId.take(128)
+            }
             val detailsResult = cloudRepo.updateMemberProfileDetails(
                 familyId = famId,
                 memberId = memberId,
-                fields = mapOf(
-                    "name" to cleanNickname,
-                    "avatarColorHex" to cleanColor,
-                    "bioText" to bioText.trim().take(80),
-                    "avatarPhotoData" to resolvedPhoto.take(750_000),
-                    "showLastSeen" to showLastSeen
-                )
+                fields = detailsFields,
+                callerUid = currentUserId
             )
             if (effectiveOnline) {
                 startPresenceHeartbeat()
@@ -3108,10 +3122,34 @@ class FamilyViewModel(
                 heartbeatJob?.cancel()
                 heartbeatJob = null
             }
-            if (presenceResult.isFailure && detailsResult.isFailure) {
-                showMessage("No se pudo guardar el perfil. Verifica tu conexión.")
-            } else {
+            if (detailsResult.isSuccess) {
+                _bootstrapFallbackMembers.value?.let { (cachedFam, cachedList) ->
+                    if (cachedFam == famId) {
+                        _bootstrapFallbackMembers.value = cachedFam to cachedList.map { m ->
+                            if (m.id == memberId) {
+                                m.copy(avatarPhotoData = resolvedPhoto)
+                            } else m
+                        }
+                    }
+                }
                 showMessage("Perfil actualizado")
+            } else {
+                val rawErr = detailsResult.exceptionOrNull() ?: presenceResult.exceptionOrNull()
+                val fsErr = rawErr?.unwrapFirestoreException()
+                Log.w(
+                    "FamilyViewModel",
+                    "updateOwnProfileDetails failed (code=${fsErr?.code}): ${rawErr?.message}",
+                    rawErr
+                )
+                val userMsg = when (fsErr?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                        "No se pudo guardar el perfil por permisos. Pide al administrador liberar este perfil en Panel de Administración."
+                    FirebaseFirestoreException.Code.INVALID_ARGUMENT ->
+                        "La foto seleccionada es demasiado pesada. Intenta con otra imagen."
+                    else ->
+                        "No se pudo guardar el perfil. Verifica tu conexión."
+                }
+                showMessage(userMsg)
             }
         }
     }
@@ -3364,7 +3402,7 @@ class FamilyViewModel(
             val existing = rawMembers.value.find { it.id == id }
             val resolvedPhoto = when {
                 removePhoto -> ""
-                newPhotoUri != null -> ImageCompressionHelper.compressToDataUri(appContext, newPhotoUri)
+                newPhotoUri != null -> ImageCompressionHelper.compressAvatarToDataUri(appContext, newPhotoUri)
                     ?: existing?.avatarPhotoData.orEmpty()
                 else -> existing?.avatarPhotoData.orEmpty()
             }

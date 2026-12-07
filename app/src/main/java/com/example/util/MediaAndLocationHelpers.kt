@@ -47,8 +47,10 @@ data class GpsLocationResult(
 )
 
 object ImageCompressionHelper {
-    private const val MAX_DIM_PX = 800
-    private const val MAX_BYTES = 250 * 1024
+    private const val MAX_DIM_PX = 1280
+    private const val MAX_BYTES = 420 * 1024
+    private const val AVATAR_MAX_DIM_PX = 512
+    private const val AVATAR_MAX_BYTES = 140 * 1024
 
     private val byteArrayCache = object : LruCache<String, ByteArray>(36) {}
     private val bitmapCache = object : LruCache<String, Bitmap>(24) {}
@@ -56,7 +58,15 @@ object ImageCompressionHelper {
     private fun cacheKeyFor(mediaData: String): String =
         "${mediaData.length}_${mediaData.hashCode()}_${mediaData.takeLast(24)}"
 
-    suspend fun compressToDataUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    suspend fun compressAvatarToDataUri(context: Context, uri: Uri): String? =
+        compressToDataUri(context, uri, maxDimPx = AVATAR_MAX_DIM_PX, maxBytes = AVATAR_MAX_BYTES)
+
+    suspend fun compressToDataUri(
+        context: Context,
+        uri: Uri,
+        maxDimPx: Int = MAX_DIM_PX,
+        maxBytes: Int = MAX_BYTES
+    ): String? = withContext(Dispatchers.IO) {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use {
@@ -89,7 +99,7 @@ object ImageCompressionHelper {
 
             var sampleSize = 1
             val maxSide = max(bounds.outWidth, bounds.outHeight)
-            while (maxSide / sampleSize > MAX_DIM_PX * 2) {
+            while (maxSide / sampleSize > maxDimPx * 2) {
                 sampleSize *= 2
             }
 
@@ -109,8 +119,8 @@ object ImageCompressionHelper {
                 rawDecoded
             }
 
-            val scale = MAX_DIM_PX.toFloat() / max(oriented.width, oriented.height).coerceAtLeast(1)
-            val scaled = if (scale < 1f) {
+            val scale = maxDimPx.toFloat() / max(oriented.width, oriented.height).coerceAtLeast(1)
+            var currentBitmap = if (scale < 1f) {
                 Bitmap.createScaledBitmap(
                     oriented,
                     (oriented.width * scale).toInt().coerceAtLeast(1),
@@ -121,18 +131,35 @@ object ImageCompressionHelper {
                 oriented
             }
 
-            var quality = 82
             val baos = ByteArrayOutputStream()
-            do {
-                baos.reset()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                quality -= 10
-            } while (baos.size() > MAX_BYTES && quality >= 32)
+            var step = 0
+            while (true) {
+                var quality = 82
+                do {
+                    baos.reset()
+                    currentBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    quality -= 10
+                } while (baos.size() > maxBytes && quality >= 32)
 
-            scaled.recycle()
+                if (baos.size() <= maxBytes || step >= 4 || max(currentBitmap.width, currentBitmap.height) <= 128) {
+                    break
+                }
+                step++
+                val nextW = (currentBitmap.width * 0.72f).toInt().coerceAtLeast(64)
+                val nextH = (currentBitmap.height * 0.72f).toInt().coerceAtLeast(64)
+                val downscaled = Bitmap.createScaledBitmap(currentBitmap, nextW, nextH, true)
+                if (downscaled != currentBitmap) {
+                    currentBitmap.recycle()
+                    currentBitmap = downscaled
+                } else {
+                    break
+                }
+            }
+
+            currentBitmap.recycle()
             val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             "data:image/jpeg;base64,$encoded"
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
