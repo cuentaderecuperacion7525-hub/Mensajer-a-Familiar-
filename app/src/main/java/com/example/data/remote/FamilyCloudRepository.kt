@@ -934,7 +934,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         val txOptions = TransactionOptions.Builder().setMaxAttempts(2).build()
 
         suspend fun runClaimTx(): DeviceClaimResult {
-            val res = withTimeoutOrNull(8_000L) {
+            val res = withTimeoutOrNull(15_000L) {
                 db.runTransaction(txOptions) { tx ->
                     val snap = tx.get(docRef)
                     if (!snap.exists()) return@runTransaction DeviceClaimResult.Claimed
@@ -996,20 +996,22 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         return try {
             if (expectedDeviceId != null) {
                 val txOptions = TransactionOptions.Builder().setMaxAttempts(2).build()
-                withTimeoutOrNull(6_000L) {
+                withTimeoutOrNull(8_000L) {
                     db.runTransaction(txOptions) { tx ->
                         val snap = tx.get(docRef)
                         if (!snap.exists()) return@runTransaction null
                         val current = (snap.getString("activeDeviceId") ?: "").trim()
+                        val isAdminMember = snap.getBoolean("isAdmin") ?: false
                         if (current.isBlank() || current == expectedDeviceId) {
-                            tx.update(
-                                docRef,
-                                mapOf(
-                                    "activeDeviceId" to "",
-                                    "activeDeviceLabel" to "",
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
+                            val releaseFields = mutableMapOf<String, Any>(
+                                "activeDeviceId" to "",
+                                "activeDeviceLabel" to "",
+                                "updatedAt" to FieldValue.serverTimestamp()
                             )
+                            if (!isAdminMember) {
+                                releaseFields["linkedAuthUid"] = ""
+                            }
+                            tx.update(docRef, releaseFields)
                         }
                         null
                     }.await()

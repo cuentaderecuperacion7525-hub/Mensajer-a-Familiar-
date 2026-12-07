@@ -396,11 +396,12 @@ private fun AdminMembersList(
     ) {
         items(members, key = { it.id }) { member ->
             val hasBoundDevice = member.activeDeviceId.isNotBlank()
-            val canRelease = hasBoundDevice && member.id != currentMemberId
-            val deviceStatusLabel = if (hasBoundDevice) {
-                "En uso en: ${member.activeDeviceLabel.ifBlank { "Teléfono vinculado" }}"
-            } else {
-                "Sin dispositivo vinculado"
+            val hasLinkedAccountOnly = !hasBoundDevice && member.linkedAuthUid.isNotBlank()
+            val canRelease = (hasBoundDevice || hasLinkedAccountOnly) && member.id != currentMemberId
+            val deviceStatusLabel = when {
+                hasBoundDevice -> "En uso en: ${member.activeDeviceLabel.ifBlank { "Teléfono vinculado" }}"
+                hasLinkedAccountOnly -> "Cuenta vinculada (sin teléfono)"
+                else -> "Sin dispositivo vinculado"
             }
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -595,7 +596,11 @@ private fun AdminMembersList(
     }
 
     pendingReleaseMember?.let { target ->
-        val deviceLabel = target.activeDeviceLabel.ifBlank { "su dispositivo actual" }
+        val deviceLabel = if (target.activeDeviceId.isNotBlank()) {
+            target.activeDeviceLabel.ifBlank { "su dispositivo actual" }
+        } else {
+            "la cuenta vinculada anteriormente"
+        }
         AlertDialog(
             onDismissRequest = { pendingReleaseMember = null },
             icon = {

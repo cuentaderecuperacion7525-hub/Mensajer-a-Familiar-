@@ -4801,6 +4801,65 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
+  fun `admin panel allows releasing stale linked account when activeDeviceId is blank`() {
+    val admin = com.example.data.model.FamilyMemberEntity(
+      id = "m_papa",
+      name = "José Manuel",
+      roleLabel = "Administrador",
+      isAdmin = true,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "👨🏽",
+      activeDeviceId = "dev_papa",
+      activeDeviceLabel = "Pixel 8"
+    )
+    val staleSon = com.example.data.model.FamilyMemberEntity(
+      id = "m_cristian",
+      name = "Cristian",
+      roleLabel = "Hijo",
+      isAdmin = false,
+      avatarColorHex = "#1A5FD4",
+      avatarEmoji = "🧑🏽",
+      activeDeviceId = "",
+      linkedAuthUid = "uid_old_account"
+    )
+
+    val releasedIds = mutableListOf<String>()
+    composeTestRule.setContent {
+      com.example.ui.screens.AdminPanelScreen(
+        members = listOf(admin, staleSon),
+        chats = emptyList(),
+        currentMemberId = admin.id,
+        familyName = "Familia Martínez",
+        inviteCode = "FAM123",
+        currentMasterPin = "7525",
+        currentSwitchPin = "2580",
+        currentUpdateRepo = "",
+        onBack = {},
+        onSaveMember = { _, _, _, _, _, _, _, _, _, _ -> },
+        onDeleteMember = {},
+        onSaveGroup = { _, _, _, _, _ -> },
+        onDeleteGroup = {},
+        onUpdateMasterPin = {},
+        onUpdateSwitchPin = {},
+        onUpdateRepoSlug = {},
+        onChangeFamilySpace = {},
+        onReleaseMemberDevice = { releasedIds.add(it) }
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("member_device_status_m_cristian").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cuenta vinculada (sin teléfono)").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("release_member_device_m_cristian").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("confirm_release_device_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("m_cristian"), releasedIds)
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
   fun `fcm messaging service posts background message notification immediately even without foreground service`() = kotlinx.coroutines.test.runTest {
     val context = ApplicationProvider.getApplicationContext<android.app.Application>()
     org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)

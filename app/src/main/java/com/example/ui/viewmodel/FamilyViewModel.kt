@@ -254,6 +254,8 @@ class FamilyViewModel(
     private val currentDeviceLabel: String = prefs.currentDeviceLabel()
     private val recentLocalClaimTimestamps = mutableMapOf<String, Long>()
     private val silentMigrationAttemptedKeys = mutableSetOf<String>()
+    private val deviceClaimRetryCounts = mutableMapOf<String, Int>()
+    private val _deviceClaimRetryTick = MutableStateFlow(0)
 
     private val voiceAudio = VoiceAudioHelper(appContext)
     val webRtcCallManager = WebRtcCallManager(appContext)
@@ -1768,7 +1770,7 @@ class FamilyViewModel(
 
         // Single-device session guard & silent upgrade migration for already-signed-in phones
         viewModelScope.launch {
-            combine(_activeFamilyId, _activeMemberId, rawMembers) { famId, meId, membersList ->
+            combine(_activeFamilyId, _activeMemberId, rawMembers, _deviceClaimRetryTick) { famId, meId, membersList, _ ->
                 Triple(famId, meId, membersList)
             }.collect { (famId, meId, membersList) ->
                 if (famId.isNullOrBlank() || meId.isNullOrBlank()) return@collect
@@ -1795,9 +1797,11 @@ class FamilyViewModel(
                                     when (claimOutcome) {
                                         is DeviceClaimResult.Claimed -> {
                                             recentLocalClaimTimestamps[key] = System.currentTimeMillis()
+                                            deviceClaimRetryCounts.remove(key)
                                             prefs.setDeviceBoundLocally(famId, meId, true)
                                         }
                                         is DeviceClaimResult.Occupied -> {
+                                            deviceClaimRetryCounts.remove(key)
                                             forceLocalLogoutToSelector(
                                                 famId = famId,
                                                 memberId = meId,
@@ -1806,6 +1810,12 @@ class FamilyViewModel(
                                         }
                                         null -> {
                                             silentMigrationAttemptedKeys.remove(key)
+                                            val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
+                                            deviceClaimRetryCounts[key] = attempts
+                                            if (attempts <= 3) {
+                                                delay(5_000L * attempts)
+                                                _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                            }
                                         }
                                     }
                                 }
@@ -1831,14 +1841,22 @@ class FamilyViewModel(
                                     ).getOrNull()
                                     if (claimOutcome is DeviceClaimResult.Claimed) {
                                         recentLocalClaimTimestamps[key] = System.currentTimeMillis()
+                                        deviceClaimRetryCounts.remove(key)
                                         prefs.setDeviceBoundLocally(famId, meId, true)
                                     } else if (claimOutcome == null) {
                                         silentMigrationAttemptedKeys.remove(key)
+                                        val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
+                                        deviceClaimRetryCounts[key] = attempts
+                                        if (attempts <= 3) {
+                                            delay(5_000L * attempts)
+                                            _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                        }
                                     }
                                 }
                             }
                         }
                         else -> {
+                            deviceClaimRetryCounts.remove(key)
                             prefs.setDeviceBoundLocally(famId, meId, true)
                         }
                     }
@@ -2333,6 +2351,14 @@ class FamilyViewModel(
             }
             val famId = _activeFamilyId.value
             val memberId = _activeMemberId.value
+            if (famId != null && memberId != null) {
+                val key = "$famId::$memberId"
+                if (!prefs.isDeviceBoundLocally(famId, memberId)) {
+                    silentMigrationAttemptedKeys.remove(key)
+                    deviceClaimRetryCounts.remove(key)
+                    _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                }
+            }
             if (memberId != null && isShowLastSeenEnabledFor(memberId)) {
                 startPresenceHeartbeat()
             }
@@ -2584,7 +2610,14 @@ class FamilyViewModel(
             }
             if (claimOutcome is DeviceClaimResult.Claimed) {
                 recentLocalClaimTimestamps[claimKey] = System.currentTimeMillis()
+                deviceClaimRetryCounts.remove(claimKey)
                 prefs.setDeviceBoundLocally(famId, memberId, true)
+            } else {
+                silentMigrationAttemptedKeys.remove(claimKey)
+                viewModelScope.launch {
+                    delay(4_000L)
+                    _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                }
             }
 
             cloudRepo.syncSingleMemberUid(famId, memberId, currentUserId)

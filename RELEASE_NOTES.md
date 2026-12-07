@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.22
+- **Vinculación automática de teléfonos familiares**: Reintento automático y más tiempo de espera al registrar el dispositivo de cada familiar para evitar que queden marcados como *Sin dispositivo vinculado*.
+- **Liberación limpia de cuentas**: Al cambiar de perfil se limpia el enlace previo de cuenta en perfiles no administradores, y en el *Panel de Administración → Miembros* ahora puedes ver y liberar cuentas vinculadas sin teléfono para desbloquear cambios de foto o perfil al instante.
+
 ## 2.9.21
 - **Corrección al guardar foto de perfil**: Optimización automática de avatares a un tamaño ligero (hasta 512 px y ~140 KB) para subir fotos de perfil sin errores incluso con datos móviles lentos o imágenes de alta resolución.
 - **Sincronización y mensajes claros en Mi perfil**: Reparación automática de permisos de cuenta al actualizar el perfil e indicación exacta si ocurre un problema de permisos o imagen inválida.
