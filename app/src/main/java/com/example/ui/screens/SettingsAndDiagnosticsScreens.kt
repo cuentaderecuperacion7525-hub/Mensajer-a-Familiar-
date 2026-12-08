@@ -817,12 +817,14 @@ fun NotificationSettingsScreen(
 
     val openBatteryOptimizationSettings = {
         val primaryIntent = BatteryOptimizationHelper.buildBestBatteryIntent(context)
+        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
         val launched = runCatching {
             batterySettingsLauncher.launch(primaryIntent)
             true
         }.getOrDefault(false)
         if (!launched) {
             runCatching {
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                 batterySettingsLauncher.launch(
                     BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
                 )
@@ -863,6 +865,7 @@ fun NotificationSettingsScreen(
     val activateNotifications = {
         if (!systemNotifGranted) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 openSystemNotificationSettings(context)
@@ -1196,6 +1199,7 @@ fun NotificationSettingsScreen(
                             OutlinedButton(
                                 onClick = {
                                     runCatching {
+                                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                         batterySettingsLauncher.launch(
                                             BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
                                         )
@@ -1574,12 +1578,14 @@ fun AdminDiagnosticsScreen(
                             OutlinedButton(
                                 onClick = {
                                     val intent = BatteryOptimizationHelper.buildBestBatteryIntent(context)
+                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                     val opened = runCatching {
                                         diagBatteryLauncher.launch(intent)
                                         true
                                     }.getOrDefault(false)
                                     if (!opened) {
                                         runCatching {
+                                            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                             diagBatteryLauncher.launch(
                                                 BatteryOptimizationHelper.buildAppDetailsSettingsIntent(context)
                                             )
@@ -2325,6 +2331,7 @@ private fun openSystemNotificationSettings(context: Context) {
         )
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
     runCatching { context.startActivity(intent) }
 }
 

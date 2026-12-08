@@ -237,6 +237,7 @@ fun MyProfileScreen(
                 val uri = CameraCaptureHelper.createTempPhotoUri(context)
                 if (uri != null) {
                     pendingCameraPhotoUri = uri
+                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                     takePictureLauncher.launch(uri)
                 }
             }
@@ -250,9 +251,11 @@ fun MyProfileScreen(
             val uri = CameraCaptureHelper.createTempPhotoUri(context)
             if (uri != null) {
                 pendingCameraPhotoUri = uri
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                 takePictureLauncher.launch(uri)
             }
         } else {
+            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -474,6 +477,7 @@ fun MyProfileScreen(
                                 },
                                 onClick = {
                                     showPhotoMenu = false
+                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )

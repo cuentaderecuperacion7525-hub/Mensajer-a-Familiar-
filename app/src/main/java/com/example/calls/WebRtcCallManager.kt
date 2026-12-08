@@ -75,6 +75,9 @@ class WebRtcCallManager(
     private var screenSurfaceTextureHelper: SurfaceTextureHelper? = null
     private var screenVideoSource: VideoSource? = null
     private var screenVideoTrack: VideoTrack? = null
+    private var activeCameraWidth: Int = 640
+    private var activeCameraHeight: Int = 480
+    private var activeCameraFps: Int = 24
 
     private var boundLocalRenderer: SurfaceViewRenderer? = null
     private var boundRemoteRenderer: SurfaceViewRenderer? = null
@@ -730,10 +733,16 @@ class WebRtcCallManager(
 
                         runCatching {
                             capturer.startCapture(profile.width, profile.height, maxSupportedFps)
+                            activeCameraWidth = profile.width
+                            activeCameraHeight = profile.height
+                            activeCameraFps = maxSupportedFps
                             _isCameraStreaming.value = true
                         }.onFailure {
                             runCatching {
                                 capturer.startCapture(640, 480, 24)
+                                activeCameraWidth = 640
+                                activeCameraHeight = 480
+                                activeCameraFps = 24
                                 _isCameraStreaming.value = true
                             }
                         }
@@ -1112,7 +1121,11 @@ class WebRtcCallManager(
                 runCatching { videoSender?.setTrack(camTrack, false) }
             }
             if (currentIsVideoCall) {
-                runCatching { videoCapturer?.startCapture(640, 480, 24) }
+                runCatching {
+                    videoCapturer?.startCapture(activeCameraWidth, activeCameraHeight, activeCameraFps)
+                }.onFailure {
+                    runCatching { videoCapturer?.startCapture(640, 480, 24) }
+                }
             }
             mainHandler.post {
                 val renderer = boundLocalRenderer
@@ -1173,6 +1186,7 @@ class WebRtcCallManager(
     fun unbindLocalVideoRenderer(renderer: SurfaceViewRenderer) {
         mainHandler.post {
             runCatching { localVideoTrack?.removeSink(renderer) }
+            runCatching { screenVideoTrack?.removeSink(renderer) }
             if (boundLocalRenderer === renderer) {
                 boundLocalRenderer = null
             }

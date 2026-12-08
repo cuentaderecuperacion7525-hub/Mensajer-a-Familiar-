@@ -265,9 +265,7 @@ fun ChatRoomScreen(
     onGoToHomePanel: () -> Unit,
     onSwitchProfile: () -> Unit,
     ephemeralTtlHours: Int = 0,
-    starredMessageIds: Set<String> = emptySet(),
-    onSetEphemeralTtlHours: (Int) -> Unit = {},
-    onToggleStarMessage: (String) -> Unit = {}
+    onSetEphemeralTtlHours: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -373,6 +371,7 @@ fun ChatRoomScreen(
                 val uri = CameraCaptureHelper.createTempPhotoUri(context)
                 if (uri != null) {
                     pendingCameraUri = uri
+                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                     cameraCaptureLauncher.launch(uri)
                 }
             } else {
@@ -1088,8 +1087,7 @@ fun ChatRoomScreen(
                                             viewerVideoFile = readyFile
                                         }
                                     },
-                                    onDocumentClick = onOpenDocument,
-                                    isStarred = starredMessageIds.contains(msg.id)
+                                    onDocumentClick = onOpenDocument
                                 )
                             }
                         }
@@ -1540,9 +1538,11 @@ fun ChatRoomScreen(
                                                         val uri = CameraCaptureHelper.createTempPhotoUri(context)
                                                         if (uri != null) {
                                                             pendingCameraUri = uri
+                                                            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                             cameraCaptureLauncher.launch(uri)
                                                         }
                                                     } else {
+                                                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                                     }
                                                 },
@@ -1553,6 +1553,7 @@ fun ChatRoomScreen(
                                                 leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
                                                 onClick = {
                                                     showAttachmentMenu = false
+                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                     photoPickerLauncher.launch(
                                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                     )
@@ -1564,6 +1565,7 @@ fun ChatRoomScreen(
                                                 leadingIcon = { Icon(Icons.Filled.Movie, contentDescription = null) },
                                                 onClick = {
                                                     showAttachmentMenu = false
+                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                     videoPickerLauncher.launch(
                                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                                                     )
@@ -1575,6 +1577,7 @@ fun ChatRoomScreen(
                                                 leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
                                                 onClick = {
                                                     showAttachmentMenu = false
+                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                     documentPickerLauncher.launch(arrayOf("*/*"))
                                                 },
                                                 modifier = Modifier.testTag("attach_document")
@@ -1593,6 +1596,7 @@ fun ChatRoomScreen(
                                                     if (hasFine || hasCoarse) {
                                                         showLocationDialog = true
                                                     } else {
+                                                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                         locationPermissionLauncher.launch(
                                                             arrayOf(
                                                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -1624,9 +1628,11 @@ fun ChatRoomScreen(
                                                 val uri = CameraCaptureHelper.createTempPhotoUri(context)
                                                 if (uri != null) {
                                                     pendingCameraUri = uri
+                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                     cameraCaptureLauncher.launch(uri)
                                                 }
                                             } else {
+                                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                             }
                                         },
@@ -1679,7 +1685,10 @@ fun ChatRoomScreen(
                                                 context, Manifest.permission.RECORD_AUDIO
                                             ) == PackageManager.PERMISSION_GRANTED
                                             if (granted) onStartVoiceRecording()
-                                            else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            else {
+                                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
                                         }
                                         IconButton(
                                             onClick = startHandsFreeMic,
@@ -1999,7 +2008,6 @@ fun ChatRoomScreen(
             isMine = target.senderId == activeMember.id,
             isAdmin = activeMember.isAdmin,
             isPinned = chatUi.chat.pinnedMessageId == target.id,
-            isStarred = starredMessageIds.contains(target.id),
             onDismiss = { actionTargetMessage = null },
             onReact = { emoji -> onToggleReaction(target.id, emoji) },
             onReply = {
@@ -2019,7 +2027,6 @@ fun ChatRoomScreen(
                 inputTextValue = TextFieldValue(editableText, TextRange(editableText.length))
             },
             onTogglePin = { onTogglePin(target.id) },
-            onToggleStar = { onToggleStarMessage(target.id) },
             onStartMultiSelect = {
                 if (!selectedIds.contains(target.id)) selectedIds.add(target.id)
             },
@@ -2179,27 +2186,56 @@ fun ChatRoomScreen(
     }
 
     if (showBatchDeleteDialog) {
+        val selectedTargets = selectedIds.mapNotNull { messageMap[it] }
+        val hasNonDeletedSelected = selectedTargets.any { it.type != MessageType.DELETED }
+        val canDeleteForEveryoneSelected = selectedTargets.isNotEmpty() &&
+            hasNonDeletedSelected &&
+            (activeMember.isAdmin || selectedTargets.all { it.senderId == activeMember.id })
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
             title = { Text("Eliminar ${selectedIds.size} mensaje(s)") },
-            text = { Text("¿Cómo deseas eliminar los mensajes seleccionados?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteForEveryone(selectedIds.toList())
-                        selectedIds.clear()
-                        showBatchDeleteDialog = false
+            text = {
+                Text(
+                    if (canDeleteForEveryoneSelected) {
+                        "¿Cómo deseas eliminar los mensajes seleccionados?"
+                    } else {
+                        "Puedes eliminar estos mensajes solo para ti. Solo el autor o un administrador pueden eliminar mensajes de otros para todos."
                     }
-                ) { Text("Eliminar para todos", color = MaterialTheme.colorScheme.error) }
+                )
+            },
+            confirmButton = {
+                if (canDeleteForEveryoneSelected) {
+                    TextButton(
+                        onClick = {
+                            onDeleteForEveryone(selectedIds.toList())
+                            selectedIds.clear()
+                            showBatchDeleteDialog = false
+                        }
+                    ) { Text("Eliminar para todos", color = MaterialTheme.colorScheme.error) }
+                } else {
+                    TextButton(
+                        onClick = {
+                            onDeleteForMe(selectedIds.toList())
+                            selectedIds.clear()
+                            showBatchDeleteDialog = false
+                        }
+                    ) { Text("Eliminar para mí", color = MaterialTheme.colorScheme.error) }
+                }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteForMe(selectedIds.toList())
-                        selectedIds.clear()
-                        showBatchDeleteDialog = false
+                if (canDeleteForEveryoneSelected) {
+                    TextButton(
+                        onClick = {
+                            onDeleteForMe(selectedIds.toList())
+                            selectedIds.clear()
+                            showBatchDeleteDialog = false
+                        }
+                    ) { Text("Eliminar para mí") }
+                } else {
+                    TextButton(onClick = { showBatchDeleteDialog = false }) {
+                        Text("Cancelar")
                     }
-                ) { Text("Eliminar para mí") }
+                }
             }
         )
     }

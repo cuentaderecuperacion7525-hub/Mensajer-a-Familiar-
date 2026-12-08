@@ -82,12 +82,15 @@ fun FamilyBoardTab(
     onAddEvent: (title: String, date: String, time: String, desc: String, memberId: String, colorHex: String) -> Unit,
     onDeleteEvent: (String) -> Unit,
     onSaveNote: (id: String?, title: String, content: String, colorHex: String, isPinned: Boolean) -> Unit,
-    onDeleteNote: (String) -> Unit
+    onDeleteNote: (String) -> Unit,
+    currentAuthUid: String = ""
 ) {
     var boardSection by remember { mutableIntStateOf(0) }
     var showAddShopping by remember { mutableStateOf(false) }
     var showAddEvent by remember { mutableStateOf(false) }
     var showAddNote by remember { mutableStateOf(false) }
+    var pendingDeleteLabel by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -121,28 +124,79 @@ fun FamilyBoardTab(
 
         when (boardSection) {
             0 -> ShoppingBoardSection(
+                activeMember = activeMember,
+                currentAuthUid = currentAuthUid,
                 items = shoppingItems,
                 onAddClick = { showAddShopping = true },
                 onToggle = onToggleShoppingItem,
-                onDelete = onDeleteShoppingItem,
+                onDelete = { item ->
+                    if (item.isChecked) {
+                        onDeleteShoppingItem(item.id)
+                    } else {
+                        pendingDeleteLabel = "¿Eliminar \"${item.name}\" de la lista de compras?"
+                        pendingDeleteAction = { onDeleteShoppingItem(item.id) }
+                    }
+                },
                 onClearChecked = onClearCheckedShopping
             )
             1 -> EventsBoardSection(
+                activeMember = activeMember,
+                currentAuthUid = currentAuthUid,
                 events = events,
                 members = members,
                 onAddClick = { showAddEvent = true },
-                onDelete = onDeleteEvent
+                onDelete = { event ->
+                    pendingDeleteLabel = "¿Eliminar el evento \"${event.title}\"?"
+                    pendingDeleteAction = { onDeleteEvent(event.id) }
+                }
             )
             2 -> NotesBoardSection(
+                activeMember = activeMember,
+                currentAuthUid = currentAuthUid,
                 notes = notes,
                 members = members,
                 onAddClick = { showAddNote = true },
                 onTogglePin = { note ->
                     onSaveNote(note.id, note.title, note.content, note.colorHex, !note.isPinned)
                 },
-                onDelete = onDeleteNote
+                onDelete = { note ->
+                    pendingDeleteLabel = "¿Eliminar el aviso \"${note.title}\"?"
+                    pendingDeleteAction = { onDeleteNote(note.id) }
+                }
             )
         }
+    }
+
+    if (pendingDeleteLabel != null && pendingDeleteAction != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingDeleteLabel = null
+                pendingDeleteAction = null
+            },
+            title = { Text("Confirmar eliminación") },
+            text = { Text(pendingDeleteLabel.orEmpty()) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteAction?.invoke()
+                        pendingDeleteLabel = null
+                        pendingDeleteAction = null
+                    }
+                ) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteLabel = null
+                        pendingDeleteAction = null
+                    }
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 
     if (showAddShopping) {
@@ -367,10 +421,12 @@ fun FamilyBoardTab(
 
 @Composable
 private fun ShoppingBoardSection(
+    activeMember: FamilyMemberEntity,
+    currentAuthUid: String,
     items: List<ShoppingItemEntity>,
     onAddClick: () -> Unit,
     onToggle: (ShoppingItemEntity) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (ShoppingItemEntity) -> Unit,
     onClearChecked: () -> Unit
 ) {
     val hasChecked = items.any { it.isChecked }
@@ -405,6 +461,10 @@ private fun ShoppingBoardSection(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(items, key = { it.id }) { item ->
+                val canDelete = activeMember.isAdmin ||
+                    item.isChecked ||
+                    (currentAuthUid.isNotBlank() && item.authorUid == currentAuthUid) ||
+                    (currentAuthUid.isBlank() && item.addedById == activeMember.id)
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(
@@ -439,12 +499,14 @@ private fun ShoppingBoardSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { onDelete(item.id) }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Eliminar producto",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        if (canDelete) {
+                            IconButton(onClick = { onDelete(item) }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Eliminar producto",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -455,10 +517,12 @@ private fun ShoppingBoardSection(
 
 @Composable
 private fun EventsBoardSection(
+    activeMember: FamilyMemberEntity,
+    currentAuthUid: String,
     events: List<FamilyEventEntity>,
     members: List<FamilyMemberEntity>,
     onAddClick: () -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (FamilyEventEntity) -> Unit
 ) {
     val membersMap = remember(members) { members.associateBy { it.id } }
     Column(modifier = Modifier.fillMaxSize()) {
@@ -519,8 +583,10 @@ private fun EventsBoardSection(
                                 )
                             }
                         }
-                        IconButton(onClick = { onDelete(event.id) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar evento")
+                        if (activeMember.isAdmin || (currentAuthUid.isNotBlank() && event.authorUid == currentAuthUid)) {
+                            IconButton(onClick = { onDelete(event) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Eliminar evento")
+                            }
                         }
                     }
                 }
@@ -531,11 +597,13 @@ private fun EventsBoardSection(
 
 @Composable
 private fun NotesBoardSection(
+    activeMember: FamilyMemberEntity,
+    currentAuthUid: String,
     notes: List<FamilyNoteEntity>,
     members: List<FamilyMemberEntity>,
     onAddClick: () -> Unit,
     onTogglePin: (FamilyNoteEntity) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (FamilyNoteEntity) -> Unit
 ) {
     val membersMap = remember(members) { members.associateBy { it.id } }
     Column(modifier = Modifier.fillMaxSize()) {
@@ -557,6 +625,9 @@ private fun NotesBoardSection(
             items(notes, key = { it.id }) { note ->
                 val bg = parseHexColor(note.colorHex, Color(0xFFFFF4CC))
                 val author = membersMap[note.authorId]
+                val canDeleteNote = activeMember.isAdmin ||
+                    (currentAuthUid.isNotBlank() && note.authorUid == currentAuthUid) ||
+                    (currentAuthUid.isBlank() && note.authorId == activeMember.id)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = bg,
@@ -582,12 +653,14 @@ private fun NotesBoardSection(
                                     tint = if (note.isPinned) Color(0xFF1A73E8) else Color(0xFF6B7280)
                                 )
                             }
-                            IconButton(onClick = { onDelete(note.id) }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Eliminar aviso",
-                                    tint = Color(0xFF4B5563)
-                                )
+                            if (canDeleteNote) {
+                                IconButton(onClick = { onDelete(note) }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "Eliminar aviso",
+                                        tint = Color(0xFF4B5563)
+                                    )
+                                }
                             }
                         }
                         Text(

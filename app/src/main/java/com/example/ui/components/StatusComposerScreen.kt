@@ -398,6 +398,7 @@ fun StatusComposerScreen(
                     val uri = CameraCaptureHelper.createTempVideoUri(context)
                     if (uri != null) {
                         pendingCameraVideoUri = uri
+                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                         captureVideoLauncher.launch(uri)
                     } else {
                         appendMediaOnReturn = false
@@ -406,6 +407,7 @@ fun StatusComposerScreen(
                     val uri = CameraCaptureHelper.createTempPhotoUri(context)
                     if (uri != null) {
                         pendingCameraPhotoUri = uri
+                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                         takePictureLauncher.launch(uri)
                     } else {
                         appendMediaOnReturn = false
@@ -438,6 +440,7 @@ fun StatusComposerScreen(
             val uri = CameraCaptureHelper.createTempPhotoUri(context)
             if (uri != null) {
                 pendingCameraPhotoUri = uri
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                 takePictureLauncher.launch(uri)
             } else {
                 appendMediaOnReturn = false
@@ -446,6 +449,7 @@ fun StatusComposerScreen(
             val activity = context as? Activity
             hadCameraRationaleBeforeRequest = activity != null &&
                 ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -460,6 +464,7 @@ fun StatusComposerScreen(
             val uri = CameraCaptureHelper.createTempVideoUri(context)
             if (uri != null) {
                 pendingCameraVideoUri = uri
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                 captureVideoLauncher.launch(uri)
             } else {
                 appendMediaOnReturn = false
@@ -468,6 +473,7 @@ fun StatusComposerScreen(
             val activity = context as? Activity
             hadCameraRationaleBeforeRequest = activity != null &&
                 ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -620,13 +626,19 @@ fun StatusComposerScreen(
                         appendMediaOnReturn = true
                         when {
                             isVideo && fromCamera -> launchSystemVideoCamera()
-                            isVideo && !fromCamera -> videoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
+                            isVideo && !fromCamera -> {
+                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                                videoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            }
                             !isVideo && fromCamera -> launchSystemPhotoCamera()
-                            else -> photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            else -> {
+                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         }
                     },
                     onRequestClose = { handleBackOrClose() },
@@ -663,13 +675,19 @@ fun StatusComposerScreen(
                         appendMediaOnReturn = true
                         when {
                             isVideo && fromCamera -> launchSystemVideoCamera()
-                            isVideo && !fromCamera -> videoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
+                            isVideo && !fromCamera -> {
+                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                                videoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            }
                             !isVideo && fromCamera -> launchSystemPhotoCamera()
-                            else -> photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            else -> {
+                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         }
                     },
                     onRequestClose = { handleBackOrClose() },
@@ -691,6 +709,7 @@ fun StatusComposerScreen(
                     onCloseClick = { handleBackOrClose() },
                     onOpenPicker = {
                         appendMediaOnReturn = false
+                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                         if (isVideoGallery) {
                             videoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
@@ -762,6 +781,7 @@ fun StatusComposerScreen(
                                 inlineWarningMsg = null
                                 inlineWarningOpensSettings = false
                                 runCatching {
+                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                     context.startActivity(
                                         Intent(
                                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

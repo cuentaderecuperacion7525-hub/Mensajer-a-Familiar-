@@ -5975,7 +5975,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `preferences manager persists biometric lock, lockscreen privacy, ephemeral chat TTL, and starred messages`() = kotlinx.coroutines.test.runTest {
+  fun `preferences manager persists biometric lock, lockscreen privacy, and ephemeral chat TTL`() = kotlinx.coroutines.test.runTest {
     val app = ApplicationProvider.getApplicationContext<Context>()
     val prefs = com.example.data.local.PreferencesManager(app)
 
@@ -5997,11 +5997,6 @@ class ExampleRobolectricTest {
     assertEquals(168, prefs.ephemeralChatTtlMapFlow.first()["chat_eph_1"])
     prefs.setChatEphemeralTtlHours("chat_eph_1", 0)
     assertNull(prefs.ephemeralChatTtlMapFlow.first()["chat_eph_1"])
-
-    assertTrue(prefs.toggleStarMessage("m_jose", "msg_star_1"))
-    assertTrue(prefs.starredMessageIdsMapFlow.first()["m_jose"]?.contains("msg_star_1") == true)
-    assertFalse(prefs.toggleStarMessage("m_jose", "msg_star_1"))
-    assertFalse(prefs.starredMessageIdsMapFlow.first()["m_jose"]?.contains("msg_star_1") == true)
   }
 
   @Test
@@ -6034,6 +6029,7 @@ class ExampleRobolectricTest {
     val declineIntent = org.robolectric.Shadows.shadowOf(callActions[1].actionIntent).savedIntent
     assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_ANSWER_CALL, answerIntent.action)
     assertEquals(callId, answerIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CALL_ID))
+    assertTrue(answerIntent.getBooleanExtra(com.example.util.FamiChatNotificationHelper.EXTRA_IS_VIDEO, false))
     assertEquals(com.example.util.FamiChatNotificationHelper.ACTION_NOTIFICATION_DECLINE_CALL, declineIntent.action)
     assertEquals(callId, declineIntent.getStringExtra(com.example.util.FamiChatNotificationHelper.EXTRA_CALL_ID))
 
@@ -6091,6 +6087,31 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Dejar").assertIsDisplayed()
     composeTestRule.onNodeWithTag("call_screen_share_button").performClick()
     assertTrue(stopped)
+  }
+
+  @Test
+  fun `global message search strips status reply metadata from matching and preview`() {
+    val encoded = com.example.util.StatusReplyCodec.encode(
+      payload = com.example.util.StatusReplyPayload(
+        statusId = "st_abc",
+        ownerMemberId = "m_mama",
+        ownerName = "Mamá",
+        kind = com.example.util.StatusReplyKind.TEXT,
+        snippet = "Paseo dominical"
+      ),
+      replyText = "Qué buena foto!"
+    )
+    val msg = com.example.data.model.ChatMessageEntity(
+      id = "msg_st_reply_1",
+      chatId = "chat_1",
+      senderId = "m_papa",
+      text = encoded,
+      timestamp = 1_700_000_000_000L
+    )
+    assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesGlobalSearchQuery(msg, "fstatusreply"))
+    assertFalse(com.example.ui.viewmodel.FamilyViewModel.matchesGlobalSearchQuery(msg, "Paseo"))
+    assertTrue(com.example.ui.viewmodel.FamilyViewModel.matchesGlobalSearchQuery(msg, "buena foto"))
+    assertEquals("Qué buena foto!", com.example.ui.viewmodel.FamilyViewModel.formatSearchableMessagePreview(msg))
   }
 }
 

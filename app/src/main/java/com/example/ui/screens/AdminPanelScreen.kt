@@ -76,6 +76,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -929,12 +930,24 @@ private fun MemberEditorDialog(
                 initial?.restrictedToMemberId?.isNotBlank() == true
         )
     }
-    var restrictedTargetId by remember(adminCandidates, initial?.id) {
+    var restrictedTargetId by remember(initial?.id) {
         mutableStateOf(
             initial?.restrictedToMemberId
                 ?.takeIf { savedId -> adminCandidates.any { it.id == savedId } }
                 ?: defaultAdmin?.id.orEmpty()
         )
+    }
+    val adminCandidateIds = remember(adminCandidates) { adminCandidates.map { it.id } }
+    LaunchedEffect(adminCandidateIds) {
+        if (restrictedTargetId.isNotBlank() && restrictedTargetId !in adminCandidateIds) {
+            restrictedTargetId = adminCandidates.firstOrNull {
+                it.name.contains("José", ignoreCase = true) || it.name.contains("Jose", ignoreCase = true)
+            }?.id ?: adminCandidateIds.firstOrNull().orEmpty()
+        } else if (restrictedTargetId.isBlank() && adminCandidateIds.isNotEmpty()) {
+            restrictedTargetId = adminCandidates.firstOrNull {
+                it.name.contains("José", ignoreCase = true) || it.name.contains("Jose", ignoreCase = true)
+            }?.id ?: adminCandidateIds.first()
+        }
     }
     var selectedColor by remember { mutableStateOf(initial?.avatarColorHex ?: AvatarColors.first()) }
     var selectedEmoji by remember { mutableStateOf(initial?.avatarEmoji ?: MemberEmojis.first()) }
@@ -978,6 +991,7 @@ private fun MemberEditorDialog(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedButton(
                             onClick = {
+                                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -1224,18 +1238,23 @@ private fun GroupEditorDialog(
     val eligibleMembers = remember(members) {
         members.filter { !MemberVisibilityHelper.isMemberRestricted(it) }
     }
+    val eligibleIds = remember(eligibleMembers) { eligibleMembers.map { it.id } }
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var selectedColor by remember { mutableStateOf(initial?.avatarColorHex ?: AvatarColors.first()) }
     var selectedEmoji by remember { mutableStateOf(initial?.avatarEmoji ?: GroupEmojis.first()) }
-    val selectedParticipants = remember(eligibleMembers) {
+    val selectedParticipants = remember(initial?.id) {
         mutableStateListOf<String>().apply {
-            val eligibleIds = eligibleMembers.map { it.id }.toSet()
+            val validIds = eligibleIds.toSet()
             if (initial != null) {
-                addAll(JsonHelpers.decodeStringList(initial.participantIdsJson).filter { it in eligibleIds })
+                addAll(JsonHelpers.decodeStringList(initial.participantIdsJson).filter { it in validIds })
             } else {
-                addAll(eligibleMembers.map { it.id })
+                addAll(eligibleIds)
             }
         }
+    }
+    LaunchedEffect(eligibleIds) {
+        val validIds = eligibleIds.toSet()
+        selectedParticipants.retainAll(validIds)
     }
 
     AlertDialog(

@@ -190,6 +190,7 @@ class MainActivity : FragmentActivity() {
 
     private var pendingNotifChatId by mutableStateOf<String?>(null)
     private var pendingAnswerCallId by mutableStateOf<String?>(null)
+    private var pendingAnswerCallIsVideo by mutableStateOf<Boolean?>(null)
     private var pendingExternalSharePayload by mutableStateOf<ExternalSharePayload?>(null)
     private var isBiometricUnlocked by mutableStateOf(true)
     private var biometricPromptInFlight = false
@@ -313,6 +314,7 @@ class MainActivity : FragmentActivity() {
             val callId = intent.getStringExtra(FamiChatNotificationHelper.EXTRA_CALL_ID)
             if (!callId.isNullOrBlank()) {
                 pendingAnswerCallId = callId
+                pendingAnswerCallIsVideo = intent.getBooleanExtra(FamiChatNotificationHelper.EXTRA_IS_VIDEO, false)
             }
         } else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
             val payload = parseExternalShareIntent(intent)
@@ -449,6 +451,9 @@ class MainActivity : FragmentActivity() {
             splashScreenView.remove()
         }
         super.onCreate(savedInstanceState)
+        com.example.util.SystemPromptSuppression.register {
+            suppressNextBiometricRelock = true
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             isInPictureInPictureState = isInPictureInPictureMode
         }
@@ -545,7 +550,8 @@ class MainActivity : FragmentActivity() {
                     scope.launch {
                         prefs.setThemeMode(if (isDarkTheme) AppThemeMode.LIGHT else AppThemeMode.DARK)
                     }
-                }
+                },
+                onBeforeLaunchSystemPrompt = { suppressNextBiometricRelock = true }
             ) {
                 var signedInOverride by remember { mutableStateOf<FirebaseUser?>(null) }
                 var isExplicitSignedOut by remember { mutableStateOf(false) }
@@ -665,7 +671,11 @@ class MainActivity : FragmentActivity() {
                             externalOpenChatId = pendingNotifChatId,
                             onConsumeExternalOpenChatId = { pendingNotifChatId = null },
                             externalAnswerCallId = pendingAnswerCallId,
-                            onConsumeExternalAnswerCallId = { pendingAnswerCallId = null },
+                            externalAnswerCallIsVideo = pendingAnswerCallIsVideo,
+                            onConsumeExternalAnswerCallId = {
+                                pendingAnswerCallId = null
+                                pendingAnswerCallIsVideo = null
+                            },
                             externalSharePayload = pendingExternalSharePayload,
                             onConsumeExternalSharePayload = { pendingExternalSharePayload = null },
                             onBeforeLaunchSystemPrompt = { suppressNextBiometricRelock = true },
@@ -712,6 +722,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        com.example.util.SystemPromptSuppression.register(null)
         runCatching { unregisterReceiver(pipActionReceiver) }
         super.onDestroy()
     }
@@ -768,6 +779,7 @@ fun FamiChatApp(
     externalOpenChatId: String?,
     onConsumeExternalOpenChatId: () -> Unit,
     externalAnswerCallId: String? = null,
+    externalAnswerCallIsVideo: Boolean? = null,
     onConsumeExternalAnswerCallId: () -> Unit = {},
     externalSharePayload: ExternalSharePayload? = null,
     onConsumeExternalSharePayload: () -> Unit = {},
@@ -918,8 +930,6 @@ fun FamiChatApp(
     val hideLockscreenNotifContent by vm.hideLockscreenNotifContent.collectAsStateWithLifecycle()
     val biometricLockEnabled by vm.biometricLockEnabled.collectAsStateWithLifecycle()
     val ephemeralChatTtlMap by vm.ephemeralChatTtlMap.collectAsStateWithLifecycle()
-    val starredMessageIds by vm.starredMessageIds.collectAsStateWithLifecycle()
-    val starredMessages by vm.starredMessages.collectAsStateWithLifecycle()
     val globalMessageSearchHits by vm.globalMessageSearchHits.collectAsStateWithLifecycle()
     val turnUrl by vm.turnUrl.collectAsStateWithLifecycle()
     val turnUsername by vm.turnUsername.collectAsStateWithLifecycle()
@@ -992,6 +1002,7 @@ fun FamiChatApp(
         } else {
             pendingCallType = callType
             pendingCallAction = action
+            onBeforeLaunchSystemPrompt()
             callPermissionsLauncher.launch(needed.toTypedArray())
         }
     }
@@ -1039,7 +1050,8 @@ fun FamiChatApp(
     LaunchedEffect(externalAnswerCallId, activeMember?.id) {
         val targetCallId = externalAnswerCallId ?: return@LaunchedEffect
         if (activeMember != null) {
-            val callTypeToRequest = incomingCall?.callType ?: CallType.VOICE
+            val callTypeToRequest = incomingCall?.callType
+                ?: if (externalAnswerCallIsVideo == true) CallType.VIDEO else CallType.VOICE
             runWithCallPermissions(callTypeToRequest) {
                 vm.acceptIncomingCallById(targetCallId)
             }
@@ -1253,9 +1265,8 @@ fun FamiChatApp(
                         isSwitchPinActive = switchPin.isNotBlank(),
                         favoriteMusicTracks = favoriteMusicTracks,
                         onToggleFavoriteMusicTrack = vm::toggleFavoriteMusicTrack,
-                        starredMessages = starredMessages,
                         globalSearchHits = globalMessageSearchHits,
-                        onToggleStarMessage = vm::toggleStarMessage
+                        currentAuthUid = vm.currentUserId
                     )
                 }
             }
@@ -1504,7 +1515,7 @@ fun FamiChatApp(
                                 )
                         }
                     }
-                    LaunchedEffect(chatMessages.size, member.id) {
+                    LaunchedEffect(chatId, chatMessages.size, member.id) {
                         vm.markChatMessagesAsRead(chatId)
                     }
                     val directPartnerId = if (chatUi.chat.type == ChatType.DIRECT) {
@@ -1604,9 +1615,7 @@ fun FamiChatApp(
                             }
                         },
                         ephemeralTtlHours = chatEphemeralTtl,
-                        starredMessageIds = starredMessageIds,
-                        onSetEphemeralTtlHours = { hrs -> vm.setChatEphemeralTtlHours(chatId, hrs) },
-                        onToggleStarMessage = vm::toggleStarMessage
+                        onSetEphemeralTtlHours = { hrs -> vm.setChatEphemeralTtlHours(chatId, hrs) }
                     )
                 }
             }
@@ -1753,8 +1762,8 @@ fun FamiChatApp(
         val sharePayload = externalSharePayload
         val shareMember = activeMember
         if (sharePayload != null && shareMember != null) {
-            val realShareableChats = remember(chatPreviews) {
-                chatPreviews.filter { !it.chat.id.startsWith("virtual_direct_") }
+            val shareableChats = remember(chatPreviews) {
+                chatPreviews.sortedBy { it.chat.id.startsWith("virtual_direct_") }
             }
             AlertDialog(
                 onDismissRequest = onConsumeExternalSharePayload,
@@ -1794,7 +1803,7 @@ fun FamiChatApp(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (realShareableChats.isEmpty()) {
+                        if (shareableChats.isEmpty()) {
                             Text(
                                 text = "No hay chats disponibles todavía.",
                                 style = MaterialTheme.typography.bodyMedium
@@ -1807,7 +1816,7 @@ fun FamiChatApp(
                                     .testTag("external_share_chat_list"),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(realShareableChats, key = { it.chat.id }) { chatUi ->
+                                items(shareableChats, key = { it.chat.id }) { chatUi ->
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),

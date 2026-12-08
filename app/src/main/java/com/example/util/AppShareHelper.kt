@@ -116,6 +116,7 @@ object AppShareHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+        SystemPromptSuppression.suppressNextBiometricRelock()
         context.startActivity(chooser)
     }
 }

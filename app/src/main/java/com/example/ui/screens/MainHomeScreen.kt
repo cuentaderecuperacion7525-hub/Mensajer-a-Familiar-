@@ -232,9 +232,8 @@ fun MainHomeScreen(
     isSwitchPinActive: Boolean = true,
     favoriteMusicTracks: List<StatusMusicTrack> = emptyList(),
     onToggleFavoriteMusicTrack: (StatusMusicTrack) -> Unit = {},
-    starredMessages: List<GlobalMessageSearchHit> = emptyList(),
     globalSearchHits: List<GlobalMessageSearchHit> = emptyList(),
-    onToggleStarMessage: (String) -> Unit = {}
+    currentAuthUid: String = ""
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -244,7 +243,6 @@ fun MainHomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showProfileOptionsDialog by remember { mutableStateOf(false) }
-    var showStarredMessagesDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCreateStatusDialog by remember { mutableStateOf(false) }
     var viewingStatusMemberId by remember { mutableStateOf<String?>(null) }
@@ -598,6 +596,7 @@ fun MainHomeScreen(
                                             }
                                             Button(
                                                 onClick = {
+                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -864,124 +863,6 @@ fun MainHomeScreen(
             confirmButton = {
                 TextButton(onClick = { showNewChatDialog = false }) { Text("Cerrar") }
             }
-        )
-    }
-
-    if (showStarredMessagesDialog) {
-        AlertDialog(
-            onDismissRequest = { showStarredMessagesDialog = false },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = null,
-                        tint = Color(0xFFEAB308)
-                    )
-                    Text("Mensajes destacados")
-                }
-            },
-            text = {
-                if (starredMessages.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.StarOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = "Aún no tienes mensajes destacados. Mantén presionado cualquier mensaje en un chat y elige \"Destacar mensaje\".",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                            .testTag("starred_messages_list"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(starredMessages, key = { it.message.id }) { hit ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        showStarredMessagesDialog = false
-                                        onOpenChat(hit.chatId)
-                                    }
-                                    .testTag("starred_hit_${hit.message.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "${hit.senderName} · ${hit.chatTitle}",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = TimeFormatters.formatDateTime(hit.message.timestamp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Text(
-                                            text = hit.previewText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onToggleStarMessage(hit.message.id) },
-                                        modifier = Modifier.testTag("unstar_hit_${hit.message.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Star,
-                                            contentDescription = "Quitar de destacados",
-                                            tint = Color(0xFFEAB308),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showStarredMessagesDialog = false }) { Text("Cerrar") }
-            },
-            modifier = Modifier.testTag("starred_messages_dialog")
         )
     }
 }

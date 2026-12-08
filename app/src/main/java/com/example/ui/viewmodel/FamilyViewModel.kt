@@ -779,13 +779,6 @@ class FamilyViewModel(
     val ephemeralChatTtlMap: StateFlow<Map<String, Int>> = prefs.ephemeralChatTtlMapFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val starredMessageIds: StateFlow<Set<String>> = combine(
-        prefs.starredMessageIdsMapFlow,
-        _activeMemberId
-    ) { starredMap, memberId ->
-        if (memberId.isNullOrBlank()) emptySet() else starredMap[memberId].orEmpty()
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
-
     val blockedMemberIds: StateFlow<Set<String>> = combine(
         prefs.blockedMemberIdsMapFlow,
         _activeMemberId
@@ -1227,62 +1220,6 @@ class FamilyViewModel(
                 .thenByDescending { it.isOnline }
                 .thenByDescending { it.chat.updatedAt }
         )
-    }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val starredMessages: StateFlow<List<GlobalMessageSearchHit>> = combine(
-        allMessages,
-        chatPreviews,
-        members,
-        _activeMemberId,
-        combine(
-            starredMessageIds,
-            chatClearedAtMap,
-            locallyHiddenMessageKeys,
-            ephemeralChatTtlMap
-        ) { starred, cleared, localHidden, ttlMap ->
-            Tuple5(starred, cleared, localHidden, ttlMap, Unit)
-        }
-    ) { msgs, previews, membersList, meId, extras ->
-        if (meId.isNullOrBlank() || extras.a.isEmpty()) return@combine emptyList()
-        val starred = extras.a
-        val clearedMap = extras.b
-        val localHidden = extras.c
-        val ttlMap = extras.d
-        val chatsMap = previews.associateBy { it.chat.id }
-        val membersMap = membersList.associateBy { it.id }
-        val now = System.currentTimeMillis()
-        msgs.asSequence()
-            .filter { msg ->
-                starred.contains(msg.id) &&
-                    msg.type != MessageType.DELETED &&
-                    chatsMap.containsKey(msg.chatId) &&
-                    isMessageVisibleForMember(
-                        msg = msg,
-                        memberId = meId,
-                        clearedAtMap = clearedMap,
-                        locallyHiddenKeys = localHidden,
-                        ephemeralTtlHours = ttlMap[msg.chatId] ?: 0,
-                        nowMs = now
-                    )
-            }
-            .sortedByDescending { it.timestamp }
-            .map { msg ->
-                val chatTitle = chatsMap[msg.chatId]?.displayTitle ?: "Chat"
-                val senderName = if (msg.senderId == meId) {
-                    "Tú"
-                } else {
-                    membersMap[msg.senderId]?.name ?: "Familiar"
-                }
-                GlobalMessageSearchHit(
-                    message = msg,
-                    chatId = msg.chatId,
-                    chatTitle = chatTitle,
-                    senderName = senderName,
-                    previewText = formatSearchableMessagePreview(msg)
-                )
-            }
-            .toList()
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -3068,7 +3005,6 @@ class FamilyViewModel(
     ) {
         val famId = _activeFamilyId.value ?: return
         val memberId = _activeMemberId.value ?: return
-        _pendingShowLastSeenOverride.value = memberId to showLastSeen
         val now = System.currentTimeMillis()
         val currentMember = rawMembers.value.find { it.id == memberId }
             ?: _bootstrapFallbackMembers.value?.second?.find { it.id == memberId }
@@ -3076,6 +3012,7 @@ class FamilyViewModel(
         val cleanColor = avatarColorHex.trim().takeIf { it.startsWith("#") && it.length in 4..9 }
             ?: currentMember?.avatarColorHex?.ifBlank { "#1A73E8" }
             ?: "#1A73E8"
+        val cleanBio = bioText.trim().take(80)
         val cleanStatus = statusText.trim().ifEmpty { if (showLastSeen) "En línea" else "Desconectado" }
         val finalLabel = if (showLastSeen && (cleanStatus == "Desconectado" || cleanStatus == "No se ha conectado")) {
             "En línea"
@@ -3085,27 +3022,7 @@ class FamilyViewModel(
             cleanStatus
         }
         val effectiveOnline = showLastSeen && _isAppForeground.value
-        // Also update local fallback cache immediately so reopening Mi perfil reflects saved preference right away
-        _bootstrapFallbackMembers.value?.let { (cachedFam, cachedList) ->
-            if (cachedFam == famId) {
-                _bootstrapFallbackMembers.value = cachedFam to cachedList.map { m ->
-                    if (m.id == memberId) {
-                        m.copy(
-                            name = cleanNickname,
-                            avatarColorHex = cleanColor,
-                            bioText = bioText.trim().take(80),
-                            showLastSeen = showLastSeen,
-                            isOnline = effectiveOnline,
-                            lastSeenText = finalLabel,
-                            liveStatus = if (effectiveOnline) PresenceStatus.ONLINE else PresenceStatus.LAST_SEEN,
-                            liveStatusAt = now
-                        )
-                    } else m
-                }
-            }
-        }
         viewModelScope.launch {
-            prefs.setMemberShowLastSeen(memberId, showLastSeen)
             val existingPhoto = currentMember?.avatarPhotoData.orEmpty()
             val compressedNewPhoto = if (!removePhoto && newPhotoUri != null) {
                 ImageCompressionHelper.compressAvatarToDataUri(appContext, newPhotoUri)
@@ -3121,22 +3038,10 @@ class FamilyViewModel(
                 compressedNewPhoto != null -> compressedNewPhoto.take(750_000)
                 else -> existingPhoto
             }
-            val presenceResult = cloudRepo.updateMemberPresence(
-                familyId = famId,
-                memberId = memberId,
-                isOnline = effectiveOnline,
-                lastSeenText = finalLabel,
-                liveStatus = if (effectiveOnline) PresenceStatus.ONLINE else PresenceStatus.LAST_SEEN,
-                liveChatId = null,
-                liveStatusAt = now,
-                linkedAuthUid = currentUserId,
-                showLastSeen = showLastSeen,
-                callerUid = currentUserId
-            )
             val detailsFields = mutableMapOf<String, Any>(
                 "name" to cleanNickname,
                 "avatarColorHex" to cleanColor,
-                "bioText" to bioText.trim().take(80),
+                "bioText" to cleanBio,
                 "avatarPhotoData" to resolvedPhoto.take(750_000),
                 "showLastSeen" to showLastSeen
             )
@@ -3149,25 +3054,49 @@ class FamilyViewModel(
                 fields = detailsFields,
                 callerUid = currentUserId
             )
-            if (effectiveOnline) {
-                startPresenceHeartbeat()
-            } else {
-                heartbeatJob?.cancel()
-                heartbeatJob = null
-            }
             if (detailsResult.isSuccess) {
+                _pendingShowLastSeenOverride.value = memberId to showLastSeen
+                prefs.setMemberShowLastSeen(memberId, showLastSeen)
                 _bootstrapFallbackMembers.value?.let { (cachedFam, cachedList) ->
                     if (cachedFam == famId) {
                         _bootstrapFallbackMembers.value = cachedFam to cachedList.map { m ->
                             if (m.id == memberId) {
-                                m.copy(avatarPhotoData = resolvedPhoto)
+                                m.copy(
+                                    name = cleanNickname,
+                                    avatarColorHex = cleanColor,
+                                    bioText = cleanBio,
+                                    avatarPhotoData = resolvedPhoto,
+                                    showLastSeen = showLastSeen,
+                                    isOnline = effectiveOnline,
+                                    lastSeenText = finalLabel,
+                                    liveStatus = if (effectiveOnline) PresenceStatus.ONLINE else PresenceStatus.LAST_SEEN,
+                                    liveStatusAt = now
+                                )
                             } else m
                         }
                     }
                 }
+                cloudRepo.updateMemberPresence(
+                    familyId = famId,
+                    memberId = memberId,
+                    isOnline = effectiveOnline,
+                    lastSeenText = finalLabel,
+                    liveStatus = if (effectiveOnline) PresenceStatus.ONLINE else PresenceStatus.LAST_SEEN,
+                    liveChatId = null,
+                    liveStatusAt = now,
+                    linkedAuthUid = currentUserId,
+                    showLastSeen = showLastSeen,
+                    callerUid = currentUserId
+                )
+                if (effectiveOnline) {
+                    startPresenceHeartbeat()
+                } else {
+                    heartbeatJob?.cancel()
+                    heartbeatJob = null
+                }
                 showMessage("Perfil actualizado")
             } else {
-                val rawErr = detailsResult.exceptionOrNull() ?: presenceResult.exceptionOrNull()
+                val rawErr = detailsResult.exceptionOrNull()
                 val fsErr = rawErr?.unwrapFirestoreException()
                 Log.w(
                     "FamilyViewModel",
@@ -3905,51 +3834,61 @@ class FamilyViewModel(
         }
     }
 
-    fun createOrOpenDirectChat(otherMemberId: String, openAfter: Boolean = true, onOpened: (String) -> Unit = {}) {
-        val famId = _activeFamilyId.value ?: return
-        val currentId = _activeMemberId.value ?: return
-        if (currentId == otherMemberId) return
+    private suspend fun resolveOrCreateDirectChatId(
+        famId: String,
+        currentId: String,
+        otherMemberId: String
+    ): String? {
+        if (currentId == otherMemberId) return null
         val meMember = members.value.find { it.id == currentId }
         val otherMember = members.value.find { it.id == otherMemberId }
         if (meMember != null && MemberVisibilityHelper.isMemberRestricted(meMember) &&
             otherMemberId != meMember.restrictedToMemberId.trim()
         ) {
             showMessage("Este perfil solo puede comunicarse con su administrador asignado")
-            return
+            return null
         }
         if (meMember != null && otherMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, otherMember)) {
             showMessage("Este contacto no está disponible para este perfil")
-            return
+            return null
         }
+        val existing = rawChats.value.firstOrNull { chat ->
+            chat.type == ChatType.DIRECT &&
+                JsonHelpers.decodeStringList(chat.participantIdsJson).toSet() == setOf(currentId, otherMemberId)
+        }
+        if (existing != null) return existing.id
         val uids = currentMemberUids()
+        val newId = "chat_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val createRes = cloudRepo.upsertChat(
+            familyId = famId,
+            chat = ChatThreadEntity(
+                id = newId,
+                type = ChatType.DIRECT,
+                title = "Directo",
+                avatarColorHex = otherMember?.avatarColorHex ?: "#1A73E8",
+                avatarEmoji = otherMember?.avatarEmoji ?: "💬",
+                participantIdsJson = JsonHelpers.encodeStringList(listOf(currentId, otherMemberId)),
+                updatedAt = System.currentTimeMillis(),
+                authorUid = currentUserId
+            ),
+            memberUids = uids,
+            callerUid = currentUserId,
+            isCreate = true
+        )
+        return if (createRes.isSuccess) {
+            newId
+        } else {
+            showMessage("No se pudo abrir el chat. Verifica tu conexión.")
+            null
+        }
+    }
+
+    fun createOrOpenDirectChat(otherMemberId: String, openAfter: Boolean = true, onOpened: (String) -> Unit = {}) {
+        val famId = _activeFamilyId.value ?: return
+        val currentId = _activeMemberId.value ?: return
+        if (currentId == otherMemberId) return
         viewModelScope.launch {
-            val existing = rawChats.value.firstOrNull { chat ->
-                chat.type == ChatType.DIRECT &&
-                    JsonHelpers.decodeStringList(chat.participantIdsJson).toSet() == setOf(currentId, otherMemberId)
-            }
-            val chatId = if (existing != null) {
-                existing.id
-            } else {
-                val other = members.value.find { it.id == otherMemberId }
-                val newId = "chat_${UUID.randomUUID().toString().replace("-", "").take(8)}"
-                cloudRepo.upsertChat(
-                    familyId = famId,
-                    chat = ChatThreadEntity(
-                        id = newId,
-                        type = ChatType.DIRECT,
-                        title = "Directo",
-                        avatarColorHex = other?.avatarColorHex ?: "#1A73E8",
-                        avatarEmoji = other?.avatarEmoji ?: "💬",
-                        participantIdsJson = JsonHelpers.encodeStringList(listOf(currentId, otherMemberId)),
-                        updatedAt = System.currentTimeMillis(),
-                        authorUid = currentUserId
-                    ),
-                    memberUids = uids,
-                    callerUid = currentUserId,
-                    isCreate = true
-                )
-                newId
-            }
+            val chatId = resolveOrCreateDirectChatId(famId, currentId, otherMemberId) ?: return@launch
             if (openAfter) {
                 openChat(chatId)
                 onOpened(chatId)
@@ -4538,11 +4477,14 @@ class FamilyViewModel(
         val currentId = _activeMemberId.value ?: return
         val callerIsAdmin = isCallerAuthorizedAdmin()
         viewModelScope.launch {
-            messageIds.forEach { id ->
+            var deletedCount = 0
+            var unauthorizedCount = 0
+            var failedCount = 0
+            messageIds.distinct().forEach { id ->
                 val msg = allMessages.value.find { it.id == id } ?: return@forEach
                 if (msg.senderId == currentId || callerIsAdmin) {
                     liveLocationJobs.remove(id)?.cancel()
-                    cloudRepo.updateMessageFields(
+                    val res = cloudRepo.updateMessageFields(
                         famId,
                         id,
                         mapOf(
@@ -4568,23 +4510,30 @@ class FamilyViewModel(
                             "pollQuestion" to FieldValue.delete()
                         )
                     )
-                    if (msg.type == MessageType.VIDEO) {
-                        VideoMediaHelper.deleteCachedVideoFile(appContext, id, msg.fileName)
-                    }
-                    if (msg.chunkCount > 0 || msg.type == MessageType.VIDEO || msg.type == MessageType.DOCUMENT) {
-                        cloudRepo.deleteMediaChunksForMessage(famId, id, msg.chunkCount, currentUserId)
-                    }
-                    val chat = rawChats.value.find { it.id == msg.chatId }
-                    if (chat?.pinnedMessageId == msg.id) {
-                        cloudRepo.updatePinnedMessage(famId, msg.chatId, null)
+                    if (res.isSuccess) {
+                        deletedCount++
+                        if (msg.type == MessageType.VIDEO) {
+                            VideoMediaHelper.deleteCachedVideoFile(appContext, id, msg.fileName)
+                        }
+                        if (msg.chunkCount > 0 || msg.type == MessageType.VIDEO || msg.type == MessageType.DOCUMENT) {
+                            cloudRepo.deleteMediaChunksForMessage(famId, id, msg.chunkCount, currentUserId)
+                        }
+                        val chat = rawChats.value.find { it.id == msg.chatId }
+                        if (chat?.pinnedMessageId == msg.id) {
+                            cloudRepo.updatePinnedMessage(famId, msg.chatId, null)
+                        }
+                    } else {
+                        failedCount++
                     }
                 } else {
-                    val hidden = JsonHelpers.decodeStringList(msg.hiddenForMemberIdsJson).toMutableSet()
-                    hidden.add(currentId)
-                    cloudRepo.updateMessageFields(famId, id, mapOf("hiddenForMemberIds" to hidden.toList()))
+                    unauthorizedCount++
                 }
             }
-            showMessage("Mensaje eliminado")
+            when {
+                deletedCount > 0 -> showMessage(if (deletedCount == 1) "Mensaje eliminado" else "Mensajes eliminados")
+                unauthorizedCount > 0 -> showMessage("Solo el autor o un administrador puede eliminar mensajes de otros para todos")
+                failedCount > 0 -> showMessage("No se pudo eliminar el mensaje. Verifica tu conexión.")
+            }
         }
     }
 
@@ -5473,9 +5422,22 @@ class FamilyViewModel(
         }
     }
 
+    private fun showBoardDeleteFailure(error: Throwable?) {
+        val fsErr = error?.unwrapFirestoreException()
+        val msg = if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            "Solo el creador o un administrador puede eliminar este elemento"
+        } else {
+            "No se pudo eliminar. Verifica tu conexión."
+        }
+        showMessage(msg)
+    }
+
     fun deleteShoppingItem(id: String) {
         val famId = _activeFamilyId.value ?: return
-        viewModelScope.launch { cloudRepo.deleteShoppingItem(famId, id) }
+        viewModelScope.launch {
+            val res = cloudRepo.deleteShoppingItem(famId, id)
+            if (res.isFailure) showBoardDeleteFailure(res.exceptionOrNull())
+        }
     }
 
     fun clearCheckedShoppingItems() {
@@ -5483,8 +5445,17 @@ class FamilyViewModel(
         val checkedIds = shoppingItems.value.filter { it.isChecked }.map { it.id }
         if (checkedIds.isEmpty()) return
         viewModelScope.launch {
-            checkedIds.forEach { cloudRepo.deleteShoppingItem(famId, it) }
-            showMessage("Productos marcados limpiados")
+            var successCount = 0
+            var lastError: Throwable? = null
+            checkedIds.forEach { itemId ->
+                val res = cloudRepo.deleteShoppingItem(famId, itemId)
+                if (res.isSuccess) successCount++ else lastError = res.exceptionOrNull()
+            }
+            if (successCount > 0 && lastError == null) {
+                showMessage("Productos marcados limpiados")
+            } else if (lastError != null) {
+                showBoardDeleteFailure(lastError)
+            }
         }
     }
 
@@ -5521,7 +5492,10 @@ class FamilyViewModel(
 
     fun deleteFamilyEvent(id: String) {
         val famId = _activeFamilyId.value ?: return
-        viewModelScope.launch { cloudRepo.deleteEvent(famId, id) }
+        viewModelScope.launch {
+            val res = cloudRepo.deleteEvent(famId, id)
+            if (res.isFailure) showBoardDeleteFailure(res.exceptionOrNull())
+        }
     }
 
     fun saveFamilyNote(existingId: String?, title: String, content: String, colorHex: String, isPinned: Boolean) {
@@ -5553,7 +5527,10 @@ class FamilyViewModel(
 
     fun deleteFamilyNote(id: String) {
         val famId = _activeFamilyId.value ?: return
-        viewModelScope.launch { cloudRepo.deleteNote(famId, id) }
+        viewModelScope.launch {
+            val res = cloudRepo.deleteNote(famId, id)
+            if (res.isFailure) showBoardDeleteFailure(res.exceptionOrNull())
+        }
     }
 
     // --- 24h Family Statuses / Stories & Forwarding ---
@@ -6275,50 +6252,52 @@ class FamilyViewModel(
         }
     }
 
-    fun toggleStarMessage(messageId: String) {
-        val meId = _activeMemberId.value ?: return
-        if (messageId.isBlank()) return
-        viewModelScope.launch {
-            val nowStarred = prefs.toggleStarMessage(meId, messageId)
-            showMessage(
-                if (nowStarred) "Mensaje agregado a destacados"
-                else "Mensaje quitado de destacados"
-            )
-        }
-    }
-
     fun sendExternalShareToChat(
         chatId: String,
         payload: ExternalSharePayload,
         onOpenedChat: (String) -> Unit
     ) {
-        if (isDirectPartnerBlocked(chatId)) {
-            showMessage("Desbloquea este contacto para compartir mensajes")
-            return
+        val famId = _activeFamilyId.value ?: return
+        val currentId = _activeMemberId.value ?: return
+        viewModelScope.launch {
+            val resolvedChatId = if (chatId.startsWith("virtual_direct_")) {
+                val otherMemberId = chatId.removePrefix("virtual_direct_")
+                if (blockedMemberIds.value.contains(otherMemberId)) {
+                    showMessage("Desbloquea este contacto para compartir mensajes")
+                    return@launch
+                }
+                resolveOrCreateDirectChatId(famId, currentId, otherMemberId) ?: return@launch
+            } else {
+                chatId
+            }
+            if (isDirectPartnerBlocked(resolvedChatId)) {
+                showMessage("Desbloquea este contacto para compartir mensajes")
+                return@launch
+            }
+            when (payload.kind) {
+                ExternalShareContentKind.TEXT -> {
+                    if (payload.text.isNotBlank()) {
+                        sendTextMessage(resolvedChatId, payload.text)
+                    }
+                }
+                ExternalShareContentKind.IMAGE -> {
+                    payload.uris.take(8).forEachIndexed { idx, uri ->
+                        sendImageMessage(resolvedChatId, uri, if (idx == 0) payload.text else "")
+                    }
+                }
+                ExternalShareContentKind.VIDEO -> {
+                    payload.uris.firstOrNull()?.let { uri ->
+                        sendVideoMessage(resolvedChatId, uri, payload.text)
+                    }
+                }
+                ExternalShareContentKind.DOCUMENT -> {
+                    payload.uris.firstOrNull()?.let { uri ->
+                        sendDocumentMessage(resolvedChatId, uri)
+                    }
+                }
+            }
+            onOpenedChat(resolvedChatId)
         }
-        when (payload.kind) {
-            ExternalShareContentKind.TEXT -> {
-                if (payload.text.isNotBlank()) {
-                    sendTextMessage(chatId, payload.text)
-                }
-            }
-            ExternalShareContentKind.IMAGE -> {
-                payload.uris.take(8).forEachIndexed { idx, uri ->
-                    sendImageMessage(chatId, uri, if (idx == 0) payload.text else "")
-                }
-            }
-            ExternalShareContentKind.VIDEO -> {
-                payload.uris.firstOrNull()?.let { uri ->
-                    sendVideoMessage(chatId, uri, payload.text)
-                }
-            }
-            ExternalShareContentKind.DOCUMENT -> {
-                payload.uris.firstOrNull()?.let { uri ->
-                    sendDocumentMessage(chatId, uri)
-                }
-            }
-        }
-        onOpenedChat(chatId)
     }
 
     private suspend fun sweepExpiredEphemeralMessages(
@@ -6353,26 +6332,6 @@ class FamilyViewModel(
         }
     }
 
-    private fun matchesGlobalSearchQuery(msg: ChatMessageEntity, cleanQuery: String): Boolean {
-        if (msg.text.contains(cleanQuery, ignoreCase = true)) return true
-        if (!msg.fileName.isNullOrBlank() && msg.fileName.contains(cleanQuery, ignoreCase = true)) return true
-        if (!msg.locationName.isNullOrBlank() && msg.locationName.contains(cleanQuery, ignoreCase = true)) return true
-        if (!msg.locationAddress.isNullOrBlank() && msg.locationAddress.contains(cleanQuery, ignoreCase = true)) return true
-        if (!msg.pollQuestion.isNullOrBlank() && msg.pollQuestion.contains(cleanQuery, ignoreCase = true)) return true
-        return false
-    }
-
-    private fun formatSearchableMessagePreview(msg: ChatMessageEntity): String = when (msg.type) {
-        MessageType.IMAGE -> msg.text.ifBlank { "📷 Foto" }
-        MessageType.VIDEO -> msg.text.ifBlank { "🎬 Video" }
-        MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(msg.voiceDurationSec)})"
-        MessageType.DOCUMENT -> "📄 ${msg.fileName ?: msg.text.ifBlank { "Documento" }}"
-        MessageType.LOCATION -> "📍 ${msg.locationName ?: "Ubicación"}"
-        MessageType.POLL -> "📊 ${msg.pollQuestion ?: "Encuesta"}"
-        MessageType.DELETED -> "Mensaje eliminado"
-        MessageType.TEXT -> msg.text
-    }
-
     private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     override fun onCleared() {
@@ -6386,6 +6345,29 @@ class FamilyViewModel(
     }
 
     companion object {
+        fun matchesGlobalSearchQuery(msg: ChatMessageEntity, cleanQuery: String): Boolean {
+            val cleanText = StatusReplyCodec.extractDisplayText(msg.text)
+            if (cleanText.contains(cleanQuery, ignoreCase = true)) return true
+            if (!msg.fileName.isNullOrBlank() && msg.fileName.contains(cleanQuery, ignoreCase = true)) return true
+            if (!msg.locationName.isNullOrBlank() && msg.locationName.contains(cleanQuery, ignoreCase = true)) return true
+            if (!msg.locationAddress.isNullOrBlank() && msg.locationAddress.contains(cleanQuery, ignoreCase = true)) return true
+            if (!msg.pollQuestion.isNullOrBlank() && msg.pollQuestion.contains(cleanQuery, ignoreCase = true)) return true
+            return false
+        }
+
+        fun formatSearchableMessagePreview(msg: ChatMessageEntity): String {
+            val cleanText = StatusReplyCodec.extractDisplayText(msg.text)
+            return when (msg.type) {
+                MessageType.IMAGE -> cleanText.ifBlank { "📷 Foto" }
+                MessageType.VIDEO -> cleanText.ifBlank { "🎬 Video" }
+                MessageType.VOICE -> "🎤 Nota de voz (${TimeFormatters.formatDuration(msg.voiceDurationSec)})"
+                MessageType.DOCUMENT -> "📄 ${msg.fileName ?: cleanText.ifBlank { "Documento" }}"
+                MessageType.LOCATION -> "📍 ${msg.locationName ?: "Ubicación"}"
+                MessageType.POLL -> "📊 ${msg.pollQuestion ?: "Encuesta"}"
+                MessageType.DELETED -> "Mensaje eliminado"
+                MessageType.TEXT -> cleanText
+            }
+        }
         fun matchesSwitchKey(entered: String, activeSwitchPin: String): Boolean = when {
             PreferencesManager.isSaltedPinHash(activeSwitchPin) ->
                 PreferencesManager.verifyPinAgainstSaltedHash(entered, activeSwitchPin)

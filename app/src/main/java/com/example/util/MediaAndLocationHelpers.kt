@@ -633,6 +633,7 @@ object LocationHelper {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            SystemPromptSuppression.suppressNextBiometricRelock()
             context.startActivity(intent)
         } catch (_: Exception) {
         }
@@ -787,6 +788,7 @@ object DocumentMediaHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             try {
+                SystemPromptSuppression.suppressNextBiometricRelock()
                 context.startActivity(viewIntent)
             } catch (_: Exception) {
                 val shareFallback = Intent.createChooser(
@@ -797,6 +799,7 @@ object DocumentMediaHelper {
                     },
                     outFile.name
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                SystemPromptSuppression.suppressNextBiometricRelock()
                 context.startActivity(shareFallback)
             }
         }
@@ -1145,6 +1148,7 @@ object VideoMediaHelper {
                     }
                     val chooser = Intent.createChooser(shareIntent, "Compartir video familiar")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    SystemPromptSuppression.suppressNextBiometricRelock()
                     context.startActivity(chooser)
                 }
                 Result.success(Unit)
@@ -1223,6 +1227,7 @@ object ImageGalleryAndShareHelper {
                     }
                     val chooser = Intent.createChooser(shareIntent, "Compartir foto familiar")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    SystemPromptSuppression.suppressNextBiometricRelock()
                     context.startActivity(chooser)
                 }
                 Result.success(Unit)

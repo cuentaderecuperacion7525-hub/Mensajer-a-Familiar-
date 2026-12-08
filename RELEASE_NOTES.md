@@ -1,5 +1,12 @@
 # Novedades de FamiChat
 
+## 2.9.23
+- **Guardado seguro de perfil y foto**: El interruptor de conexión/última vez solo se actualiza en tu perfil cuando la nube confirma que los cambios y la foto se guardaron correctamente.
+- **Permisos, diálogos y bloqueo biométrico**: Al abrir galería, cámara, tono, navegador o permisos del sistema ya no vuelve a saltar el bloqueo biométrico al regresar a la app; además, los diálogos de edición de miembros y grupos conservan correctamente tu selección mientras llegan actualizaciones en vivo.
+- **Confirmación y permisos reales al eliminar**: Al borrar mensajes para todos o elementos de compras, agenda y notas se valida primero quién tiene permiso, evitando errores silenciosos y pidiendo confirmación cuando corresponde.
+- **Llamadas, notificaciones e instalador de actualizaciones**: Contestar una videollamada desde la notificación solicita también permiso de cámara; finalizar pantalla compartida restaura tu calidad de cámara; las confirmaciones de lectura se actualizan siempre al cambiar de chat; puedes compartir desde otras apps incluso a chats directos aún no iniciados; y el instalador automático tras otorgar el permiso espera a terminar la verificación del APK.
+- **Buscador limpio y menú simplificado**: Se ocultaron los metadatos internos de respuestas a momentos en el buscador global y se retiró la función de mensajes favoritos.
+
 ## 2.9.22
 - **Vinculación automática de teléfonos familiares**: Reintento automático y más tiempo de espera al registrar el dispositivo de cada familiar para evitar que queden marcados como *Sin dispositivo vinculado*.
 - **Liberación limpia de cuentas**: Al cambiar de perfil se limpia el enlace previo de cuenta en perfiles no administradores, y en el *Panel de Administración → Miembros* ahora puedes ver y liberar cuentas vinculadas sin teléfono para desbloquear cambios de foto o perfil al instante.

@@ -950,10 +950,6 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                     if (!callerUid.isNullOrBlank()) {
-                        val existingUids = (snap.get("memberUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
-                        if (callerUid !in existingUids) {
-                            payload["memberUids"] = FieldValue.arrayUnion(callerUid)
-                        }
                         payload["linkedAuthUid"] = callerUid.take(128)
                     }
                     tx.update(docRef, payload)
@@ -1786,13 +1782,15 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteShoppingItem(familyId: String, itemId: String) {
+    suspend fun deleteShoppingItem(familyId: String, itemId: String): Result<Unit> {
         val docRef = familyRef(familyId).collection("shoppingItems").document(itemId)
-        try {
+        return try {
             docRef.delete().await()
+            Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
         }
     }
 
@@ -1850,13 +1848,15 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteEvent(familyId: String, eventId: String) {
+    suspend fun deleteEvent(familyId: String, eventId: String): Result<Unit> {
         val docRef = familyRef(familyId).collection("events").document(eventId)
-        try {
+        return try {
             docRef.delete().await()
+            Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
         }
     }
 
@@ -1904,13 +1904,15 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteNote(familyId: String, noteId: String) {
+    suspend fun deleteNote(familyId: String, noteId: String): Result<Unit> {
         val docRef = familyRef(familyId).collection("notes").document(noteId)
-        try {
+        return try {
             docRef.delete().await()
+            Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
         }
     }
 

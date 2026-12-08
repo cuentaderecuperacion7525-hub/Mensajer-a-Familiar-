@@ -1366,6 +1366,7 @@ object AppUpdateChecker {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+        SystemPromptSuppression.suppressNextBiometricRelock()
         (hostActivity ?: context).startActivity(intent)
     }
 
@@ -1394,6 +1395,7 @@ object AppUpdateChecker {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             }
+            SystemPromptSuppression.suppressNextBiometricRelock()
             (hostActivity ?: context).startActivity(intent)
         }
     }
@@ -1419,6 +1421,7 @@ object AppUpdateChecker {
         }
 
         if (viewIntent.resolveActivity(context.packageManager) != null) {
+            SystemPromptSuppression.suppressNextBiometricRelock()
             launchCtx.startActivity(viewIntent)
             return@runCatching
         }
@@ -1435,10 +1438,12 @@ object AppUpdateChecker {
             putExtra(Intent.EXTRA_RETURN_RESULT, true)
         }
         if (installIntent.resolveActivity(context.packageManager) != null) {
+            SystemPromptSuppression.suppressNextBiometricRelock()
             launchCtx.startActivity(installIntent)
             return@runCatching
         }
 
+        SystemPromptSuppression.suppressNextBiometricRelock()
         launchCtx.startActivity(viewIntent)
     }
 }

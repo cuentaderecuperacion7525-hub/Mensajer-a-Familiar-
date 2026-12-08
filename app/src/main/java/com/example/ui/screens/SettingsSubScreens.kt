@@ -918,6 +918,7 @@ fun AboutScreen(
                             val emailIntent = Intent(Intent.ACTION_SENDTO, mailUri)
                             val opened = runCatching {
                                 if (emailIntent.resolveActivity(context.packageManager) != null) {
+                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                     context.startActivity(emailIntent)
                                     true
                                 } else {

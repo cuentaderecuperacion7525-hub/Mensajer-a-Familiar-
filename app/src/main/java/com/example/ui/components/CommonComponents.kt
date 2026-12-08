@@ -530,13 +530,8 @@ fun AppUpdateDialog(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val allowed = AppUpdateChecker.canRequestPackageInstalls(context)
                 canInstallPackages = allowed
-                val currentState = latestUpdateState
-                if (allowed && waitingPermissionReturn && currentState is AppUpdateUiState.ReadyToInstall) {
+                if (!allowed) {
                     waitingPermissionReturn = false
-                    if (apkInspection?.blockingError == null) {
-                        AppUpdateChecker.launchApkInstaller(context, File(currentState.apkFilePath))
-                            .onFailure { installErrorMsg = it.localizedMessage }
-                    }
                 }
             }
         }
@@ -884,9 +879,20 @@ fun AppUpdateDialog(
                                 )
                             }
                             apkInspection = inspected
-                            if (canInstallPackages && inspected.blockingError == null && !inspected.hasSignatureConflict) {
+                            if (canInstallPackages && !waitingPermissionReturn && inspected.blockingError == null && !inspected.hasSignatureConflict) {
                                 AppUpdateChecker.launchApkInstaller(context, apkFile)
                                     .onFailure { installErrorMsg = it.localizedMessage }
+                            }
+                        }
+
+                        LaunchedEffect(canInstallPackages, waitingPermissionReturn, apkInspection) {
+                            val inspected = apkInspection
+                            if (canInstallPackages && waitingPermissionReturn && inspected != null) {
+                                waitingPermissionReturn = false
+                                if (inspected.blockingError == null && !inspected.hasSignatureConflict) {
+                                    AppUpdateChecker.launchApkInstaller(context, apkFile)
+                                        .onFailure { installErrorMsg = it.localizedMessage }
+                                }
                             }
                         }
 

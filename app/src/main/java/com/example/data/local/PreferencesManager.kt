@@ -121,7 +121,6 @@ class PreferencesManager(private val context: Context) {
         private val KEY_HIDE_LOCKSCREEN_NOTIF_CONTENT = booleanPreferencesKey("hide_lockscreen_notif_content")
         private val KEY_BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         private val KEY_EPHEMERAL_CHAT_TTL_JSON = stringPreferencesKey("ephemeral_chat_ttl_json")
-        private val KEY_STARRED_MESSAGE_IDS_JSON = stringPreferencesKey("starred_message_ids_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
         const val MAX_PIN_ATTEMPTS = 5
@@ -567,10 +566,6 @@ class PreferencesManager(private val context: Context) {
         decodeIntMap(prefs[KEY_EPHEMERAL_CHAT_TTL_JSON] ?: "{}")
     }
 
-    val starredMessageIdsMapFlow: Flow<Map<String, Set<String>>> = context.dataStore.data.map { prefs ->
-        decodeStringSetMap(prefs[KEY_STARRED_MESSAGE_IDS_JSON] ?: "{}")
-    }
-
     fun getHideLockscreenNotifContentSync(): Boolean =
         bootSessionPrefs().getBoolean(BOOT_SESSION_KEY_HIDE_LOCKSCREEN_NOTIF, false)
 
@@ -892,27 +887,6 @@ class PreferencesManager(private val context: Context) {
             }
             prefs[KEY_EPHEMERAL_CHAT_TTL_JSON] = encodeIntMap(current)
         }
-    }
-
-    suspend fun toggleStarMessage(memberId: String, messageId: String): Boolean {
-        if (memberId.isBlank() || messageId.isBlank()) return false
-        var nowStarred = false
-        context.dataStore.edit { prefs ->
-            val current = decodeStringSetMap(prefs[KEY_STARRED_MESSAGE_IDS_JSON] ?: "{}")
-                .mapValues { it.value.toMutableSet() }
-                .toMutableMap()
-            val set = current.getOrPut(memberId) { mutableSetOf() }
-            if (set.contains(messageId)) {
-                set.remove(messageId)
-                if (set.isEmpty()) current.remove(memberId)
-                nowStarred = false
-            } else {
-                set.add(messageId)
-                nowStarred = true
-            }
-            prefs[KEY_STARRED_MESSAGE_IDS_JSON] = encodeStringSetMap(current)
-        }
-        return nowStarred
     }
 
     suspend fun setChatWallpaper(chatId: String, wallpaperKey: String) {

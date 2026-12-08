@@ -568,7 +568,13 @@ fun ContactInfoScreen(
                             accentColor = accentColor,
                             labelColor = inkPrimary,
                             tag = "contact_action_voice_call",
-                            onClick = { onStartCall(CallType.VOICE) },
+                            onClick = {
+                                if (isContactBlocked && !isGroup) {
+                                    onRequestToggleBlockContact()
+                                } else {
+                                    onStartCall(CallType.VOICE)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         ContactQuickAction(
@@ -577,7 +583,13 @@ fun ContactInfoScreen(
                             accentColor = accentColor,
                             labelColor = inkPrimary,
                             tag = "contact_action_video_call",
-                            onClick = { onStartCall(CallType.VIDEO) },
+                            onClick = {
+                                if (isContactBlocked && !isGroup) {
+                                    onRequestToggleBlockContact()
+                                } else {
+                                    onStartCall(CallType.VIDEO)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         ContactQuickAction(
@@ -790,6 +802,7 @@ fun ContactInfoScreen(
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .clickable {
                                                         runCatching {
+                                                            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                                             context.startActivity(
                                                                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
                                                             )
@@ -927,6 +940,7 @@ fun ContactInfoScreen(
                                             intent.resolveActivity(context.packageManager) != null
                                         }.getOrDefault(false)
                                         if (canResolve) {
+                                            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                             ringtonePickerLauncher.launch(intent)
                                         } else {
                                             showFallbackToneSheet = true

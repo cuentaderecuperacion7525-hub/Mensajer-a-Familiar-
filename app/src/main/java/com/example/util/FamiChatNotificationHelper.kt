@@ -42,6 +42,7 @@ object FamiChatNotificationHelper {
     const val EXTRA_CHAT_TITLE = "notif_chat_title"
     const val EXTRA_IS_GROUP = "notif_is_group"
     const val EXTRA_CALL_ID = "notif_call_id"
+    const val EXTRA_IS_VIDEO = "notif_is_video"
 
     private data class ChatNotifMessage(
         val senderName: String,
@@ -481,6 +482,7 @@ object FamiChatNotificationHelper {
             action = ACTION_NOTIFICATION_ANSWER_CALL
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_IS_VIDEO, isVideo)
             putExtra(EXTRA_OPEN_CHAT_ID, chatId)
         }
         val answerPendingIntent = PendingIntent.getActivity(

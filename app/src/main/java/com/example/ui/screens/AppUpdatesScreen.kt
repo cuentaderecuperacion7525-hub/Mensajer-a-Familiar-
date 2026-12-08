@@ -185,6 +185,7 @@ fun AppUpdatesScreen(
         }
         if (updateState !is AppUpdateUiState.ReadyToInstall) {
             showPermissionDialog = false
+            waitingPermissionReturn = false
             installErrorMsg = null
             apkInspection = null
         }
@@ -214,20 +215,30 @@ fun AppUpdatesScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val allowed = AppUpdateChecker.canRequestPackageInstalls(context)
                 canInstallPackages = allowed
-                val currentState = latestUpdateState
-                if (allowed && waitingPermissionReturn && currentState is AppUpdateUiState.ReadyToInstall) {
+                if (!allowed) {
                     waitingPermissionReturn = false
-                    showPermissionDialog = false
-                    val inspected = apkInspection
-                    if (inspected != null && inspected.isValidArchive && inspected.blockingError == null) {
-                        AppUpdateChecker.launchApkInstaller(context, File(currentState.apkFilePath))
-                            .onFailure { installErrorMsg = it.localizedMessage }
-                    }
                 }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(canInstallPackages, waitingPermissionReturn, updateState, apkInspection) {
+        val currentState = updateState
+        val inspected = apkInspection
+        if (canInstallPackages &&
+            waitingPermissionReturn &&
+            currentState is AppUpdateUiState.ReadyToInstall &&
+            inspected != null
+        ) {
+            waitingPermissionReturn = false
+            showPermissionDialog = false
+            if (inspected.isValidArchive && inspected.blockingError == null) {
+                AppUpdateChecker.launchApkInstaller(context, File(currentState.apkFilePath))
+                    .onFailure { installErrorMsg = it.localizedMessage }
+            }
+        }
     }
 
     // Back press closes any open dialog without leaving the Actualizaciones screen
@@ -699,6 +710,7 @@ fun AppUpdatesScreen(
                                         AppUpdateChecker.openInstallPermissionSettings(context)
                                     },
                                     onCancel = {
+                                        waitingPermissionReturn = false
                                         showPermissionDialog = false
                                     }
                                 )

@@ -19,6 +19,9 @@ data class ThemeController(
 
 val LocalDarkTheme = staticCompositionLocalOf { false }
 val LocalThemeController = staticCompositionLocalOf { ThemeController() }
+val LocalBeforeLaunchSystemPrompt = staticCompositionLocalOf<() -> Unit> {
+    { com.example.util.SystemPromptSuppression.suppressNextBiometricRelock() }
+}
 
 private val LightColors = lightColorScheme(
     primary = EmeraldPrimary,
@@ -77,6 +80,7 @@ fun FamiChatTheme(
     darkTheme: Boolean = false,
     fontScaleMultiplier: Float = 1f,
     onToggleTheme: () -> Unit = {},
+    onBeforeLaunchSystemPrompt: () -> Unit = { com.example.util.SystemPromptSuppression.suppressNextBiometricRelock() },
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColors else LightColors
@@ -89,6 +93,7 @@ fun FamiChatTheme(
     CompositionLocalProvider(
         LocalDarkTheme provides darkTheme,
         LocalThemeController provides controller,
+        LocalBeforeLaunchSystemPrompt provides onBeforeLaunchSystemPrompt,
         LocalDensity provides scaledDensity
     ) {
         MaterialTheme(

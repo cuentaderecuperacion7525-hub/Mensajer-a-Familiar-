@@ -512,6 +512,7 @@ fun CallOverlayScreen(
                             tag = "call_carrier_button",
                             onClick = {
                                 try {
+                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
                                     context.startActivity(
                                         Intent(Intent.ACTION_DIAL, Uri.parse("tel:${callState.targetPhoneNumber}"))
                                     )

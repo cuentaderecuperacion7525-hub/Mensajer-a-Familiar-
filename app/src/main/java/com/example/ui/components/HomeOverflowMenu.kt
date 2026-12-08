@@ -513,32 +513,3 @@ private fun HomeMenuLockIcon(
         drawPath(path = shackle, color = tint, style = stroke)
     }
 }
-
-@Composable
-private fun HomeMenuStarIcon(
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val stroke = Stroke(
-            width = 1.8.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val outerR = size.minDimension * 0.38f
-        val innerR = outerR * 0.45f
-        val path = Path()
-        for (i in 0 until 10) {
-            val angleDeg = -90.0 + i * 36.0
-            val rad = angleDeg * PI / 180.0
-            val r = if (i % 2 == 0) outerR else innerR
-            val x = cx + cos(rad).toFloat() * r
-            val y = cy + sin(rad).toFloat() * r
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        drawPath(path = path, color = tint, style = stroke)
-    }
-}
