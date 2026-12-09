@@ -2756,6 +2756,18 @@ class FamilyViewModel(
         }
     }
 
+    fun setChatWallpaperImage(chatId: String, imageUri: Uri) {
+        viewModelScope.launch {
+            val savedKey = ImageCompressionHelper.saveCompressedWallpaperFile(appContext, chatId, imageUri)
+            if (savedKey != null) {
+                prefs.setChatWallpaper(chatId, savedKey)
+                showMessage("Fondo de chat actualizado")
+            } else {
+                showMessage("No se pudo cargar esa imagen como fondo")
+            }
+        }
+    }
+
     fun setChatNotificationTone(chatId: String, toneUri: String) {
         viewModelScope.launch {
             prefs.setChatNotificationTone(chatId, toneUri)

@@ -1562,6 +1562,7 @@ fun FamiChatApp(
                         onEditMessage = vm::editMessage,
                         onForwardMessage = vm::forwardMessage,
                         onSelectWallpaper = { key -> vm.setChatWallpaper(chatId, key) },
+                        onPickWallpaperImage = { uri -> vm.setChatWallpaperImage(chatId, uri) },
                         onSelectNotificationTone = { uri -> vm.setChatNotificationTone(chatId, uri) },
                         onToggleReaction = vm::toggleReaction,
                         onTogglePin = { msgId -> vm.togglePinMessage(chatId, msgId) },

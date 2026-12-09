@@ -61,6 +61,115 @@ object ImageCompressionHelper {
     suspend fun compressAvatarToDataUri(context: Context, uri: Uri): String? =
         compressToDataUri(context, uri, maxDimPx = AVATAR_MAX_DIM_PX, maxBytes = AVATAR_MAX_BYTES)
 
+    suspend fun saveCompressedWallpaperFile(
+        context: Context,
+        chatId: String,
+        uri: Uri,
+        maxDimPx: Int = 1600,
+        maxBytes: Int = 650 * 1024
+    ): String? = withContext(Dispatchers.IO) {
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+            var rotationDegrees = 0f
+            var flipHorizontal = false
+            try {
+                context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                    val exif = ExifInterface(exifStream)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> rotationDegrees = 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> rotationDegrees = 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> rotationDegrees = 270f
+                        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> flipHorizontal = true
+                        ExifInterface.ORIENTATION_TRANSPOSE -> {
+                            rotationDegrees = 90f
+                            flipHorizontal = true
+                        }
+                        ExifInterface.ORIENTATION_TRANSVERSE -> {
+                            rotationDegrees = 270f
+                            flipHorizontal = true
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            var sampleSize = 1
+            val maxSide = max(bounds.outWidth, bounds.outHeight)
+            while (maxSide / sampleSize > maxDimPx * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val rawDecoded = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return@withContext null
+
+            val oriented = if (rotationDegrees != 0f || flipHorizontal) {
+                val matrix = Matrix().apply {
+                    if (flipHorizontal) preScale(-1f, 1f)
+                    if (rotationDegrees != 0f) postRotate(rotationDegrees)
+                }
+                Bitmap.createBitmap(rawDecoded, 0, 0, rawDecoded.width, rawDecoded.height, matrix, true)
+                    .also { if (it != rawDecoded) rawDecoded.recycle() }
+            } else {
+                rawDecoded
+            }
+
+            val scale = maxDimPx.toFloat() / max(oriented.width, oriented.height).coerceAtLeast(1)
+            var currentBitmap = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    oriented,
+                    (oriented.width * scale).toInt().coerceAtLeast(1),
+                    (oriented.height * scale).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it != oriented) oriented.recycle() }
+            } else {
+                oriented
+            }
+
+            val baos = ByteArrayOutputStream()
+            var step = 0
+            while (true) {
+                var quality = 86
+                do {
+                    baos.reset()
+                    currentBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    quality -= 8
+                } while (baos.size() > maxBytes && quality >= 36)
+
+                if (baos.size() <= maxBytes || step >= 3 || max(currentBitmap.width, currentBitmap.height) <= 480) {
+                    break
+                }
+                step++
+                val nextW = (currentBitmap.width * 0.75f).toInt().coerceAtLeast(240)
+                val nextH = (currentBitmap.height * 0.75f).toInt().coerceAtLeast(240)
+                val downscaled = Bitmap.createScaledBitmap(currentBitmap, nextW, nextH, true)
+                if (downscaled != currentBitmap) {
+                    currentBitmap.recycle()
+                    currentBitmap = downscaled
+                } else {
+                    break
+                }
+            }
+            currentBitmap.recycle()
+
+            val dir = File(context.filesDir, "chat_wallpapers").apply { mkdirs() }
+            val safeId = chatId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "chat" }
+            val outFile = File(dir, "wp_${safeId}_${System.currentTimeMillis()}.jpg")
+            outFile.writeBytes(baos.toByteArray())
+            "image:${outFile.absolutePath}"
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     suspend fun compressToDataUri(
         context: Context,
         uri: Uri,

@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.25
+- **Foto de perfil en pantalla completa**: En la pantalla de información de cada familiar o grupo, ahora puedes tocar su foto de perfil para abrirla en tamaño completo con zoom.
+- **Imagen de galería como fondo del chat**: Desde los 3 puntitos del chat o en *Ajustes del chat → Fondo del chat*, ahora puedes elegir una foto de tu galería como fondo personalizado para cada conversación y quitarla cuando quieras.
+
 ## 2.9.24
 - **Notificaciones sin mensajes duplicados**: Se agregó control por identificador único de mensaje (`messageId`) para evitar que los mensajes nuevos se muestren repetidos en la barra de notificaciones cuando coinciden el aviso Push de Firebase y los escuchadores en segundo plano.
 

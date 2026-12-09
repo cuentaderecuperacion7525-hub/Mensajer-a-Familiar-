@@ -39,9 +39,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +85,8 @@ data class ChatWallpaperOption(
 )
 
 object ChatWallpaperPalette {
+    const val CUSTOM_IMAGE_PREFIX = "image:"
+
     val options = listOf(
         ChatWallpaperOption("default", "Clásico", ChatWallpaperLight, ChatWallpaperDark),
         ChatWallpaperOption("mint", "Menta", Color(0xFFE1F3EA), Color(0xFF0E241E)),
@@ -91,6 +95,18 @@ object ChatWallpaperPalette {
         ChatWallpaperOption("lavender", "Lavanda", Color(0xFFEDE7F6), Color(0xFF1F182D)),
         ChatWallpaperOption("rose", "Coral", Color(0xFFFCE8EC), Color(0xFF28161C))
     )
+
+    fun isCustomImage(key: String?): Boolean =
+        !key.isNullOrBlank() && key.startsWith(CUSTOM_IMAGE_PREFIX)
+
+    fun extractImagePath(key: String?): String? =
+        key?.takeIf { isCustomImage(it) }
+            ?.removePrefix(CUSTOM_IMAGE_PREFIX)
+            ?.takeIf { it.isNotBlank() }
+
+    fun resolveLabel(key: String?): String =
+        if (isCustomImage(key)) "Imagen propia"
+        else options.firstOrNull { it.key == key }?.label ?: options.first().label
 
     fun resolveColor(key: String?, isDark: Boolean): Color {
         val opt = options.firstOrNull { it.key == key } ?: options.first()
@@ -553,9 +569,13 @@ fun ChatInfoAndGalleryDialog(
 fun ChatWallpaperPickerDialog(
     selectedWallpaperKey: String,
     onSelectWallpaper: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPickCustomImage: (() -> Unit)? = null
 ) {
     val isDark = LocalDarkTheme.current
+    val customPath = remember(selectedWallpaperKey) {
+        ChatWallpaperPalette.extractImagePath(selectedWallpaperKey)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -574,7 +594,7 @@ fun ChatWallpaperPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Elige el color de fondo para esta conversación:",
+                    text = "Elige un color o una imagen de tu galería para esta conversación:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -623,6 +643,64 @@ fun ChatWallpaperPickerDialog(
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+                if (customPath != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_wallpaper_custom_preview")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AsyncImage(
+                                model = File(customPath),
+                                contentDescription = "Fondo personalizado actual",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Text(
+                                text = "Imagen propia activa",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    onSelectWallpaper("default")
+                                    onDismiss()
+                                },
+                                modifier = Modifier.testTag("dialog_wallpaper_clear_image")
+                            ) {
+                                Text("Quitar")
+                            }
+                        }
+                    }
+                }
+                if (onPickCustomImage != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onPickCustomImage()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_wallpaper_pick_image")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (customPath != null) "Cambiar foto de galería" else "Elegir foto de galería")
                     }
                 }
             }

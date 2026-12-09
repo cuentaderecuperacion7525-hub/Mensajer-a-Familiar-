@@ -890,16 +890,25 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun setChatWallpaper(chatId: String, wallpaperKey: String) {
+        var fileToDelete: String? = null
         context.dataStore.edit { prefs ->
             val current = com.example.data.model.JsonHelpers.decodeReactions(
                 prefs[KEY_CHAT_WALLPAPERS_JSON] ?: "{}"
             ).toMutableMap()
+            val previous = current[chatId]
+            if (previous != null && previous != wallpaperKey && previous.startsWith("image:")) {
+                fileToDelete = previous.removePrefix("image:")
+            }
             if (wallpaperKey == "default" || wallpaperKey.isBlank()) {
                 current.remove(chatId)
             } else {
                 current[chatId] = wallpaperKey
             }
             prefs[KEY_CHAT_WALLPAPERS_JSON] = com.example.data.model.JsonHelpers.encodeReactions(current)
+        }
+        val stalePath = fileToDelete
+        if (!stalePath.isNullOrBlank()) {
+            runCatching { java.io.File(stalePath).delete() }
         }
     }
 

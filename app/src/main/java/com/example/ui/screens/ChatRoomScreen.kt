@@ -151,6 +151,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -171,6 +172,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlin.math.roundToInt
 import com.example.data.model.CallRecordEntity
 import com.example.data.model.CallType
@@ -265,7 +267,8 @@ fun ChatRoomScreen(
     onGoToHomePanel: () -> Unit,
     onSwitchProfile: () -> Unit,
     ephemeralTtlHours: Int = 0,
-    onSetEphemeralTtlHours: (Int) -> Unit = {}
+    onSetEphemeralTtlHours: (Int) -> Unit = {},
+    onPickWallpaperImage: (Uri) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -351,6 +354,10 @@ fun ChatRoomScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> if (uri != null) pendingImageUri = uri }
+    )
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) onPickWallpaperImage(uri) }
     )
     val videoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -559,6 +566,9 @@ fun ChatRoomScreen(
     val wallpaperColor = remember(selectedWallpaperKey, isDark) {
         ChatWallpaperPalette.resolveColor(selectedWallpaperKey, isDark)
     }
+    val customWallpaperPath = remember(selectedWallpaperKey) {
+        ChatWallpaperPalette.extractImagePath(selectedWallpaperKey)
+    }
 
     LaunchedEffect(viewerImageUri, viewerVideoFile) {
         if (viewerImageUri != null || viewerVideoFile != null) {
@@ -593,7 +603,8 @@ fun ChatRoomScreen(
             onRequestToggleBlockContact = { showBlockContactConfirmDialog = true },
             onBack = { showChatInfoDialog = false },
             ephemeralTtlHours = ephemeralTtlHours,
-            onSetEphemeralTtlHours = onSetEphemeralTtlHours
+            onSetEphemeralTtlHours = onSetEphemeralTtlHours,
+            onPickWallpaperImage = onPickWallpaperImage
         )
     } else {
     Scaffold(
@@ -878,6 +889,24 @@ fun ChatRoomScreen(
                 .consumeWindowInsets(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            if (customWallpaperPath != null) {
+                AsyncImage(
+                    model = File(customWallpaperPath),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .testTag("chat_custom_wallpaper_image")
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            if (isDark) Color.Black.copy(alpha = 0.36f)
+                            else Color.White.copy(alpha = 0.16f)
+                        )
+                )
+            }
             Column(modifier = Modifier.fillMaxSize().widthIn(max = 720.dp)) {
                 if (ephemeralTtlHours > 0) {
                     Surface(
@@ -1254,8 +1283,14 @@ fun ChatRoomScreen(
                     val isDarkComposer = LocalDarkTheme.current
                     Surface(
                         shape = RoundedCornerShape(28.dp),
-                        color = if (isDarkComposer) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        else Color(0xFFF2F4F8),
+                        color = if (isDarkComposer) {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(
+                                alpha = if (customWallpaperPath != null) 0.92f else 0.65f
+                            )
+                        } else {
+                            if (customWallpaperPath != null) Color(0xFFF2F4F8).copy(alpha = 0.95f)
+                            else Color(0xFFF2F4F8)
+                        },
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp,
                         modifier = Modifier
@@ -2059,7 +2094,13 @@ fun ChatRoomScreen(
         ChatWallpaperPickerDialog(
             selectedWallpaperKey = selectedWallpaperKey,
             onSelectWallpaper = onSelectWallpaper,
-            onDismiss = { showWallpaperDialog = false }
+            onDismiss = { showWallpaperDialog = false },
+            onPickCustomImage = {
+                com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                wallpaperPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }
         )
     }
 

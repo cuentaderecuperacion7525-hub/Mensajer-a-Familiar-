@@ -6160,6 +6160,114 @@ class ExampleRobolectricTest {
 
     com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
   }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `contact info avatar opens fullscreen image when photo is present and custom wallpaper shows gallery controls`() {
+    val me = sampleMember(id = "m_me", name = "José", isAdmin = true)
+    val partner = sampleMember(id = "m_chris", name = "Cristopher").copy(
+      avatarPhotoData = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=="
+    )
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "chat_chris",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = "Cristopher",
+        avatarColorHex = partner.avatarColorHex,
+        avatarEmoji = partner.avatarEmoji,
+        participantIdsJson = "[\"${me.id}\",\"${partner.id}\"]"
+      ),
+      displayTitle = "Cristopher",
+      displayEmoji = partner.avatarEmoji,
+      displayColorHex = partner.avatarColorHex,
+      displayPhotoData = partner.avatarPhotoData,
+      partnerBioText = "",
+      isOnline = false,
+      subtitleStatus = "Últ. vez hace un momento",
+      lastMessagePreview = "",
+      lastMessageTime = "",
+      unreadCount = 0,
+      lastMessageStatus = null,
+      isLastMessageFromMe = false,
+      participants = listOf(me, partner),
+      rightStatusText = ""
+    )
+
+    var openedImage: String? = null
+    var selectedWallpaper: String? = null
+    composeTestRule.setContent {
+      com.example.ui.screens.ContactInfoScreen(
+        chatUi = chatUi,
+        activeMember = me,
+        allMembers = listOf(me, partner),
+        visibleMessages = emptyList(),
+        calls = emptyList(),
+        selectedWallpaperKey = "image:/tmp/custom_chat_bg.jpg",
+        selectedNotificationToneUri = "",
+        isContactBlocked = false,
+        onSelectWallpaper = { selectedWallpaper = it },
+        onSelectNotificationTone = {},
+        onTogglePinChat = {},
+        onToggleMuteChat = {},
+        onStartCall = {},
+        onSearchInChat = {},
+        onOpenImage = { openedImage = it },
+        onOpenDocument = {},
+        onRequestClearChat = {},
+        onRequestToggleBlockContact = {},
+        onBack = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("contact_info_avatar").performClick()
+    assertEquals(partner.avatarPhotoData, openedImage)
+
+    composeTestRule.onNodeWithTag("contact_setting_wallpaper").performScrollTo()
+    composeTestRule.onNodeWithTag("contact_setting_wallpaper_value", useUnmergedTree = true).assertTextEquals("Imagen propia")
+    composeTestRule.onNodeWithTag("contact_setting_wallpaper").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("contact_wallpaper_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("contact_wallpaper_custom_preview").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("contact_wallpaper_pick_image").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("contact_wallpaper_clear_image").performClick()
+    assertEquals("default", selectedWallpaper)
+  }
+
+  @Test
+  fun `chat wallpaper picker dialog exposes gallery button and cleans up replaced custom file`() = kotlinx.coroutines.test.runTest {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    val tempWallpaper = java.io.File(app.filesDir, "wp_test_cleanup.jpg").apply {
+      writeBytes(byteArrayOf(1, 2, 3))
+    }
+    assertTrue(tempWallpaper.exists())
+
+    val prefs = com.example.data.local.PreferencesManager(app)
+    prefs.setChatWallpaper("chat_wp_cleanup", "image:${tempWallpaper.absolutePath}")
+    assertEquals("image:${tempWallpaper.absolutePath}", prefs.chatWallpapersFlow.first()["chat_wp_cleanup"])
+    prefs.setChatWallpaper("chat_wp_cleanup", "default")
+    assertFalse(tempWallpaper.exists())
+    assertNull(prefs.chatWallpapersFlow.first()["chat_wp_cleanup"])
+
+    var pickClicked = false
+    var clearedKey: String? = null
+    composeTestRule.setContent {
+      com.example.ui.components.ChatWallpaperPickerDialog(
+        selectedWallpaperKey = "image:/tmp/fake.jpg",
+        onSelectWallpaper = { clearedKey = it },
+        onDismiss = {},
+        onPickCustomImage = { pickClicked = true }
+      )
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dialog_wallpaper_custom_preview").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dialog_wallpaper_pick_image").performClick()
+    assertTrue(pickClicked)
+    composeTestRule.onNodeWithTag("dialog_wallpaper_clear_image").performClick()
+    assertEquals("default", clearedKey)
+  }
 }
+
 
 

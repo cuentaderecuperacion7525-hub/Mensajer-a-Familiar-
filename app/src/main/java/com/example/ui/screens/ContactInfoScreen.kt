@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Videocam
@@ -62,6 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -82,12 +85,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import java.io.File
 import com.example.data.model.CallRecordEntity
 import com.example.data.model.CallType
 import com.example.data.model.ChatMessageEntity
@@ -143,7 +148,8 @@ fun ContactInfoScreen(
     onBack: () -> Unit,
     isDarkTheme: Boolean = LocalDarkTheme.current,
     ephemeralTtlHours: Int = 0,
-    onSetEphemeralTtlHours: (Int) -> Unit = {}
+    onSetEphemeralTtlHours: (Int) -> Unit = {},
+    onPickWallpaperImage: (Uri) -> Unit = {}
 ) {
     val screenBg = if (isDarkTheme) MaterialTheme.colorScheme.background else Color.White
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surface else ContactCardBg
@@ -227,12 +233,23 @@ fun ContactInfoScreen(
         ChatWallpaperPalette.options.firstOrNull { it.key == selectedWallpaperKey }
             ?: ChatWallpaperPalette.options.first()
     }
+    val customWallpaperPath = remember(selectedWallpaperKey) {
+        ChatWallpaperPalette.extractImagePath(selectedWallpaperKey)
+    }
 
     var selectedSharedTab by remember { mutableStateOf(ContactSharedTab.PHOTOS) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showWallpaperSheet by remember { mutableStateOf(false) }
     var showAllPhotosSheet by remember { mutableStateOf(false) }
     var showFallbackToneSheet by remember { mutableStateOf(false) }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickWallpaperImage(uri)
+        }
+    }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -373,9 +390,22 @@ fun ContactInfoScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // HEADER (White background, no color band)
+                    val canOpenAvatarPhoto = displayPhoto.isNotBlank()
                     Box(
                         modifier = Modifier
                             .size(80.dp)
+                            .then(
+                                if (canOpenAvatarPhoto) {
+                                    Modifier.clickable(
+                                        role = Role.Image,
+                                        onClickLabel = "Ver foto de $displayName"
+                                    ) {
+                                        onOpenImage(displayPhoto)
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .testTag("contact_info_avatar")
                     ) {
                         Box(
@@ -893,11 +923,21 @@ fun ContactInfoScreen(
                                         .size(18.dp)
                                         .clip(CircleShape)
                                         .background(if (isDarkTheme) currentWallpaper.darkBg else currentWallpaper.lightBg)
-                                        .border(1.dp, wallpaperBorder, CircleShape)
-                                )
+                                        .border(1.dp, wallpaperBorder, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (customWallpaperPath != null) {
+                                        AsyncImage(
+                                            model = File(customWallpaperPath),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = currentWallpaper.label,
+                                    text = ChatWallpaperPalette.resolveLabel(selectedWallpaperKey),
                                     fontSize = 13.sp,
                                     color = inkSecondary,
                                     modifier = Modifier.testTag("contact_setting_wallpaper_value")
@@ -1272,6 +1312,71 @@ fun ContactInfoScreen(
                             }
                         }
                     }
+                }
+                if (customWallpaperPath != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("contact_wallpaper_custom_preview")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AsyncImage(
+                                model = File(customWallpaperPath),
+                                contentDescription = "Fondo personalizado actual",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Text(
+                                text = "Imagen propia activa",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = inkPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    onSelectWallpaper("default")
+                                    showWallpaperSheet = false
+                                },
+                                modifier = Modifier.testTag("contact_wallpaper_clear_image")
+                            ) {
+                                Text("Quitar", color = DangerRed)
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        showWallpaperSheet = false
+                        com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
+                        wallpaperPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("contact_wallpaper_pick_image")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (customWallpaperPath != null) "Cambiar foto de galería" else "Elegir foto de galería",
+                        color = accentColor
+                    )
                 }
             }
         }
