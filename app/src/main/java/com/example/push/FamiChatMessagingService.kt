@@ -182,7 +182,8 @@ class FamiChatMessagingService : FirebaseMessagingService() {
                 chatTitle = chatTitle,
                 senderName = senderName,
                 body = body,
-                isGroup = isGroup
+                isGroup = isGroup,
+                messageId = messageId
             )
         }
 

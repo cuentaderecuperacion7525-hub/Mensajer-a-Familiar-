@@ -123,7 +123,8 @@ class FamiChatBackgroundSyncWorker(
                 msg.type != MessageType.DELETED &&
                 msg.status != MessageStatus.READ &&
                 !JsonHelpers.decodeStringList(msg.readByMemberIdsJson).contains(meId) &&
-                msg.timestamp > cutoffTs
+                msg.timestamp > cutoffTs &&
+                !FamiChatNotificationHelper.hasNotifiedMessage(appContext, msg.id)
         }
 
         // Automatically mark incoming SENT messages as DELIVERED (double gray check ✓✓) in background
@@ -185,8 +186,15 @@ class FamiChatBackgroundSyncWorker(
                         chatTitle = chatTitle,
                         senderName = senderName,
                         body = body,
-                        isGroup = chat.type == ChatType.GROUP
+                        isGroup = chat.type == ChatType.GROUP,
+                        messageId = latest.id
                     )
+                    if (chatMsgs.size > 1) {
+                        FamiChatNotificationHelper.markMessagesAsNotified(
+                            context = appContext,
+                            messageIds = chatMsgs.map { it.id }
+                        )
+                    }
                     if (latest.timestamp > maxNotifiedTs) {
                         maxNotifiedTs = latest.timestamp
                     }

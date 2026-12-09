@@ -279,7 +279,8 @@ class FamiChatRealtimeService : Service() {
                                 chatTitle = chatTitle,
                                 senderName = senderName,
                                 body = body,
-                                isGroup = chat.type == ChatType.GROUP
+                                isGroup = chat.type == ChatType.GROUP,
+                                messageId = msg.id
                             )
                             if (msg.timestamp > maxNotifiedTs) {
                                 maxNotifiedTs = msg.timestamp

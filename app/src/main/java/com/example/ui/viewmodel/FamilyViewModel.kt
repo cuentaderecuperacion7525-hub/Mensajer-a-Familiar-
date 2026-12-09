@@ -1964,7 +1964,8 @@ class FamilyViewModel(
                                     chatTitle = chatTitle,
                                     senderName = senderName,
                                     body = body,
-                                    isGroup = chat.type == ChatType.GROUP
+                                    isGroup = chat.type == ChatType.GROUP,
+                                    messageId = msg.id
                                 )
                             }
                         }

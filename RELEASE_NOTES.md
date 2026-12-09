@@ -1,5 +1,8 @@
 # Novedades de FamiChat
 
+## 2.9.24
+- **Notificaciones sin mensajes duplicados**: Se agregó control por identificador único de mensaje (`messageId`) para evitar que los mensajes nuevos se muestren repetidos en la barra de notificaciones cuando coinciden el aviso Push de Firebase y los escuchadores en segundo plano.
+
 ## 2.9.23
 - **Guardado seguro de perfil y foto**: El interruptor de conexión/última vez solo se actualiza en tu perfil cuando la nube confirma que los cambios y la foto se guardaron correctamente.
 - **Permisos, diálogos y bloqueo biométrico**: Al abrir galería, cámara, tono, navegador o permisos del sistema ya no vuelve a saltar el bloqueo biométrico al regresar a la app; además, los diálogos de edición de miembros y grupos conservan correctamente tu selección mientras llegan actualizaciones en vivo.

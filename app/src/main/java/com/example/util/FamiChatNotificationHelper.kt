@@ -51,8 +51,90 @@ object FamiChatNotificationHelper {
         val isOwnReply: Boolean = false
     )
 
+    private const val DEDUP_PREFS_NAME = "famichat_notif_dedup"
+    private const val KEY_RECENT_MSG_IDS = "recent_msg_ids"
+    private const val MAX_IN_MEMORY_MSG_IDS = 300
+    private const val MAX_PERSISTED_MSG_IDS = 80
+
     private val activeCallIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val chatMessageHistory = ConcurrentHashMap<String, MutableList<ChatNotifMessage>>()
+    private val notifiedMessageIds = LinkedHashSet<String>()
+    @Volatile
+    private var dedupLoadedFromPrefs = false
+
+    private fun ensureDedupLoadedLocked(context: Context) {
+        if (dedupLoadedFromPrefs) return
+        dedupLoadedFromPrefs = true
+        runCatching {
+            val raw = context.applicationContext
+                .getSharedPreferences(DEDUP_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_RECENT_MSG_IDS, null)
+                .orEmpty()
+            if (raw.isNotBlank()) {
+                raw.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { notifiedMessageIds.add(it) }
+            }
+        }
+    }
+
+    fun hasNotifiedMessage(context: Context, messageId: String): Boolean {
+        val cleanId = messageId.trim()
+        if (cleanId.isEmpty()) return false
+        synchronized(notifiedMessageIds) {
+            ensureDedupLoadedLocked(context)
+            return notifiedMessageIds.contains(cleanId)
+        }
+    }
+
+    fun markMessagesAsNotified(context: Context, messageIds: Iterable<String>) {
+        val cleanIds = messageIds.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanIds.isEmpty()) return
+        synchronized(notifiedMessageIds) {
+            ensureDedupLoadedLocked(context)
+            var changed = false
+            cleanIds.forEach { id ->
+                if (notifiedMessageIds.add(id)) {
+                    changed = true
+                }
+            }
+            if (!changed) return
+            while (notifiedMessageIds.size > MAX_IN_MEMORY_MSG_IDS) {
+                val oldest = notifiedMessageIds.firstOrNull() ?: break
+                notifiedMessageIds.remove(oldest)
+            }
+            persistNotifiedIdsLocked(context)
+        }
+    }
+
+    private fun tryMarkMessageNotified(context: Context, messageId: String): Boolean {
+        val cleanId = messageId.trim()
+        if (cleanId.isEmpty()) return true
+        synchronized(notifiedMessageIds) {
+            ensureDedupLoadedLocked(context)
+            if (!notifiedMessageIds.add(cleanId)) {
+                return false
+            }
+            while (notifiedMessageIds.size > MAX_IN_MEMORY_MSG_IDS) {
+                val oldest = notifiedMessageIds.firstOrNull() ?: break
+                notifiedMessageIds.remove(oldest)
+            }
+            persistNotifiedIdsLocked(context)
+            return true
+        }
+    }
+
+    private fun persistNotifiedIdsLocked(context: Context) {
+        val tail = notifiedMessageIds.toList().takeLast(MAX_PERSISTED_MSG_IDS).joinToString(",")
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(DEDUP_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_RECENT_MSG_IDS, tail)
+                .apply()
+        }
+    }
 
     fun canPostNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -191,9 +273,11 @@ object FamiChatNotificationHelper {
         chatTitle: String,
         senderName: String,
         body: String,
-        isGroup: Boolean
+        isGroup: Boolean,
+        messageId: String = ""
     ) {
         if (!canPostNotifications(context)) return
+        if (!tryMarkMessageNotified(context, messageId)) return
         ensureChannels(context)
 
         val cleanSender = senderName.ifBlank { "Familiar" }

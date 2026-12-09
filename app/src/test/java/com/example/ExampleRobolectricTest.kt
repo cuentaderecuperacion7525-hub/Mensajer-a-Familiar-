@@ -6113,5 +6113,53 @@ class ExampleRobolectricTest {
     assertTrue(com.example.ui.viewmodel.FamilyViewModel.matchesGlobalSearchQuery(msg, "buena foto"))
     assertEquals("Qué buena foto!", com.example.ui.viewmodel.FamilyViewModel.formatSearchableMessagePreview(msg))
   }
+
+  @Test
+  fun `notifyNewMessage deduplicates repeated notifications with same messageId`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val chatId = "chat_dedup_2924"
+    com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
+
+    com.example.util.FamiChatNotificationHelper.notifyNewMessage(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Cristopher",
+      senderName = "Cristopher",
+      body = "Hola familia",
+      isGroup = false,
+      messageId = "msg_dedup_1"
+    )
+    com.example.util.FamiChatNotificationHelper.notifyNewMessage(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Cristopher",
+      senderName = "Cristopher",
+      body = "Hola familia",
+      isGroup = false,
+      messageId = "msg_dedup_1"
+    )
+    com.example.util.FamiChatNotificationHelper.notifyNewMessage(
+      context = app,
+      chatId = chatId,
+      chatTitle = "Cristopher",
+      senderName = "Cristopher",
+      body = "¿Cómo están?",
+      isGroup = false,
+      messageId = "msg_dedup_2"
+    )
+
+    val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val notif = org.robolectric.Shadows.shadowOf(nm).getNotification(chatId.hashCode())
+    assertNotNull(notif)
+    val style = androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notif!!)
+    assertNotNull(style)
+    assertEquals(listOf("Hola familia", "¿Cómo están?"), style!!.messages.map { it.text.toString() })
+    assertTrue(com.example.util.FamiChatNotificationHelper.hasNotifiedMessage(app, "msg_dedup_1"))
+    assertTrue(com.example.util.FamiChatNotificationHelper.hasNotifiedMessage(app, "msg_dedup_2"))
+
+    com.example.util.FamiChatNotificationHelper.cancelChatNotifications(app, chatId)
+  }
 }
+
 
