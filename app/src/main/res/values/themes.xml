@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
+    <style name="Theme.FamiChat" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>
     </style>
 
     <style name="Theme.FamiChat.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_famichat_splash_logo</item>
-        <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
+        <item name="postSplashScreenTheme">@style/Theme.FamiChat</item>
     </style>
 </resources>

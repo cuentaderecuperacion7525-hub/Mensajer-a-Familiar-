@@ -143,6 +143,7 @@ object ChatSoundHelper {
     fun preload(context: Context) {
         val appContext = context.applicationContext ?: return
         mediaPool.preload(appContext)
+        notificationPool.preload(appContext)
     }
 
     fun playSendSound(context: Context) {

@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -148,6 +149,8 @@ data class ActiveCallUiState(
     val title: String,
     val avatarEmoji: String,
     val avatarColorHex: String,
+    val avatarPhotoData: String = "",
+    val isGroupCall: Boolean = false,
     val callType: CallType,
     val isOutgoing: Boolean = true,
     val isAccepted: Boolean = false,
@@ -573,11 +576,12 @@ class FamilyViewModel(
                 lastSeenText = resolved.statusText
             )
         }
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        if (hasBootFastActiveProfile || hasBootFastSelector) bootInstantMembers else emptyList()
-    )
+    }.distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            if (hasBootFastActiveProfile || hasBootFastSelector) bootInstantMembers else emptyList()
+        )
 
     val selectorMembers: StateFlow<List<FamilyMemberEntity>> = combine(
         members,
@@ -1019,9 +1023,13 @@ class FamilyViewModel(
         callIceScope = null
     }
 
+    private val messagesByChatId: Flow<Map<String, List<ChatMessageEntity>>> = allMessages
+        .map { list -> list.groupBy { it.chatId } }
+        .flowOn(Dispatchers.Default)
+
     private val baseChatPreviews: Flow<List<ChatThreadUi>> = combine(
         rawChats,
-        allMessages,
+        messagesByChatId,
         members,
         _activeMemberId,
         combine(
@@ -1031,7 +1039,7 @@ class FamilyViewModel(
         ) { cleared, localHidden, ttlMap ->
             Triple(cleared, localHidden, ttlMap)
         }
-    ) { chatsList, msgsList, membersList, currentId, (clearedMap, localHiddenKeys, ttlMap) ->
+    ) { chatsList, msgsByChat, membersList, currentId, (clearedMap, localHiddenKeys, ttlMap) ->
         if (currentId == null) return@combine emptyList()
         val membersMap = membersList.associateBy { it.id }
         val meMember = membersMap[currentId]
@@ -1049,16 +1057,16 @@ class FamilyViewModel(
                 meMember == null || MemberVisibilityHelper.canMembersInteract(meMember, participant)
             }
             val chatTtlHours = ttlMap[chat.id] ?: 0
-            val visibleMsgs = msgsList.filter { msg ->
-                msg.chatId == chat.id &&
-                    isMessageVisibleForMember(
-                        msg = msg,
-                        memberId = currentId,
-                        clearedAtMap = clearedMap,
-                        locallyHiddenKeys = localHiddenKeys,
-                        ephemeralTtlHours = chatTtlHours,
-                        nowMs = now
-                    )
+            val chatMsgs = msgsByChat[chat.id].orEmpty()
+            val visibleMsgs = chatMsgs.filter { msg ->
+                isMessageVisibleForMember(
+                    msg = msg,
+                    memberId = currentId,
+                    clearedAtMap = clearedMap,
+                    locallyHiddenKeys = localHiddenKeys,
+                    ephemeralTtlHours = chatTtlHours,
+                    nowMs = now
+                )
             }
             val lastMsg = visibleMsgs.lastOrNull()
             val unreadCount = visibleMsgs.count { msg ->
@@ -1282,6 +1290,8 @@ class FamilyViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var pendingAnswerCallId: String? = null
+    private val _hasPendingAnswerCall = MutableStateFlow(false)
+    val hasPendingAnswerCall: StateFlow<Boolean> = _hasPendingAnswerCall.asStateFlow()
 
     init {
         if (_pinLockoutRemainingSec.value > 0) {
@@ -1305,6 +1315,7 @@ class FamilyViewModel(
                 val targetId = pendingAnswerCallId
                 if (call != null && targetId != null && call.id == targetId && _activeCall.value == null) {
                     pendingAnswerCallId = null
+                    _hasPendingAnswerCall.value = false
                     acceptIncomingCall(call)
                 }
             }
@@ -1322,6 +1333,25 @@ class FamilyViewModel(
                 if (!famId.isNullOrBlank() && !meId.isNullOrBlank() && ttlMap.isNotEmpty() && msgs.isNotEmpty()) {
                     delay(1_200L)
                     sweepExpiredEphemeralMessages(famId, meId, ttlMap, msgs)
+                }
+            }
+        }
+        // Minute ticker while foregrounded when any chat uses ephemeral TTL
+        viewModelScope.launch {
+            combine(
+                _activeFamilyId,
+                _activeMemberId,
+                ephemeralChatTtlMap,
+                _isAppForeground
+            ) { famId, meId, ttlMap, inFg ->
+                Tuple5(famId, meId, ttlMap, inFg, Unit)
+            }.distinctUntilChanged().collectLatest { (famId, meId, ttlMap, inFg, _) ->
+                if (!inFg || famId.isNullOrBlank() || meId.isNullOrBlank() || ttlMap.values.none { it > 0 }) {
+                    return@collectLatest
+                }
+                while (true) {
+                    delay(60_000L)
+                    sweepExpiredEphemeralMessages(famId, meId, ttlMap, allMessages.value)
                 }
             }
         }
@@ -2308,6 +2338,10 @@ class FamilyViewModel(
         } else {
             heartbeatJob?.cancel()
             heartbeatJob = null
+            stopPlayback()
+            if (_voiceRecording.value.isRecording && !_voiceRecording.value.isPaused) {
+                pauseVoiceRecording()
+            }
             val famId = _activeFamilyId.value ?: return
             val memberId = _activeMemberId.value ?: return
             if (notificationsEnabled.value) {
@@ -2601,6 +2635,7 @@ class FamilyViewModel(
         com.example.push.FamiChatAppRuntimeState.activeChatId = null
         stopPlayback()
         cancelVoiceRecording()
+        FamiChatNotificationHelper.clearAllForSessionSwitch(appContext)
         PushRegistrationManager.cancelBackgroundSync(appContext)
         prefs.setDeviceBoundLocally(famId, memberId, false)
         if (!notice.isNullOrBlank()) {
@@ -2664,6 +2699,7 @@ class FamilyViewModel(
         com.example.push.FamiChatAppRuntimeState.activeChatId = null
         stopPlayback()
         cancelVoiceRecording()
+        FamiChatNotificationHelper.clearAllForSessionSwitch(appContext)
         PushRegistrationManager.cancelBackgroundSync(appContext)
         viewModelScope.launch {
             prefs.setActiveMemberId(null)
@@ -2753,6 +2789,11 @@ class FamilyViewModel(
     fun setChatWallpaper(chatId: String, wallpaperKey: String) {
         viewModelScope.launch {
             prefs.setChatWallpaper(chatId, wallpaperKey)
+            if (!wallpaperKey.startsWith("image:")) {
+                withContext(Dispatchers.IO) {
+                    ImageCompressionHelper.deleteWallpaperFilesForChat(appContext, chatId)
+                }
+            }
         }
     }
 
@@ -3377,8 +3418,14 @@ class FamilyViewModel(
             val existing = rawMembers.value.find { it.id == id }
             val resolvedPhoto = when {
                 removePhoto -> ""
-                newPhotoUri != null -> ImageCompressionHelper.compressAvatarToDataUri(appContext, newPhotoUri)
-                    ?: existing?.avatarPhotoData.orEmpty()
+                newPhotoUri != null -> {
+                    val compressed = ImageCompressionHelper.compressAvatarToDataUri(appContext, newPhotoUri)
+                    if (compressed == null) {
+                        showMessage("No se pudo procesar la foto seleccionada. Intenta con otra imagen.")
+                        return@launch
+                    }
+                    compressed
+                }
                 else -> existing?.avatarPhotoData.orEmpty()
             }
             val cleanRestrictedTo = if (isAdmin) {
@@ -4315,11 +4362,8 @@ class FamilyViewModel(
         )
         viewModelScope.launch {
             val res = cloudRepo.createMessage(famId, msg, currentMemberUids(), currentUserId)
-            if (res.isSuccess) {
-                cloudRepo.updateMessageFields(famId, msgId, mapOf("status" to MessageStatus.DELIVERED.name))
-                if (liveUntil != null) {
-                    startLiveLocationTracker(famId, msgId, liveUntil)
-                }
+            if (res.isSuccess && liveUntil != null) {
+                startLiveLocationTracker(famId, msgId, liveUntil)
             }
         }
     }
@@ -4388,10 +4432,7 @@ class FamilyViewModel(
             authorUid = currentUserId
         )
         viewModelScope.launch {
-            val res = cloudRepo.createMessage(famId, msg, currentMemberUids(), currentUserId)
-            if (res.isSuccess) {
-                cloudRepo.updateMessageFields(famId, msgId, mapOf("status" to MessageStatus.DELIVERED.name))
-            }
+            cloudRepo.createMessage(famId, msg, currentMemberUids(), currentUserId)
         }
     }
 
@@ -4936,6 +4977,16 @@ class FamilyViewModel(
         )
 
         val canUseCamera = callType == CallType.VIDEO && hasCameraPermission()
+        val isGroupCall = chat?.type == ChatType.GROUP
+        val resolvedPhotoData = when {
+            isGroupCall -> ""
+            chat?.type == ChatType.DIRECT -> targetMembers.firstOrNull()?.avatarPhotoData.orEmpty()
+            chat == null && chatId.startsWith("virtual_direct_") -> {
+                val partnerId = chatId.removePrefix("virtual_direct_")
+                members.value.find { it.id == partnerId }?.avatarPhotoData.orEmpty()
+            }
+            else -> chatPreviews.value.find { it.chat.id == chatId }?.displayPhotoData.orEmpty()
+        }
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         _activeCall.value = ActiveCallUiState(
@@ -4944,6 +4995,8 @@ class FamilyViewModel(
             title = title,
             avatarEmoji = avatarEmoji,
             avatarColorHex = avatarColorHex,
+            avatarPhotoData = resolvedPhotoData,
+            isGroupCall = isGroupCall,
             callType = callType,
             isOutgoing = true,
             isAccepted = false,
@@ -5018,13 +5071,18 @@ class FamilyViewModel(
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
         val activeIceScope = resetCallIceScope()
+        val incomingChat = rawChats.value.find { it.id == call.chatId }
+        val isGroupCall = incomingChat?.type == ChatType.GROUP
         val resolvedTitle = caller?.name ?: call.title
+        val resolvedPhotoData = if (isGroupCall) "" else caller?.avatarPhotoData.orEmpty()
         _activeCall.value = ActiveCallUiState(
             callId = call.id,
             chatId = call.chatId,
             title = resolvedTitle,
             avatarEmoji = caller?.avatarEmoji ?: call.avatarEmoji,
             avatarColorHex = caller?.avatarColorHex ?: call.avatarColorHex,
+            avatarPhotoData = resolvedPhotoData,
+            isGroupCall = isGroupCall,
             callType = call.callType,
             isOutgoing = false,
             isAccepted = true,
@@ -5036,15 +5094,26 @@ class FamilyViewModel(
         )
         FamiChatCallService.start(appContext, resolvedTitle, call.callType == CallType.VIDEO)
         viewModelScope.launch {
-            cloudRepo.updateCallStatus(
+            val statusRes = cloudRepo.updateCallStatus(
                 familyId = famId,
                 callId = call.id,
                 signalStatus = CallSignalStatus.CONNECTED,
                 connectedAt = System.currentTimeMillis(),
                 directionName = CallDirection.INCOMING.name
             )
+            if (statusRes.isFailure) {
+                cancelCallIceScope()
+                webRtcCallManager.closeSession()
+                FamiChatCallService.stop(appContext)
+                if (_activeCall.value?.callId == call.id) {
+                    _activeCall.value = null
+                }
+                showMessage("No se pudo conectar la llamada. Revisa tu conexión.")
+                return@launch
+            }
             if (_activeCall.value?.callId != call.id) {
                 cancelCallIceScope()
+                FamiChatCallService.stop(appContext)
                 return@launch
             }
             var lastHandledOfferSdp: String? = null
@@ -5105,6 +5174,8 @@ class FamilyViewModel(
 
     fun declineIncomingCall(call: CallRecordEntity) {
         val famId = _activeFamilyId.value ?: return
+        pendingAnswerCallId = null
+        _hasPendingAnswerCall.value = false
         cancelCallIceScope()
         voiceAudio.stopRingtone()
         FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
@@ -5127,9 +5198,18 @@ class FamilyViewModel(
         val existing = rawCalls.value.find { it.id == cleanId } ?: calls.value.find { it.id == cleanId }
         if (existing != null && existing.callStatus == CallSignalStatus.RINGING && _activeCall.value == null) {
             pendingAnswerCallId = null
+            _hasPendingAnswerCall.value = false
             acceptIncomingCall(existing)
         } else {
             pendingAnswerCallId = cleanId
+            _hasPendingAnswerCall.value = true
+            viewModelScope.launch {
+                delay(25_000L)
+                if (pendingAnswerCallId == cleanId) {
+                    pendingAnswerCallId = null
+                    _hasPendingAnswerCall.value = false
+                }
+            }
         }
     }
 
@@ -5166,7 +5246,7 @@ class FamilyViewModel(
             )
             if (started) {
                 _activeCall.update { cur ->
-                    cur?.copy(isScreenSharing = true, isCameraOn = true)
+                    cur?.copy(isScreenSharing = true)
                 }
                 showMessage("Compartiendo tu pantalla en la videollamada")
             } else {
@@ -5362,6 +5442,8 @@ class FamilyViewModel(
     }
 
     fun endActiveCall() {
+        pendingAnswerCallId = null
+        _hasPendingAnswerCall.value = false
         callMonitorJob?.cancel()
         cancelCallIceScope()
         voiceAudio.stopRingtone()

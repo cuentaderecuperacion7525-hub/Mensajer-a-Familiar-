@@ -661,6 +661,13 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                     val biometricLockPref by vm.biometricLockEnabled.collectAsStateWithLifecycle()
+                    val activeCallState by vm.activeCall.collectAsStateWithLifecycle()
+                    val incomingCallState by vm.incomingCall.collectAsStateWithLifecycle()
+                    val hasPendingAnswerCallState by vm.hasPendingAnswerCall.collectAsStateWithLifecycle()
+                    val hasCallInProgressOrPending = activeCallState != null ||
+                        incomingCallState != null ||
+                        pendingAnswerCallId != null ||
+                        hasPendingAnswerCallState
                     Box(modifier = Modifier.fillMaxSize()) {
                         FamiChatApp(
                             vm = vm,
@@ -689,6 +696,7 @@ class MainActivity : FragmentActivity() {
                             onSignOutGoogle = {
                                 isExplicitSignedOut = true
                                 signedInOverride = null
+                                FamiChatNotificationHelper.clearAllForSessionSwitch(appContext)
                                 scope.launch {
                                     prefs.setActiveMemberId(null)
                                     prefs.setActiveFamilyId(null)
@@ -697,8 +705,8 @@ class MainActivity : FragmentActivity() {
                             }
                         )
 
-                        if (biometricLockPref && !isBiometricUnlocked) {
-                            LaunchedEffect(biometricLockPref, isBiometricUnlocked) {
+                        if (biometricLockPref && !isBiometricUnlocked && !hasCallInProgressOrPending) {
+                            LaunchedEffect(biometricLockPref, isBiometricUnlocked, hasCallInProgressOrPending) {
                                 launchBiometricAuth(
                                     onFallbackUnavailable = {
                                         vm.setBiometricLockEnabled(false)

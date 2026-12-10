@@ -111,6 +111,17 @@ class FamiChatMessagingService : FirebaseMessagingService() {
             val callerMemberId = data["callerMemberId"].orEmpty()
             if (!activeMemberId.isNullOrBlank() && callerMemberId == activeMemberId) return
             if (callerMemberId.isNotBlank() && blockedMemberIds.contains(callerMemberId)) return
+            val callTargetIds = data["targetMemberIds"]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            if (!activeMemberId.isNullOrBlank() &&
+                callTargetIds.isNotEmpty() &&
+                !callTargetIds.contains(activeMemberId)
+            ) {
+                return
+            }
             val callerMember = cachedMembers.find { it.id == callerMemberId }
             if (meMember != null) {
                 if (MemberVisibilityHelper.isMemberRestricted(meMember) &&
@@ -198,9 +209,15 @@ class FamiChatMessagingService : FirebaseMessagingService() {
             }
             if (!famId.isNullOrBlank() && messageId.isNotBlank()) {
                 runCatching {
-                    withTimeoutOrNull(3_000L) {
-                        val repo = FamilyCloudRepository(appContext)
-                        repo.markMessageDeliveredToRecipient(famId, messageId)
+                    withTimeoutOrNull(4_000L) {
+                        val readyUid = Firebase.auth.currentUser?.uid
+                            ?: withTimeoutOrNull(2_000L) {
+                                Firebase.auth.authStateFlow().first { it != null }?.uid
+                            }
+                        if (!readyUid.isNullOrBlank()) {
+                            val repo = FamilyCloudRepository(appContext)
+                            repo.markMessageDeliveredToRecipient(famId, messageId)
+                        }
                     }
                 }
             }

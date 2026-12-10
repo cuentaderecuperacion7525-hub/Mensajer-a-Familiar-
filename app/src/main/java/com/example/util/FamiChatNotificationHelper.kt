@@ -684,6 +684,32 @@ object FamiChatNotificationHelper {
         }
     }
 
+    fun clearAllForSessionSwitch(context: Context) {
+        synchronized(chatMessageHistory) {
+            chatMessageHistory.clear()
+        }
+        cancelAllIncomingCallNotifications(context)
+        val compat = NotificationManagerCompat.from(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.activeNotifications?.forEach { sbn ->
+                    val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        sbn.notification?.channelId
+                    } else {
+                        null
+                    }
+                    if (channelId == CHANNEL_MESSAGES ||
+                        channelId == CHANNEL_CALLS ||
+                        (channelId == null && sbn.id != NOTIFICATION_ID_REALTIME_SYNC && sbn.id != NOTIFICATION_ID_ACTIVE_CALL)
+                    ) {
+                        compat.cancel(sbn.tag, sbn.id)
+                    }
+                }
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun notifyRealtimeServiceNeedsReactivation(context: Context) {
         if (!canPostNotifications(context)) return

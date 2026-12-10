@@ -91,6 +91,7 @@ import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.FamilySpace
 import com.example.data.remote.GoogleAuthHelper
 import com.example.data.remote.GoogleAuthResult
+import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.AvatarColors
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.OnlineGreen
@@ -616,6 +617,7 @@ fun IncomingCallOverlay(
                 )
             }
 
+            val callerPhotoData = callerMember?.avatarPhotoData.orEmpty()
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
@@ -624,15 +626,13 @@ fun IncomingCallOverlay(
                         .clip(CircleShape)
                         .background(accent.copy(alpha = 0.22f))
                 )
-                Box(
-                    modifier = Modifier
-                        .size(132.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.4f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = emoji, fontSize = 58.sp)
-                }
+                MemberAvatar(
+                    emoji = emoji,
+                    colorHex = callerMember?.avatarColorHex ?: call.avatarColorHex,
+                    photoData = callerPhotoData,
+                    nameForInitials = displayName,
+                    size = 132.dp
+                )
             }
 
             Row(

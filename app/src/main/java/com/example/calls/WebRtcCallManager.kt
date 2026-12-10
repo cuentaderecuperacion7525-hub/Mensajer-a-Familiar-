@@ -93,6 +93,7 @@ class WebRtcCallManager(
     private var isCallerRole: Boolean = false
     private var currentIsVideoCall: Boolean = false
     private var currentIsSpeakerOn: Boolean = false
+    private var cameraEnabledBeforeScreenShare: Boolean = true
     private var onOfferCreatedCallback: ((String) -> Unit)? = null
     private var onIceRestartRequestedCallback: (() -> Unit)? = null
     private var iceRestartCount: Int = 0
@@ -1084,6 +1085,7 @@ class WebRtcCallManager(
             val captureH = ((dm.heightPixels * scale).toInt() / 2 * 2).coerceIn(360, 1280)
             capturer.startCapture(captureW, captureH, 15)
 
+            cameraEnabledBeforeScreenShare = localVideoTrack?.enabled() ?: false
             runCatching { videoCapturer?.stopCapture() }
             boundLocalRenderer?.let { r -> runCatching { localVideoTrack?.removeSink(r) } }
 
@@ -1118,9 +1120,10 @@ class WebRtcCallManager(
         try {
             boundLocalRenderer?.let { r -> runCatching { screenVideoTrack?.removeSink(r) } }
             localVideoTrack?.let { camTrack ->
+                runCatching { camTrack.setEnabled(cameraEnabledBeforeScreenShare) }
                 runCatching { videoSender?.setTrack(camTrack, false) }
             }
-            if (currentIsVideoCall) {
+            if (currentIsVideoCall && cameraEnabledBeforeScreenShare) {
                 runCatching {
                     videoCapturer?.startCapture(activeCameraWidth, activeCameraHeight, activeCameraFps)
                 }.onFailure {
@@ -1244,6 +1247,7 @@ class WebRtcCallManager(
         }
         _hasRemoteVideo.value = false
         _isScreenSharing.value = false
+        cameraEnabledBeforeScreenShare = true
         _iceStateText.value = "Conectando red..."
 
         try {

@@ -568,6 +568,7 @@ fun ChatRoomScreen(
     }
     val customWallpaperPath = remember(selectedWallpaperKey) {
         ChatWallpaperPalette.extractImagePath(selectedWallpaperKey)
+            ?.takeIf { path -> File(path).exists() }
     }
 
     LaunchedEffect(viewerImageUri, viewerVideoFile) {

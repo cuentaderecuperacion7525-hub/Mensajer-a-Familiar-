@@ -162,11 +162,34 @@ object ImageCompressionHelper {
             val safeId = chatId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "chat" }
             val outFile = File(dir, "wp_${safeId}_${System.currentTimeMillis()}.jpg")
             outFile.writeBytes(baos.toByteArray())
+            deleteWallpaperFilesForChat(context, chatId, keepFileName = outFile.name)
             "image:${outFile.absolutePath}"
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    fun deleteWallpaperFilesForChat(
+        context: Context,
+        chatId: String,
+        keepFileName: String? = null
+    ) {
+        runCatching {
+            val dir = File(context.filesDir, "chat_wallpapers")
+            if (!dir.exists() || !dir.isDirectory) return
+            val safeId = chatId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "chat" }
+            val prefix = "wp_${safeId}_"
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile &&
+                    file.name.startsWith(prefix) &&
+                    file.name.endsWith(".jpg") &&
+                    file.name != keepFileName
+                ) {
+                    file.delete()
+                }
+            }
         }
     }
 

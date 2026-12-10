@@ -1,5 +1,26 @@
 # Novedades de FamiChat
 
+## 2.9.28
+- **Botón de contacto por correo corregido**: Se agregó la declaración de visibilidad de correo en el manifiesto para que **Escribir al desarrollador** abra directamente tu app de correo en Android 11 y superiores.
+- **APK Release más ligero con R8 activo**: Se habilitó la optimización de código y recursos en compilaciones de lanzamiento manteniendo los nombres de diagnóstico para lograr descargas y actualizaciones más rápidas.
+- **Limpieza de compilación y tema base**: Se retiró el plugin KSP sin uso, se sincronizó el nombre del tema base con FamiChat y se actualizaron las lecturas de Gradle para compatibilidad total con Configuration Cache.
+
+## 2.9.27
+- **Foto real en llamadas activas, burbuja y PiP**: La pantalla de llamada en curso, la miniatura flotante y el modo Picture-in-Picture ahora muestran la foto de perfil del contacto (o sus iniciales si no tiene foto).
+- **Cámara y pantalla compartida más precisas**: Compartir pantalla ya no reactiva tu cámara automáticamente al terminar si la habías apagado, y el botón de compartir pantalla solo aparece cuando hay video local disponible.
+- **Pausa automática de audio al salir de la app**: Al minimizar FamiChat, se detiene la reproducción de notas de voz y se pausa automáticamente cualquier grabación activa para liberar el micrófono sin perder lo grabado.
+- **Limpieza de notificaciones al cambiar de perfil**: Al cerrar sesión o cambiar de perfil familiar en un mismo teléfono, se limpian las notificaciones visibles y su historial en memoria.
+- **Fondos personalizados y sonido de envío más confiables**: Si falta el archivo local de un fondo de galería vuelve automáticamente al fondo clásico; además se precarga el sonido de envío en modo notificaciones y se valida la sesión antes de rechazar llamadas desde la barra.
+
+## 2.9.26
+- **Llamadas desde notificación sin bloqueo biométrico**: Al contestar una llamada entrante desde la barra de notificaciones con el bloqueo biométrico activado, la llamada abre directamente sin quedar bloqueada; la biometría vuelve a proteger la app al terminar la llamada.
+- **Foto de perfil real en llamadas entrantes**: La pantalla de llamada entrante muestra ahora la foto de perfil de quien te llama (o sus iniciales si no tiene foto).
+- **Llamadas más confiables y notificaciones precisas**: Si falla la conexión inicial al contestar una llamada, se restaura correctamente el estado y se muestra un aviso claro; además, en segundo plano solo se muestra notificación de llamada si corresponde a tu perfil y la confirmación de entrega de mensajes espera de forma segura a la sesión activa.
+- **Avisos fijados filtrados correctamente**: La tarjeta de avisos fijados en *Novedades* muestra únicamente notas realmente marcadas como fijadas.
+- **Mensajes temporales al día y estados reales**: Los mensajes con expiración automática se limpian periódicamente mientras usas la app, y las ubicaciones o encuestas pasan a doble palomita solo tras entrega real.
+- **Validación al guardar foto de miembro y limpieza de fondos**: El panel de administración avisa claramente si no pudo procesar una foto nueva de perfil; al cambiar o quitar el fondo de un chat se eliminan los archivos anteriores no usados.
+- **Mejor rendimiento en segundo plano**: Reducción de recálculos innecesarios al actualizar estados de conexión y listas de chats.
+
 ## 2.9.25
 - **Foto de perfil en pantalla completa**: En la pantalla de información de cada familiar o grupo, ahora puedes tocar su foto de perfil para abrirla en tamaño completo con zoom.
 - **Imagen de galería como fondo del chat**: Desde los 3 puntitos del chat o en *Ajustes del chat → Fondo del chat*, ahora puedes elegir una foto de tu galería como fondo personalizado para cada conversación y quitarla cuando quieras.

@@ -20,10 +20,12 @@
 -dontwarn com.google.firebase.**
 -dontwarn com.google.android.gms.**
 
-# --- Jetpack Credentials & Google Identity ---
+# --- Jetpack Credentials, Google Identity & Biometric ---
 -keep class androidx.credentials.** { *; }
+-keep class androidx.biometric.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
 -dontwarn androidx.credentials.**
+-dontwarn androidx.biometric.**
 -dontwarn com.google.android.libraries.identity.googleid.**
 
 # --- WorkManager ---

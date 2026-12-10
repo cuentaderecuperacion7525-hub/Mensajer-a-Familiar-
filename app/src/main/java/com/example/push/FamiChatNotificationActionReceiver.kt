@@ -93,14 +93,17 @@ class FamiChatNotificationActionReceiver : BroadcastReceiver() {
                 FamiChatNotificationHelper.cancelCallNotification(appContext, callId)
                 FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
                 if (!famId.isNullOrBlank() && callId.isNotBlank()) {
-                    val repo = FamilyCloudRepository(appContext)
-                    repo.updateCallStatus(
-                        familyId = famId,
-                        callId = callId,
-                        signalStatus = CallSignalStatus.DECLINED,
-                        durationSec = 0,
-                        directionName = CallDirection.MISSED.name
-                    )
+                    val uid = resolveAuthUid()
+                    if (!uid.isNullOrBlank()) {
+                        val repo = FamilyCloudRepository(appContext)
+                        repo.updateCallStatus(
+                            familyId = famId,
+                            callId = callId,
+                            signalStatus = CallSignalStatus.DECLINED,
+                            durationSec = 0,
+                            directionName = CallDirection.MISSED.name
+                        )
+                    }
                 }
             }
 

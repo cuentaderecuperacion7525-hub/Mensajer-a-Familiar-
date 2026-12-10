@@ -236,6 +236,9 @@ fun ContactInfoScreen(
     val customWallpaperPath = remember(selectedWallpaperKey) {
         ChatWallpaperPalette.extractImagePath(selectedWallpaperKey)
     }
+    val customWallpaperFileExists = remember(customWallpaperPath) {
+        customWallpaperPath?.let { File(it).exists() } == true
+    }
 
     var selectedSharedTab by remember { mutableStateOf(ContactSharedTab.PHOTOS) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -926,7 +929,7 @@ fun ContactInfoScreen(
                                         .border(1.dp, wallpaperBorder, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (customWallpaperPath != null) {
+                                    if (customWallpaperPath != null && customWallpaperFileExists) {
                                         AsyncImage(
                                             model = File(customWallpaperPath),
                                             contentDescription = null,
@@ -1326,16 +1329,34 @@ fun ContactInfoScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            AsyncImage(
-                                model = File(customWallpaperPath),
-                                contentDescription = "Fondo personalizado actual",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
+                            if (customWallpaperFileExists) {
+                                AsyncImage(
+                                    model = File(customWallpaperPath),
+                                    contentDescription = "Fondo personalizado actual",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isDarkTheme) currentWallpaper.darkBg else currentWallpaper.lightBg)
+                                        .border(1.dp, wallpaperBorder, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = inkSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             Text(
-                                text = "Imagen propia activa",
+                                text = if (customWallpaperFileExists) "Imagen propia activa" else "Imagen no disponible",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = inkPrimary,

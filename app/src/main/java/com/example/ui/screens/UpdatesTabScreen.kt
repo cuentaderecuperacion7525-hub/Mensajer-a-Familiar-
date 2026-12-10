@@ -214,6 +214,7 @@ fun UpdatesTabScreen(
     val brandBlue = if (isDarkTheme) MaterialTheme.colorScheme.primary else UpdatesBrandBlue
     val viewedRingColor = if (isDarkTheme) MaterialTheme.colorScheme.outline else UpdatesViewedRingGray
     val statusUploadEntry = mediaTransferProgress.entries.firstOrNull { it.key.startsWith("st_") }
+    val pinnedNotes = remember(notes) { notes.filter { it.isPinned } }
 
     LazyColumn(
         modifier = Modifier
@@ -222,11 +223,11 @@ fun UpdatesTabScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        // Optional pinned family notices card ONLY when published family notes exist
-        if (notes.isNotEmpty()) {
+        // Optional pinned family notices card ONLY when pinned family notes exist
+        if (pinnedNotes.isNotEmpty()) {
             item(key = "family_notices_pinned_card") {
                 FamilyNoticesPinnedCard(
-                    notes = notes,
+                    notes = pinnedNotes,
                     membersMap = membersMap,
                     isDarkTheme = isDarkTheme,
                     primaryText = primaryText,

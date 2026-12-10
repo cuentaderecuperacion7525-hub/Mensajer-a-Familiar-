@@ -6,7 +6,7 @@ import org.gradle.process.CommandLineArgumentProvider
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.google.devtools.ksp)
+  // alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
@@ -19,36 +19,40 @@ android {
     applicationId = "com.aistudio.nidofamiliar.mrxqkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 167
-    versionName = "2.9.25"
+    versionCode = 170
+    versionName = "2.9.28"
 
-    val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "").trim().replace("\"", "")
+    val githubRepo = providers.environmentVariable("GITHUB_REPOSITORY")
+      .orElse("")
+      .get()
+      .trim()
+      .replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
     val currentVersionName = versionName.orEmpty()
-    val versionReleaseNotes = run {
-      val notesFile = File(rootDir, "RELEASE_NOTES.md")
-      if (!notesFile.isFile || currentVersionName.isBlank()) {
-        ""
-      } else {
-        val header = "## $currentVersionName"
-        var collecting = false
-        val collected = mutableListOf<String>()
-        for (rawLine in notesFile.readLines(Charsets.UTF_8)) {
-          val trimmed = rawLine.trim()
-          if (trimmed.startsWith("## ")) {
-            if (collecting) break
-            if (trimmed == header || trimmed.startsWith("$header ")) {
-              collecting = true
-            }
-            continue
+    val releaseNotesRaw = rootProject.layout.projectDirectory
+      .file("RELEASE_NOTES.md")
+      .let { providers.fileContents(it).asText.orElse("").get() }
+    val versionReleaseNotes = if (releaseNotesRaw.isBlank() || currentVersionName.isBlank()) {
+      ""
+    } else {
+      val header = "## $currentVersionName"
+      var collecting = false
+      val collected = mutableListOf<String>()
+      for (rawLine in releaseNotesRaw.lineSequence()) {
+        val trimmed = rawLine.trim()
+        if (trimmed.startsWith("## ")) {
+          if (collecting) break
+          if (trimmed == header || trimmed.startsWith("$header ")) {
+            collecting = true
           }
-          if (collecting && trimmed.isNotEmpty()) {
-            collected += trimmed
-          }
+          continue
         }
-        collected.joinToString("\n")
+        if (collecting && trimmed.isNotEmpty()) {
+          collected += trimmed
+        }
       }
+      collected.joinToString("\n")
     }
     val escapedReleaseNotes = buildString {
       append('"')
@@ -66,7 +70,7 @@ android {
     }
     buildConfigField("String", "VERSION_RELEASE_NOTES", escapedReleaseNotes)
 
-    if (System.getenv("GITHUB_ACTIONS") == "true") {
+    if (providers.environmentVariable("GITHUB_ACTIONS").orElse("").get() == "true") {
       ndk {
         abiFilters += listOf("arm64-v8a", "armeabi-v7a")
       }
@@ -96,8 +100,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
-      isShrinkResources = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

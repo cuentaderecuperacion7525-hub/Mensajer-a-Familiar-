@@ -86,11 +86,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.calls.WebRtcCallManager
 import com.example.data.model.CallType
+import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.util.TimeFormatters
-import com.example.util.parseHexColor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.webrtc.SurfaceViewRenderer
@@ -167,7 +167,6 @@ fun CallOverlayScreen(
         ),
         label = "ring_scale"
     )
-    val accent = parseHexColor(callState.avatarColorHex)
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -310,18 +309,15 @@ fun CallOverlayScreen(
                                 .background(Color.White.copy(alpha = 0.12f))
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(136.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = callState.avatarEmoji,
-                            fontSize = 62.sp
-                        )
-                    }
+                    MemberAvatar(
+                        emoji = callState.avatarEmoji,
+                        colorHex = callState.avatarColorHex,
+                        photoData = callState.avatarPhotoData,
+                        nameForInitials = callState.title,
+                        isGroupAvatar = callState.isGroupCall,
+                        size = 136.dp,
+                        cornerRadius = 68.dp
+                    )
                 }
             } else {
                 Spacer(modifier = Modifier.height(20.dp))
@@ -475,7 +471,9 @@ fun CallOverlayScreen(
                             tag = "call_camera_button",
                             onClick = onToggleCamera
                         )
-                        if (onRequestStartScreenShare != null) {
+                        if (onRequestStartScreenShare != null &&
+                            (callState.isScreenSharing || webRtcCallManager?.hasLocalVideoTrack() != false)
+                        ) {
                             CallControlButton(
                                 icon = if (callState.isScreenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
                                 label = if (callState.isScreenSharing) "Dejar" else "Pantalla",
@@ -563,7 +561,6 @@ fun InAppFloatingCallOverlay(
     val hasRemoteVideo by remember(webRtcCallManager) {
         webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
     }.collectAsState()
-    val accent = parseHexColor(callState.avatarColorHex)
     val density = LocalDensity.current
 
     var offsetX by remember { mutableFloatStateOf(0f) }
@@ -634,15 +631,15 @@ fun InAppFloatingCallOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(CircleShape)
-                                        .background(accent.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(text = callState.avatarEmoji, fontSize = 26.sp)
-                                }
+                                MemberAvatar(
+                                    emoji = callState.avatarEmoji,
+                                    colorHex = callState.avatarColorHex,
+                                    photoData = callState.avatarPhotoData,
+                                    nameForInitials = callState.title,
+                                    isGroupAvatar = callState.isGroupCall,
+                                    size = 52.dp,
+                                    cornerRadius = 26.dp
+                                )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = if (callState.isConnected) "En llamada" else "Conectando...",
@@ -778,15 +775,15 @@ fun InAppFloatingCallOverlay(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = callState.avatarEmoji, fontSize = 20.sp)
-                    }
+                    MemberAvatar(
+                        emoji = callState.avatarEmoji,
+                        colorHex = callState.avatarColorHex,
+                        photoData = callState.avatarPhotoData,
+                        nameForInitials = callState.title,
+                        isGroupAvatar = callState.isGroupCall,
+                        size = 36.dp,
+                        cornerRadius = 18.dp
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.widthIn(max = 110.dp)) {
                         Text(
@@ -884,7 +881,6 @@ fun CallPictureInPictureView(
     val hasRemoteVideo by remember(webRtcCallManager) {
         webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
     }.collectAsState()
-    val accent = parseHexColor(callState.avatarColorHex)
 
     Box(
         modifier = Modifier
@@ -953,15 +949,15 @@ fun CallPictureInPictureView(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.35f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = callState.avatarEmoji, fontSize = 28.sp)
-                }
+                MemberAvatar(
+                    emoji = callState.avatarEmoji,
+                    colorHex = callState.avatarColorHex,
+                    photoData = callState.avatarPhotoData,
+                    nameForInitials = callState.title,
+                    isGroupAvatar = callState.isGroupCall,
+                    size = 56.dp,
+                    cornerRadius = 28.dp
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = callState.title,
