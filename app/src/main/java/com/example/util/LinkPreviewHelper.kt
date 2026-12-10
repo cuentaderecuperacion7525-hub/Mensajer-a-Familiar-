@@ -1,5 +1,9 @@
 package com.example.util
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +90,26 @@ object LinkPreviewHelper {
         if (!text.contains("https://", ignoreCase = true)) return null
         val match = URL_REGEX.find(text)?.value ?: return null
         return match.trimEnd('.', ',', ';', ')', ']', '!', '?')
+    }
+
+    fun openUrlSafely(context: Context, rawUrl: String): Boolean {
+        val clean = rawUrl.trim()
+        if (clean.isBlank()) return false
+        val uri = runCatching { Uri.parse(clean) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if ((scheme != "https" && scheme != "http") || uri.host.isNullOrBlank()) {
+            return false
+        }
+        return runCatching {
+            SystemPromptSuppression.suppressNextBiometricRelock()
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun getCachedPreview(url: String): LinkPreviewData? = cache.get(url)

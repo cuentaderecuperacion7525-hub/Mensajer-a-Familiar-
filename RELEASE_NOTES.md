@@ -1,5 +1,12 @@
 # Novedades de FamiChat
 
+## 2.9.29
+- **Pausa automática en reproductores y editor de momentos**: Al minimizar la app o apagar la pantalla, se pausan de inmediato los videos en pantalla completa, la música de fondo, el recortador de audio y las vistas previas del estudio de momentos.
+- **Publicación de fotos con menor uso de memoria**: Se ajustó la resolución interna de trabajo al renderizar momentos con texto, stickers o dibujos y se añadió respaldo automático si un dispositivo de poca RAM se queda sin memoria.
+- **Notas de voz sin toques accidentales**: Se bloqueó el doble inicio al tocar o deslizar rápido el botón de micrófono y ahora se muestra un aviso claro cuando una nota dura menos de 1 segundo o supera el límite de tamaño.
+- **Compartir pantalla y llamadas más estables**: El inicio de pantalla compartida espera la confirmación real del servicio en primer plano y se liberan por completo los recursos nativos de WebRTC al cerrar la app.
+- **Enlaces y compartición externa más seguros**: Los enlaces en chats y perfil validan el esquema web y avisan si no hay navegador disponible, mientras que compartir fotos, videos y documentos adjunta permisos `ClipData` completos y manejo seguro de errores.
+
 ## 2.9.28
 - **Botón de contacto por correo corregido**: Se agregó la declaración de visibilidad de correo en el manifiesto para que **Escribir al desarrollador** abra directamente tu app de correo en Android 11 y superiores.
 - **APK Release más ligero con R8 activo**: Se habilitó la optimización de código y recursos en compilaciones de lanzamiento manteniendo los nombres de diagnóstico para lograr descargas y actualizaciones más rápidas.

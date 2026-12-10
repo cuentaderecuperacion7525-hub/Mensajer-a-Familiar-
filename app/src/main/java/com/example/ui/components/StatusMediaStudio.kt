@@ -139,6 +139,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.model.FamilyMemberEntity
@@ -329,9 +332,35 @@ fun StatusMediaStudioScreen(
         runCatching { mp.setVolume(vol, vol) }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppInBackground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isAppInBackground = true
+                    runCatching { musicPreviewPlayer?.takeIf { it.isPlaying }?.pause() }
+                    runCatching { videoViewRef?.takeIf { it.isPlaying }?.pause() }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppInBackground = false
+                    if (activeDraft.isVideo && isVideoPlaying) {
+                        runCatching { videoViewRef?.takeIf { !it.isPlaying }?.start() }
+                    }
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     // Music player setup & trimmed loop
     val activeTrack = activeDraft.musicTrack
     val shouldPlayMusic = activeTrack != null &&
+        !isAppInBackground &&
         activeTool == ActiveStudioTool.NONE &&
         !isOverlayModalOpen &&
         !isPublishing &&
@@ -627,6 +656,13 @@ fun StatusMediaStudioScreen(
                         )
                     }
                     key(activeDraft.uri) {
+                        DisposableEffect(activeDraft.uri) {
+                            onDispose {
+                                runCatching { videoViewRef?.stopPlayback() }
+                                videoViewRef = null
+                                videoPlayerRef = null
+                            }
+                        }
                         AndroidView(
                             factory = { ctx ->
                                 FrameLayout(ctx).apply {
@@ -644,13 +680,18 @@ fun StatusMediaStudioScreen(
                                             mp.isLooping = true
                                             val vol = if (muteVideoAudio) 0f else 1f
                                             mp.setVolume(vol, vol)
-                                            if (isVideoPlaying) start()
+                                            if (isVideoPlaying && !isAppInBackground) start()
                                         }
                                         setOnErrorListener { _, _, _ -> true }
                                     }
                                     videoViewRef = vv
                                     addView(vv)
                                 }
+                            },
+                            onRelease = {
+                                runCatching { videoViewRef?.stopPlayback() }
+                                videoViewRef = null
+                                videoPlayerRef = null
                             },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -665,7 +706,9 @@ fun StatusMediaStudioScreen(
                                         runCatching { if (vv.isPlaying) vv.pause() }
                                     } else {
                                         isVideoPlaying = true
-                                        runCatching { if (!vv.isPlaying) vv.start() }
+                                        if (!isAppInBackground) {
+                                            runCatching { if (!vv.isPlaying) vv.start() }
+                                        }
                                     }
                                 }
                         )

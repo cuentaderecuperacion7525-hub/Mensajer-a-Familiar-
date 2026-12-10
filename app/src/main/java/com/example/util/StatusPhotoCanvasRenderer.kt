@@ -28,7 +28,7 @@ import kotlin.math.min
  * Canvas at full working resolution, then safely compresses to JPEG data URI within Firestore limits.
  */
 object StatusPhotoCanvasRenderer {
-    private const val MAX_CANVAS_SIDE_PX = 2048
+    private const val MAX_CANVAS_SIDE_PX = 1280
     private const val MAX_OUTPUT_SIDE_PX = 1280
     private const val MAX_OUTPUT_BYTES = 420 * 1024
 
@@ -47,8 +47,9 @@ object StatusPhotoCanvasRenderer {
         var workingBitmap: Bitmap? = null
         var strokeBitmap: Bitmap? = null
         var scaledOutput: Bitmap? = null
+        var fallbackNeeded = false
 
-        try {
+        val rendered = try {
             orientedBitmap = decodeOrientedPhotoBitmap(context, photoUri) ?: return@withContext null
             val w = orientedBitmap.width.coerceAtLeast(1)
             val h = orientedBitmap.height.coerceAtLeast(1)
@@ -150,7 +151,8 @@ object StatusPhotoCanvasRenderer {
 
             val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             "data:image/jpeg;base64,$encoded"
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            fallbackNeeded = true
             null
         } finally {
             runCatching { orientedBitmap?.takeIf { !it.isRecycled }?.recycle() }
@@ -158,6 +160,12 @@ object StatusPhotoCanvasRenderer {
             runCatching { strokeBitmap?.takeIf { !it.isRecycled }?.recycle() }
             runCatching { scaledOutput?.takeIf { !it.isRecycled }?.recycle() }
         }
+
+        if (rendered != null) return@withContext rendered
+        if (fallbackNeeded) {
+            return@withContext ImageCompressionHelper.compressToDataUri(context, photoUri)
+        }
+        null
     }
 
     private fun drawStickerOverlay(

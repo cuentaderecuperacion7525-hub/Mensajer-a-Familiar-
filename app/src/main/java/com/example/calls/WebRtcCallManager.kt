@@ -1347,6 +1347,20 @@ class WebRtcCallManager(
         closeSessionInternal()
     }
 
+    fun disposeFactory() {
+        closeSessionInternal()
+        try {
+            peerConnectionFactory?.dispose()
+            peerConnectionFactory = null
+        } catch (_: Throwable) {
+        }
+        try {
+            eglBase?.release()
+            eglBase = null
+        } catch (_: Throwable) {
+        }
+    }
+
     private open class SimpleSdpObserver : SdpObserver {
         override fun onCreateSuccess(desc: SessionDescription?) {}
         override fun onSetSuccess() {}

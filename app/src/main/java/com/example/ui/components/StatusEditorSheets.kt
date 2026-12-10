@@ -92,6 +92,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -550,6 +553,27 @@ fun StatusMusicTrimmerSheet(
     var isPrepared by remember(track.previewUrl) { mutableStateOf(false) }
     var currentPosSec by remember(track.trackId) { mutableFloatStateOf(trimStartSec.toFloat()) }
     var waveWidthPx by remember { mutableFloatStateOf(1f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppInBackground by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isAppInBackground = true
+                    runCatching { mediaPlayer?.takeIf { it.isPlaying }?.pause() }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppInBackground = false
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val barHeights = remember(track.trackId) {
         val seed = abs(track.trackId.hashCode()) % 97
@@ -584,7 +608,7 @@ fun StatusMusicTrimmerSheet(
                     isPrepared = true
                     runCatching {
                         ready.seekTo(trimStartSec * 1000)
-                        ready.start()
+                        if (!isAppInBackground) ready.start()
                     }
                 }
             }
@@ -606,9 +630,13 @@ fun StatusMusicTrimmerSheet(
     }
 
     // Auto-play preview in a seamless loop inside [trimStartSec, trimStartSec + trimLenSec]
-    LaunchedEffect(isPrepared, effectiveTotalSec, trimStartSec, trimLenSec) {
-        if (!isPrepared) return@LaunchedEffect
+    LaunchedEffect(isPrepared, effectiveTotalSec, trimStartSec, trimLenSec, isAppInBackground) {
         val mp = mediaPlayer ?: return@LaunchedEffect
+        if (isAppInBackground) {
+            runCatching { if (mp.isPlaying) mp.pause() }
+            return@LaunchedEffect
+        }
+        if (!isPrepared) return@LaunchedEffect
         val startMs = trimStartSec * 1000
         val endMs = (trimStartSec + trimLenSec).coerceAtMost(effectiveTotalSec) * 1000
         runCatching {

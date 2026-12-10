@@ -137,6 +137,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.data.model.ChatMessageEntity
@@ -497,13 +500,13 @@ fun ChatMessageBubble(
                                         onClick = {
                                             if (isMultiSelectMode) onToggleSelect()
                                             else {
-                                                runCatching {
-                                                    com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
-                                                    context.startActivity(
-                                                        Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)).apply {
-                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        }
-                                                    )
+                                                val opened = com.example.util.LinkPreviewHelper.openUrlSafely(context, detectedUrl)
+                                                if (!opened) {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "No se encontró una aplicación para abrir este enlace",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
                                                 }
                                             }
                                         },
@@ -830,13 +833,20 @@ fun ChatMessageBubble(
                                             onDocumentClick(message)
                                         } else {
                                             scope.launch {
-                                                DocumentMediaHelper.openDocumentExternally(
+                                                val res = DocumentMediaHelper.openDocumentExternally(
                                                     context = context,
                                                     messageId = message.id,
                                                     fileName = docName,
                                                     mimeType = message.fileMimeType,
                                                     mediaData = message.mediaUri
                                                 )
+                                                res.onFailure { err ->
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        err.localizedMessage ?: "No se pudo abrir el archivo",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
                                             }
                                         }
                                     },
@@ -1990,7 +2000,27 @@ fun FullScreenVideoDialog(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                val lifecycleOwner = LocalLifecycleOwner.current
+                var isAppInBackground by remember { mutableStateOf(false) }
                 var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_STOP -> {
+                                isAppInBackground = true
+                                runCatching { videoViewRef?.takeIf { it.isPlaying }?.pause() }
+                            }
+                            Lifecycle.Event.ON_RESUME -> {
+                                isAppInBackground = false
+                            }
+                            else -> {}
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
                 DisposableEffect(videoFile.absolutePath) {
                     onDispose {
                         runCatching { videoViewRef?.stopPlayback() }
@@ -2007,7 +2037,9 @@ fun FullScreenVideoDialog(
                             setVideoPath(videoFile.absolutePath)
                             setOnPreparedListener { mp ->
                                 mp.isLooping = true
-                                start()
+                                if (!isAppInBackground) {
+                                    start()
+                                }
                             }
                             setOnErrorListener { _, _, _ ->
                                 feedbackBanner = "No se pudo reproducir este archivo de video."

@@ -834,11 +834,13 @@ fun ContactInfoScreen(
                                                     .fillMaxWidth()
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .clickable {
-                                                        runCatching {
-                                                            com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
-                                                            context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                                            )
+                                                        val opened = com.example.util.LinkPreviewHelper.openUrlSafely(context, url)
+                                                        if (!opened) {
+                                                            android.widget.Toast.makeText(
+                                                                context,
+                                                                "No se encontró una aplicación para abrir este enlace",
+                                                                android.widget.Toast.LENGTH_SHORT
+                                                            ).show()
                                                         }
                                                     }
                                                     .padding(horizontal = 14.dp, vertical = 10.dp),

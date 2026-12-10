@@ -60,6 +60,7 @@ import com.example.util.StatusReplyPayload
 import com.example.util.TimeFormatters
 import com.example.util.VideoMediaHelper
 import com.example.util.VoiceAudioHelper
+import com.example.util.VoiceStopResult
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
@@ -4219,7 +4220,11 @@ class FamilyViewModel(
         viewModelScope.launch {
             val cached = DocumentMediaHelper.getCachedDocumentFile(appContext, message.id, message.fileName)
             if (cached.exists() && cached.length() > 0L) {
-                DocumentMediaHelper.launchDocumentFileViewer(appContext, cached, message.fileMimeType)
+                runCatching {
+                    DocumentMediaHelper.launchDocumentFileViewer(appContext, cached, message.fileMimeType)
+                }.onFailure { err ->
+                    showMessage(err.localizedMessage ?: "No se pudo abrir el archivo")
+                }
                 return@launch
             }
             if (!message.mediaUri.isNullOrBlank()) {
@@ -4594,6 +4599,7 @@ class FamilyViewModel(
     // --- Real Hardware Voice Recording (MediaRecorder) & Playback (MediaPlayer) ---
 
     fun startVoiceRecording(chatId: String? = _activeChatId.value) {
+        if (_voiceRecording.value.isRecording) return
         recordingJob?.cancel()
         val started = voiceAudio.startRecording()
         if (!started) {
@@ -4665,6 +4671,7 @@ class FamilyViewModel(
 
     fun finishAndSendVoiceRecording(chatId: String, replyToId: String? = null) {
         val state = _voiceRecording.value
+        if (!state.isRecording) return
         recordingJob?.cancel()
         _voiceRecording.value = VoiceRecordingState()
         val famId = _activeFamilyId.value ?: return
@@ -4677,13 +4684,25 @@ class FamilyViewModel(
         val waveform = state.amplitudes.ifEmpty { listOf(0.3f, 0.5f, 0.4f, 0.7f, 0.5f) }
 
         viewModelScope.launch {
-            val encoded = voiceAudio.stopAndEncodeToDataUri()
+            val stopResult = voiceAudio.stopAndEncodeDetailed()
             updateLivePresence(chatId, PresenceStatus.ONLINE, forceClear = true)
-            if (encoded == null) {
-                showMessage("Audio demasiado largo o vacío")
-                return@launch
+            val success = when (stopResult) {
+                is VoiceStopResult.TooShort -> {
+                    showMessage("Graba una nota de voz de al menos 1 segundo")
+                    return@launch
+                }
+                is VoiceStopResult.TooLarge -> {
+                    showMessage("La nota de voz supera el tamaño máximo (máx. ~90 s)")
+                    return@launch
+                }
+                is VoiceStopResult.Error -> {
+                    showMessage("No se pudo guardar la nota de voz")
+                    return@launch
+                }
+                is VoiceStopResult.Success -> stopResult
             }
-            val (durationSec, dataUri) = encoded
+            val durationSec = success.durationSec
+            val dataUri = success.dataUri
             val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             val msg = ChatMessageEntity(
                 id = msgId,
@@ -5227,7 +5246,19 @@ class FamilyViewModel(
                 isVideo = true,
                 enabled = true
             )
-            delay(220L)
+            val projectionReady = withTimeoutOrNull(2_000L) {
+                FamiChatCallService.isMediaProjectionForegroundReady.first { it }
+            } == true
+            if (!projectionReady) {
+                FamiChatCallService.updateMediaProjection(
+                    context = appContext,
+                    callTitle = current.title,
+                    isVideo = true,
+                    enabled = false
+                )
+                showMessage("No se pudo preparar el servicio de pantalla compartida")
+                return@launch
+            }
             val started = webRtcCallManager.startScreenShare(
                 mediaProjectionPermissionResultCode = resultCode,
                 data = data,
@@ -6435,7 +6466,7 @@ class FamilyViewModel(
         liveLocationJobs.values.forEach { it.cancel() }
         liveLocationJobs.clear()
         FamiChatCallService.stop(appContext)
-        webRtcCallManager.closeSession()
+        webRtcCallManager.disposeFactory()
         voiceAudio.releaseAll()
     }
 

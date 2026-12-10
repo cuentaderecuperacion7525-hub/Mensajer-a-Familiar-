@@ -11,6 +11,9 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.util.FamiChatNotificationHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Foreground service (`microphone`) active only for the duration of an ongoing
@@ -23,6 +26,7 @@ class FamiChatCallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            _isMediaProjectionForegroundReady.value = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -33,6 +37,7 @@ class FamiChatCallService : Service() {
         ) == PackageManager.PERMISSION_GRANTED
 
         if (!hasMicPermission) {
+            _isMediaProjectionForegroundReady.value = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -41,6 +46,9 @@ class FamiChatCallService : Service() {
         val isVideo = intent?.getBooleanExtra(EXTRA_IS_VIDEO, false) == true
         val includeMediaProjection =
             intent?.getBooleanExtra(EXTRA_INCLUDE_MEDIA_PROJECTION, false) == true
+        if (!includeMediaProjection) {
+            _isMediaProjectionForegroundReady.value = false
+        }
         val notification = FamiChatNotificationHelper.buildActiveCallNotification(
             context = this,
             callTitle = title,
@@ -67,13 +75,23 @@ class FamiChatCallService : Service() {
         }.getOrDefault(false)
 
         if (!promoted) {
+            _isMediaProjectionForegroundReady.value = false
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (includeMediaProjection) {
+            _isMediaProjectionForegroundReady.value = true
         }
         return START_NOT_STICKY
     }
 
+    override fun onDestroy() {
+        _isMediaProjectionForegroundReady.value = false
+        super.onDestroy()
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
+        _isMediaProjectionForegroundReady.value = false
         stopSelf(startId)
     }
 
@@ -83,6 +101,10 @@ class FamiChatCallService : Service() {
         private const val EXTRA_CALL_TITLE = "extra_call_title"
         private const val EXTRA_IS_VIDEO = "extra_is_video"
         private const val EXTRA_INCLUDE_MEDIA_PROJECTION = "extra_include_media_projection"
+
+        private val _isMediaProjectionForegroundReady = MutableStateFlow(false)
+        val isMediaProjectionForegroundReady: StateFlow<Boolean> =
+            _isMediaProjectionForegroundReady.asStateFlow()
 
         fun start(
             context: Context,
@@ -95,7 +117,14 @@ class FamiChatCallService : Service() {
                 appCtx,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
-            if (!hasMicPermission) return
+            if (!hasMicPermission) {
+                _isMediaProjectionForegroundReady.value = false
+                return
+            }
+
+            if (!includeMediaProjection) {
+                _isMediaProjectionForegroundReady.value = false
+            }
 
             val intent = Intent(appCtx, FamiChatCallService::class.java).apply {
                 action = ACTION_START
@@ -103,8 +132,12 @@ class FamiChatCallService : Service() {
                 putExtra(EXTRA_IS_VIDEO, isVideo)
                 putExtra(EXTRA_INCLUDE_MEDIA_PROJECTION, includeMediaProjection)
             }
-            runCatching {
+            val started = runCatching {
                 ContextCompat.startForegroundService(appCtx, intent)
+                true
+            }.getOrDefault(false)
+            if (!started) {
+                _isMediaProjectionForegroundReady.value = false
             }
         }
 
@@ -114,6 +147,9 @@ class FamiChatCallService : Service() {
             isVideo: Boolean,
             enabled: Boolean
         ) {
+            if (!enabled) {
+                _isMediaProjectionForegroundReady.value = false
+            }
             start(
                 context = context,
                 callTitle = callTitle,
@@ -123,6 +159,7 @@ class FamiChatCallService : Service() {
         }
 
         fun stop(context: Context) {
+            _isMediaProjectionForegroundReady.value = false
             val appCtx = context.applicationContext
             runCatching {
                 appCtx.stopService(Intent(appCtx, FamiChatCallService::class.java))

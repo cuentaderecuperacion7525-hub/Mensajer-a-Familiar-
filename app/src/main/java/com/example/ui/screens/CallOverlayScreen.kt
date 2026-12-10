@@ -485,8 +485,17 @@ fun CallOverlayScreen(
                                     } else {
                                         val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
                                         if (mpm != null) {
-                                            onBeforeLaunchSystemPrompt()
-                                            screenShareLauncher.launch(mpm.createScreenCaptureIntent())
+                                            runCatching {
+                                                val captureIntent = mpm.createScreenCaptureIntent()
+                                                onBeforeLaunchSystemPrompt()
+                                                screenShareLauncher.launch(captureIntent)
+                                            }.onFailure {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "No se pudo solicitar permiso para compartir pantalla",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         }
                                     }
                                 }

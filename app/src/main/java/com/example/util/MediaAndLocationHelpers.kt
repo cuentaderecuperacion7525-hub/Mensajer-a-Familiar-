@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -425,6 +426,13 @@ object ImageCompressionHelper {
     }
 }
 
+sealed interface VoiceStopResult {
+    data class Success(val durationSec: Int, val dataUri: String) : VoiceStopResult
+    data object TooShort : VoiceStopResult
+    data object TooLarge : VoiceStopResult
+    data object Error : VoiceStopResult
+}
+
 class VoiceAudioHelper(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var recordingFile: File? = null
@@ -516,7 +524,14 @@ class VoiceAudioHelper(private val context: Context) {
         }
     }
 
-    suspend fun stopAndEncodeToDataUri(): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    suspend fun stopAndEncodeToDataUri(): Pair<Int, String>? {
+        return when (val res = stopAndEncodeDetailed()) {
+            is VoiceStopResult.Success -> res.durationSec to res.dataUri
+            else -> null
+        }
+    }
+
+    suspend fun stopAndEncodeDetailed(): VoiceStopResult = withContext(Dispatchers.IO) {
         val file = recordingFile
         val totalMs = if (isPausedState) {
             accumulatedRecordingMs
@@ -537,20 +552,27 @@ class VoiceAudioHelper(private val context: Context) {
         accumulatedRecordingMs = 0L
         isPausedState = false
 
-        if (file == null || !file.exists() || file.length() <= 0L) return@withContext null
+        if (totalMs < 850L) {
+            file?.delete()
+            return@withContext VoiceStopResult.TooShort
+        }
+        if (file == null || !file.exists() || file.length() <= 0L) {
+            file?.delete()
+            return@withContext VoiceStopResult.Error
+        }
         return@withContext try {
             val bytes = file.readBytes()
             if (bytes.size > 480 * 1024) {
                 file.delete()
-                null
+                VoiceStopResult.TooLarge
             } else {
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 file.delete()
-                elapsedSec to "data:audio/mp4;base64,$b64"
+                VoiceStopResult.Success(elapsedSec, "data:audio/mp4;base64,$b64")
             }
         } catch (_: Exception) {
             file.delete()
-            null
+            VoiceStopResult.Error
         }
     }
 
@@ -923,16 +945,21 @@ object DocumentMediaHelper {
                 SystemPromptSuppression.suppressNextBiometricRelock()
                 context.startActivity(viewIntent)
             } catch (_: Exception) {
-                val shareFallback = Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = resolvedMime
-                        putExtra(Intent.EXTRA_STREAM, contentUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    outFile.name
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                SystemPromptSuppression.suppressNextBiometricRelock()
-                context.startActivity(shareFallback)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = resolvedMime
+                    putExtra(Intent.EXTRA_STREAM, contentUri)
+                    clipData = ClipData.newUri(context.contentResolver, outFile.name, contentUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val shareFallback = Intent.createChooser(sendIntent, outFile.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val launched = runCatching {
+                    SystemPromptSuppression.suppressNextBiometricRelock()
+                    context.startActivity(shareFallback)
+                }.isSuccess
+                if (!launched) {
+                    throw IllegalStateException("No hay ninguna aplicación instalada para abrir o compartir este archivo.")
+                }
             }
         }
     }
@@ -1273,6 +1300,7 @@ object VideoMediaHelper {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "video/mp4"
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(context.contentResolver, videoFile.name, uri)
                         if (caption.isNotBlank()) {
                             putExtra(Intent.EXTRA_TEXT, caption)
                         }
@@ -1352,6 +1380,7 @@ object ImageGalleryAndShareHelper {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "image/jpeg"
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                         if (caption.isNotBlank()) {
                             putExtra(Intent.EXTRA_TEXT, caption)
                         }
