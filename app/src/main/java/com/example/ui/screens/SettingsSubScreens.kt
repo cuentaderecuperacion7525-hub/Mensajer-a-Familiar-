@@ -506,9 +506,14 @@ fun LicensesScreen(
 
     val entries = listOf(
         LicenseEntry(
-            title = "Emojis animados: Noto Emoji Animation de Google, licencia CC BY 4.0",
-            detail = "Creative Commons Attribution 4.0 International (CC BY 4.0)",
-            testTag = "license_noto_emoji"
+            title = "Emojis animados estilo Telegram (Telemoji) y efectos interactivos",
+            detail = "Colección abierta basada en animaciones vectoriales TGS / Lottie",
+            testTag = "license_telegram_emoji"
+        ),
+        LicenseEntry(
+            title = "Lottie Compose — Airbnb",
+            detail = "Licencia Apache 2.0",
+            testTag = "license_lottie_compose"
         ),
         LicenseEntry(
             title = "Material Icons (Core y Extended) — Google / AndroidX",

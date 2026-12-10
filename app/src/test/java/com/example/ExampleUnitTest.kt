@@ -16,8 +16,9 @@ import com.example.util.DocumentMediaHelper
 import com.example.util.EmojiMessageHelper
 import com.example.util.LinkPreviewHelper
 import com.example.util.MessageFormatter
-import com.example.util.NotoAnimatedEmojiSession
 import com.example.util.PresenceResolver
+import com.example.util.TelegramAnimatedEmojiLoader
+import com.example.util.TelegramAnimatedEmojiSession
 import com.example.util.TimeFormatters
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -383,22 +384,45 @@ class ExampleUnitTest {
     assertEquals(48, EmojiMessageHelper.emojiDisplaySizeDp(2))
     assertEquals(40, EmojiMessageHelper.emojiDisplaySizeDp(3))
 
-    // Noto Animated Emoji CDN URL formatting
-    assertEquals("1f60e", EmojiMessageHelper.emojiToNotoCodepointSequence("😎"))
+    // Telegram Animated Emoji codepoint & CDN URL formatting
+    assertEquals("1f60e", EmojiMessageHelper.emojiToCodepointSequence("😎"))
+    assertEquals("U+1F60E", EmojiMessageHelper.emojiToTelegramUnicodeId("😎"))
+    assertEquals("U+2764", EmojiMessageHelper.emojiToTelegramUnicodeId("❤️", includeVs16 = false))
+    assertEquals("U+2764-U+FE0F", EmojiMessageHelper.emojiToTelegramUnicodeId("❤️", includeVs16 = true))
+    assertEquals("U+1F44D-U+1F3FD", EmojiMessageHelper.emojiToTelegramUnicodeId("👍🏽", includeVs16 = false))
+    assertEquals("U+1F44D", EmojiMessageHelper.emojiToTelegramUnicodeId("👍🏽", includeVs16 = false, stripSkinTone = true))
     assertEquals(
-      "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60e/512.webp",
-      EmojiMessageHelper.buildNotoAnimatedWebpUrl("😎")
+      "https://saeedtahmtan.github.io/telemoji/lottie/U+1F60E.json",
+      EmojiMessageHelper.buildTelegramLottieUrl("😎")
     )
-    assertEquals("2764", EmojiMessageHelper.emojiToNotoCodepointSequence("❤️"))
-    assertEquals("1f44d_1f3fd", EmojiMessageHelper.emojiToNotoCodepointSequence("👍🏽"))
-    assertEquals("0031_20e3", EmojiMessageHelper.emojiToNotoCodepointSequence("1️⃣"))
+    assertEquals(
+      "https://saeedtahmtan.github.io/telemoji/webp/animated/U+1F60E.webp",
+      EmojiMessageHelper.buildTelegramWebpUrl("😎")
+    )
+    assertTrue(EmojiMessageHelper.hasInteractiveEffect("❤️"))
+    assertTrue(EmojiMessageHelper.hasInteractiveEffect("🎉"))
+    assertFalse(EmojiMessageHelper.hasInteractiveEffect("🚗"))
+    assertEquals(
+      "https://raw.githubusercontent.com/ilyhalight/telegram-emoji-effects/master/lottie/U+1F389/0.json",
+      EmojiMessageHelper.buildTelegramEffectLottieUrl("🎉")
+    )
+    assertNull(EmojiMessageHelper.buildTelegramEffectLottieUrl("🚗"))
+
+    // TGS gzip decompression & Lottie validation (rejects Git LFS pointers / HTML)
+    val sampleLottie = """{"v":"5.5.2","fr":60,"ip":0,"op":60,"w":512,"h":512,"layers":[]}"""
+    val bos = java.io.ByteArrayOutputStream()
+    java.util.zip.GZIPOutputStream(bos).use { it.write(sampleLottie.toByteArray(Charsets.UTF_8)) }
+    assertEquals(sampleLottie, TelegramAnimatedEmojiLoader.decodeLottieOrTgs(bos.toByteArray()))
+    assertEquals(sampleLottie, TelegramAnimatedEmojiLoader.decodeLottieOrTgs(sampleLottie.toByteArray(Charsets.UTF_8)))
+    assertNull(TelegramAnimatedEmojiLoader.decodeLottieOrTgs("version https://git-lfs.github.com/spec/v1\n".toByteArray()))
 
     // Session play-once tracker
-    NotoAnimatedEmojiSession.clearForTest()
-    assertTrue(NotoAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
-    assertFalse(NotoAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
-    assertTrue(NotoAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_2"))
+    TelegramAnimatedEmojiSession.clearForTest()
+    assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
+    assertFalse(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
+    assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_2"))
   }
+
 
   @Test
   fun `status time formatter matches Novedades spec`() {

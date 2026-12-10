@@ -19,8 +19,8 @@ android {
     applicationId = "com.aistudio.nidofamiliar.mrxqkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 172
-    versionName = "2.9.30"
+    versionCode = 173
+    versionName = "2.9.31"
 
     val githubRepo = providers.environmentVariable("GITHUB_REPOSITORY")
       .orElse("")
@@ -171,6 +171,7 @@ dependencies {
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
+  implementation(libs.lottie.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)

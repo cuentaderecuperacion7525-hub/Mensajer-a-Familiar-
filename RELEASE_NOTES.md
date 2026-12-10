@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.31
+- **Emojis animados estilo Telegram en el chat**: Se reemplazó por completo el estilo anterior por animaciones vectoriales fluidas estilo Telegram (Lottie / TGS), con gestos expresivos, elasticidad con rebote orgánico al llegar y al tocarlos, y caché local automático sin afectar tu base de datos.
+- **Efectos interactivos de partículas al tocar**: Al tocar emojis especiales sin texto (como ❤️, 😘, 🎉, 🔥, ✨, 😂 o 👏) se disparan destellos, corazones flotantes, chispas o confeti alrededor del mensaje con vibración suave.
+- **Selector de emojis ampliado**: Se añadieron nuevos emojis expresivos en el panel del chat para usarlos directamente.
+
 ## 2.9.30
 - **Corrección urgente del cierre inmediato al abrir**: Se desactivó la reducción agresiva de código y recursos en la compilación de lanzamiento (que había vuelto a activarse en la 2.9.28 y provocaba el parpadeo y cierre instantáneo al iniciar), restaurando la apertura normal y estable de la aplicación.
 - **Transición de tema y pantalla inicial más compatible**: Se estandarizó el tema base de la ventana principal y se protegió el cierre de la pantalla de bienvenida para evitar conflictos visuales en distintos modelos de teléfono.

@@ -8,7 +8,11 @@ import android.os.Build
 import android.widget.ImageView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,9 +45,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +67,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.rememberLottieAnimatable
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.example.data.model.ChatMessageEntity
 import com.example.data.model.FamilyMemberEntity
 import com.example.data.model.MessageType
@@ -63,13 +78,18 @@ import com.example.ui.theme.LocalDarkTheme
 import com.example.util.DecodedStatusReply
 import com.example.util.EmojiMessageHelper
 import com.example.util.MessageFormatter
-import com.example.util.NotoAnimatedEmojiLoader
-import com.example.util.NotoAnimatedEmojiSession
-import com.example.util.NotoEmojiLoadResult
+import com.example.util.TelegramAnimatedEmojiLoader
+import com.example.util.TelegramAnimatedEmojiSession
+import com.example.util.TelegramEmojiLoadResult
 import com.example.util.TimeFormatters
 import com.example.util.parseHexColor
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -78,19 +98,19 @@ import kotlinx.coroutines.withContext
 val LocalReduceMotionOverride = staticCompositionLocalOf<Boolean?> { null }
 
 /**
- * Optional override for loading Noto animated WebP assets (used in UI tests).
+ * Optional override for loading Telegram animated emoji assets (used in UI tests).
  */
-val LocalNotoEmojiLoaderOverride =
-    staticCompositionLocalOf<(suspend (Context, String) -> NotoEmojiLoadResult)?> { null }
+val LocalTelegramEmojiLoaderOverride =
+    staticCompositionLocalOf<(suspend (Context, String) -> TelegramEmojiLoadResult)?> { null }
 
 private val EmojiTimestampLight = Color(0xFF5B6270)
 private val EmojiTimestampDark = Color(0xFFC4CAD6)
 
 /**
  * Bubble-less presentation for emoji-only chat messages (1 to 3 emojis).
- * Draws emojis directly on the chat wallpaper with Google Noto Animated Emoji WebP support,
- * bounce entrance fallback when an emoji has no animated asset, silent static fallback offline,
- * and strict respect for Android's reduce-motion setting.
+ * Renders Telegram Animated Emojis (vector Lottie JSON / TGS, with Telegram animated WebP
+ * fallback), elastic squash-and-stretch entrance and tap physics, interactive particle bursts
+ * on tap, silent static fallback offline, and strict respect for Android's reduce-motion setting.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -111,13 +131,14 @@ fun EmojiOnlyMessageContent(
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
+    val haptic = LocalHapticFeedback.current
     val reduceMotionOverride = LocalReduceMotionOverride.current
     val reduceMotion = remember(context, reduceMotionOverride) {
         reduceMotionOverride ?: EmojiMessageHelper.isReduceMotionEnabled(context)
     }
 
     val shouldAutoPlayOnce = remember(message.id) {
-        NotoAnimatedEmojiSession.consumeShouldAutoPlay(message.id)
+        TelegramAnimatedEmojiSession.consumeShouldAutoPlay(message.id)
     }
     var replayTrigger by remember(message.id) { mutableIntStateOf(0) }
 
@@ -135,6 +156,7 @@ fun EmojiOnlyMessageContent(
                     if (isMultiSelectMode) {
                         onToggleSelect()
                     } else if (!reduceMotion) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         replayTrigger++
                     }
                 },
@@ -262,9 +284,10 @@ fun EmojiOnlyMessageContent(
                 .testTag("emoji_only_row_${message.id}")
         ) {
             emojis.forEachIndexed { index, emoji ->
-                AnimatedNotoEmojiGlyph(
+                AnimatedTelegramEmojiGlyph(
                     messageId = message.id,
                     emoji = emoji,
+                    index = index,
                     sizeDp = emojiSizeDp,
                     reduceMotion = reduceMotion,
                     shouldAutoPlay = shouldAutoPlayOnce,
@@ -316,9 +339,10 @@ private class WebpPlaybackTracker {
 }
 
 @Composable
-private fun AnimatedNotoEmojiGlyph(
+private fun AnimatedTelegramEmojiGlyph(
     messageId: String,
     emoji: String,
+    index: Int,
     sizeDp: Dp,
     reduceMotion: Boolean,
     shouldAutoPlay: Boolean,
@@ -326,82 +350,128 @@ private fun AnimatedNotoEmojiGlyph(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val customLoader = LocalNotoEmojiLoaderOverride.current
+    val customLoader = LocalTelegramEmojiLoaderOverride.current
 
-    var loadResult by remember(messageId, emoji, reduceMotion) {
-        mutableStateOf<NotoEmojiLoadResult?>(null)
+    var loadResult by remember(messageId, emoji) {
+        mutableStateOf<TelegramEmojiLoadResult?>(null)
     }
-    var decodedDrawable by remember(messageId, emoji, reduceMotion) {
+    var decodedWebpDrawable by remember(messageId, emoji, reduceMotion) {
         mutableStateOf<Drawable?>(null)
     }
-    val playbackTracker = remember(messageId, emoji, reduceMotion) { WebpPlaybackTracker() }
+    val webpTracker = remember(messageId, emoji, reduceMotion) { WebpPlaybackTracker() }
 
-    // Bounce scale animatable used ONLY when an emoji has no animated WebP (NotAnimated / API < 28)
-    val bounceScale = remember(messageId, emoji) { Animatable(1f) }
-    var hasPlayedInitialBounce by remember(messageId, emoji) { mutableStateOf(false) }
+    // Telegram-style elastic squash & stretch + slight playful tilt
+    val scaleXAnim = remember(messageId, emoji) { Animatable(1f) }
+    val scaleYAnim = remember(messageId, emoji) { Animatable(1f) }
+    val rotationAnim = remember(messageId, emoji) { Animatable(0f) }
+    val burstProgress = remember(messageId, emoji) { Animatable(0f) }
+    var burstActive by remember(messageId, emoji) { mutableStateOf(false) }
+    var hasPlayedInitialMotion by remember(messageId, emoji) { mutableStateOf(false) }
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
-    // Lazy background fetch + decode (never runs when reduceMotion is active)
-    LaunchedEffect(messageId, emoji, reduceMotion, supportsAnimatedImageDrawable) {
-        if (reduceMotion) {
-            loadResult = null
-            decodedDrawable = null
-            return@LaunchedEffect
-        }
-        if (!supportsAnimatedImageDrawable) {
-            loadResult = NotoEmojiLoadResult.NotAnimated
-            decodedDrawable = null
-            return@LaunchedEffect
-        }
-
+    // Load Telegram animated emoji asset (Lottie JSON / TGS or WebP) off the main thread
+    LaunchedEffect(messageId, emoji) {
         val fetched = if (customLoader != null) {
             customLoader(context, emoji)
         } else {
-            NotoAnimatedEmojiLoader.loadAnimatedWebp(context, emoji)
+            TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, emoji)
         }
         loadResult = fetched
 
-        if (fetched is NotoEmojiLoadResult.Ready) {
+        if (fetched is TelegramEmojiLoadResult.WebpReady && !reduceMotion && supportsAnimatedImageDrawable) {
             val drawable = decodeAnimatedWebp(fetched.file)
             if (drawable != null) {
-                decodedDrawable = drawable
+                decodedWebpDrawable = drawable
             } else {
-                // Corrupted or undecodable asset -> remove file & show static native emoji cleanly
                 runCatching { fetched.file.delete() }
-                loadResult = NotoEmojiLoadResult.NetworkError
-                decodedDrawable = null
+                loadResult = TelegramEmojiLoadResult.NetworkError
+                decodedWebpDrawable = null
             }
         } else {
-            decodedDrawable = null
+            decodedWebpDrawable = null
         }
     }
 
-    // Bounce entrance & tap-replay for emojis without Noto animated version (or API < 28)
+    // Trigger Telegram squash-and-stretch + particle burst on initial arrival and on tap
     LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
         if (reduceMotion) {
-            bounceScale.snapTo(1f)
+            scaleXAnim.snapTo(1f)
+            scaleYAnim.snapTo(1f)
+            rotationAnim.snapTo(0f)
+            burstActive = false
+            burstProgress.snapTo(0f)
             return@LaunchedEffect
         }
-        if (loadResult is NotoEmojiLoadResult.NotAnimated) {
-            val isTapReplay = replayTrigger > 0
-            val shouldRunInitial = !hasPlayedInitialBounce && shouldAutoPlay
-            if (isTapReplay || shouldRunInitial) {
-                hasPlayedInitialBounce = true
-                bounceScale.snapTo(0.6f)
-                bounceScale.animateTo(
-                    targetValue = 1.1f,
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                )
-                bounceScale.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                )
+
+        val isTapReplay = replayTrigger > 0
+        val shouldRunInitial = !hasPlayedInitialMotion && shouldAutoPlay
+        if (!isTapReplay && !shouldRunInitial) return@LaunchedEffect
+
+        hasPlayedInitialMotion = true
+        val showParticles = (isTapReplay || EmojiMessageHelper.hasInteractiveEffect(emoji)) &&
+            loadResult != TelegramEmojiLoadResult.NetworkError
+
+        coroutineScope {
+            // Elastic rubber-hose squash & stretch
+            launch {
+                if (isTapReplay) {
+                    scaleXAnim.snapTo(1.22f)
+                    scaleYAnim.snapTo(0.80f)
+                } else {
+                    scaleXAnim.snapTo(0.55f)
+                    scaleYAnim.snapTo(0.55f)
+                }
+                launch {
+                    scaleXAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+                launch {
+                    scaleYAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+            }
+
+            // Playful micro-tilt on tap
+            if (isTapReplay) {
+                launch {
+                    val dir = if (index % 2 == 0) 1f else -1f
+                    rotationAnim.snapTo(7f * dir)
+                    rotationAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
+            }
+
+            // Particle burst overlay (hearts, confetti, embers, sparkles)
+            if (showParticles) {
+                launch {
+                    burstActive = true
+                    burstProgress.snapTo(0f)
+                    burstProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 720, easing = LinearEasing)
+                    )
+                    burstActive = false
+                }
             }
         }
     }
 
-    // Native font size tuned to fit cleanly inside 64dp / 48dp / 40dp bounds without clipping
     val nativeFontSp = when {
         sizeDp >= 64.dp -> 50.sp
         sizeDp >= 48.dp -> 38.sp
@@ -414,56 +484,381 @@ private fun AnimatedNotoEmojiGlyph(
             .size(sizeDp)
             .semantics { contentDescription = emoji }
     ) {
-        val activeDrawable = if (!reduceMotion) decodedDrawable else null
-        if (activeDrawable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            AndroidView(
-                factory = { ctx ->
-                    ImageView(ctx).apply {
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        isClickable = false
-                        isLongClickable = false
-                        isFocusable = false
-                        importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val currentResult = loadResult
+        val activeWebp = if (!reduceMotion) decodedWebpDrawable else null
+
+        when {
+            currentResult is TelegramEmojiLoadResult.LottieReady -> {
+                TelegramLottieEmojiPlayer(
+                    emoji = emoji,
+                    lottieJson = currentResult.json,
+                    effectJson = currentResult.effectJson,
+                    sizeDp = sizeDp,
+                    reduceMotion = reduceMotion,
+                    shouldAutoPlay = shouldAutoPlay,
+                    replayTrigger = replayTrigger,
+                    modifier = Modifier.graphicsLayer {
+                        if (!reduceMotion) {
+                            scaleX = scaleXAnim.value
+                            scaleY = scaleYAnim.value
+                            rotationZ = rotationAnim.value
+                        }
                     }
-                },
-                update = { imageView ->
-                    if (imageView.drawable !== activeDrawable) {
-                        imageView.setImageDrawable(activeDrawable)
-                    }
-                    if (activeDrawable is AnimatedImageDrawable) {
-                        activeDrawable.repeatCount = 0
-                        if (!playbackTracker.startedInitial) {
-                            playbackTracker.startedInitial = true
-                            if (shouldAutoPlay) {
-                                activeDrawable.start()
+                )
+            }
+
+            activeWebp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                AndroidView(
+                    factory = { ctx ->
+                        ImageView(ctx).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            isClickable = false
+                            isLongClickable = false
+                            isFocusable = false
+                            importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        }
+                    },
+                    update = { imageView ->
+                        if (imageView.drawable !== activeWebp) {
+                            imageView.setImageDrawable(activeWebp)
+                        }
+                        if (activeWebp is AnimatedImageDrawable) {
+                            activeWebp.repeatCount = 0
+                            if (!webpTracker.startedInitial) {
+                                webpTracker.startedInitial = true
+                                if (shouldAutoPlay) {
+                                    activeWebp.start()
+                                }
+                            }
+                            if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
+                                webpTracker.lastHandledReplayTrigger = replayTrigger
+                                activeWebp.stop()
+                                activeWebp.start()
                             }
                         }
-                        if (replayTrigger > playbackTracker.lastHandledReplayTrigger) {
-                            playbackTracker.lastHandledReplayTrigger = replayTrigger
-                            activeDrawable.stop()
-                            activeDrawable.start()
+                    },
+                    modifier = Modifier
+                        .size(sizeDp)
+                        .graphicsLayer {
+                            if (!reduceMotion) {
+                                scaleX = scaleXAnim.value
+                                scaleY = scaleYAnim.value
+                                rotationZ = rotationAnim.value
+                            }
+                        }
+                )
+            }
+
+            else -> {
+                Text(
+                    text = emoji,
+                    fontSize = nativeFontSp,
+                    lineHeight = nativeFontSp * 1.1f,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
+                    modifier = Modifier.graphicsLayer {
+                        if (!reduceMotion) {
+                            scaleX = scaleXAnim.value
+                            scaleY = scaleYAnim.value
+                            rotationZ = rotationAnim.value
                         }
                     }
-                },
-                modifier = Modifier.size(sizeDp)
-            )
-        } else {
-            Text(
-                text = emoji,
-                fontSize = nativeFontSp,
-                lineHeight = nativeFontSp * 1.1f,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.displayMedium.copy(
-                    platformStyle = PlatformTextStyle(includeFontPadding = false)
-                ),
-                modifier = Modifier.graphicsLayer {
-                    val s = if (reduceMotion) 1f else bounceScale.value
-                    scaleX = s
-                    scaleY = s
-                }
+                )
+            }
+        }
+
+        if (burstActive && !reduceMotion) {
+            TelegramParticleBurstOverlay(
+                emoji = emoji,
+                progress = burstProgress.value,
+                modifier = Modifier.matchParentSize()
             )
         }
     }
+}
+
+@Composable
+private fun TelegramLottieEmojiPlayer(
+    emoji: String,
+    lottieJson: String,
+    effectJson: String?,
+    sizeDp: Dp,
+    reduceMotion: Boolean,
+    shouldAutoPlay: Boolean,
+    replayTrigger: Int,
+    modifier: Modifier = Modifier
+) {
+    val composition by rememberLottieComposition(
+        spec = LottieCompositionSpec.JsonString(lottieJson),
+        cacheKey = "tg_emoji_$emoji"
+    )
+    val animatable = rememberLottieAnimatable()
+    var lastHandledReplay by remember(emoji) { mutableIntStateOf(0) }
+    var playedInitial by remember(emoji) { mutableStateOf(false) }
+
+    val effectCompositionResult = if (!effectJson.isNullOrBlank()) {
+        rememberLottieComposition(
+            spec = LottieCompositionSpec.JsonString(effectJson),
+            cacheKey = "tg_effect_$emoji"
+        )
+    } else {
+        null
+    }
+    val effectComposition = effectCompositionResult?.value
+    val effectAnimatable = rememberLottieAnimatable()
+
+    LaunchedEffect(composition, reduceMotion, shouldAutoPlay, replayTrigger) {
+        val comp = composition ?: return@LaunchedEffect
+        if (reduceMotion) {
+            animatable.snapTo(composition = comp, progress = 0f)
+            return@LaunchedEffect
+        }
+
+        val isTapReplay = replayTrigger > lastHandledReplay
+        val shouldPlayInitial = !playedInitial && shouldAutoPlay
+
+        if (isTapReplay) {
+            lastHandledReplay = replayTrigger
+            playedInitial = true
+            val iterations = if (comp.duration < 1200f) 2 else 1
+            coroutineScope {
+                launch {
+                    animatable.animate(
+                        composition = comp,
+                        iterations = iterations,
+                        initialProgress = 0f
+                    )
+                }
+                if (effectComposition != null) {
+                    launch {
+                        effectAnimatable.animate(
+                            composition = effectComposition,
+                            iterations = 1,
+                            initialProgress = 0f
+                        )
+                    }
+                }
+            }
+        } else if (shouldPlayInitial) {
+            playedInitial = true
+            val iterations = if (comp.duration < 1200f) 2 else 1
+            animatable.animate(
+                composition = comp,
+                iterations = iterations,
+                initialProgress = 0f
+            )
+        } else if (!playedInitial) {
+            animatable.snapTo(composition = comp, progress = 0f)
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(sizeDp)
+    ) {
+        val activeComp = composition
+        if (activeComp != null) {
+            LottieAnimation(
+                composition = activeComp,
+                progress = { if (reduceMotion) 0f else animatable.progress },
+                modifier = Modifier.size(sizeDp)
+            )
+            if (effectComposition != null && effectAnimatable.isPlaying && !reduceMotion) {
+                LottieAnimation(
+                    composition = effectComposition,
+                    progress = { effectAnimatable.progress },
+                    modifier = Modifier.size(sizeDp)
+                )
+            }
+        } else {
+            val fallbackSp = when {
+                sizeDp >= 64.dp -> 50.sp
+                sizeDp >= 48.dp -> 38.sp
+                else -> 31.sp
+            }
+            Text(
+                text = emoji,
+                fontSize = fallbackSp,
+                lineHeight = fallbackSp * 1.1f,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.displayMedium.copy(
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                )
+            )
+        }
+    }
+}
+
+private enum class TelegramParticleKind {
+    HEARTS,
+    CONFETTI,
+    EMBERS,
+    SPARKLES,
+    CELEBRATION
+}
+
+private fun particleKindForEmoji(emoji: String): TelegramParticleKind {
+    val clean = EmojiMessageHelper.stripVariationSelectors(emoji)
+    return when {
+        clean in setOf("❤", "💖", "💕", "💘", "💝", "😘", "😍", "🥰") -> TelegramParticleKind.HEARTS
+        clean in setOf("🎉", "🥳", "🎊") -> TelegramParticleKind.CONFETTI
+        clean in setOf("🔥", "❤‍🔥") -> TelegramParticleKind.EMBERS
+        clean in setOf("✨", "⭐", "🌟", "⚡", "🤩") -> TelegramParticleKind.SPARKLES
+        else -> TelegramParticleKind.CELEBRATION
+    }
+}
+
+@Composable
+private fun TelegramParticleBurstOverlay(
+    emoji: String,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val kind = remember(emoji) { particleKindForEmoji(emoji) }
+    Canvas(modifier = modifier) {
+        val t = FastOutSlowInEasing.transform(progress.coerceIn(0f, 1f))
+        val alpha = (1f - progress).coerceIn(0f, 1f)
+        if (alpha <= 0.01f) return@Canvas
+
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val baseRadius = size.minDimension * 0.68f
+
+        when (kind) {
+            TelegramParticleKind.HEARTS -> {
+                val colors = listOf(Color(0xFFFF3B5C), Color(0xFFFF6B8B), Color(0xFFFF92B2))
+                for (i in 0 until 8) {
+                    val angle = (-150.0 + i * (120.0 / 7.0)) * PI / 180.0
+                    val dist = baseRadius * (0.35f + t * 0.95f)
+                    val px = cx + (cos(angle) * dist * 0.85f).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat() - t * baseRadius * 0.35f
+                    val heartSize = (size.minDimension * 0.14f) * (1f - progress * 0.35f)
+                    drawMiniHeart(
+                        center = Offset(px, py),
+                        heartSize = heartSize,
+                        color = colors[i % colors.size].copy(alpha = alpha)
+                    )
+                }
+            }
+
+            TelegramParticleKind.CONFETTI -> {
+                val colors = listOf(
+                    Color(0xFFFF4D6D),
+                    Color(0xFFFFBE0B),
+                    Color(0xFF3A86FF),
+                    Color(0xFF2EC4B6),
+                    Color(0xFF9B5DE5)
+                )
+                for (i in 0 until 12) {
+                    val angle = (i * 30.0 + 15.0) * PI / 180.0
+                    val dist = baseRadius * (0.28f + t * 1.15f)
+                    val px = cx + (cos(angle) * dist).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat() + (progress * progress * baseRadius * 0.32f)
+                    val ribbonW = size.minDimension * 0.10f
+                    val ribbonH = size.minDimension * 0.055f
+                    rotate(degrees = i * 36f + progress * 180f, pivot = Offset(px, py)) {
+                        drawRect(
+                            color = colors[i % colors.size].copy(alpha = alpha),
+                            topLeft = Offset(px - ribbonW / 2f, py - ribbonH / 2f),
+                            size = Size(ribbonW, ribbonH)
+                        )
+                    }
+                }
+            }
+
+            TelegramParticleKind.EMBERS -> {
+                val colors = listOf(Color(0xFFFF5400), Color(0xFFFF9E00), Color(0xFFFFD166))
+                for (i in 0 until 10) {
+                    val spread = ((i - 4.5f) / 4.5f)
+                    val px = cx + spread * baseRadius * (0.45f + t * 0.45f) +
+                        sin(progress * 6f + i) * (size.minDimension * 0.05f)
+                    val py = cy - t * baseRadius * (0.65f + (i % 3) * 0.25f)
+                    val radius = (size.minDimension * 0.065f) * (1f - progress * 0.5f)
+                    drawCircle(
+                        color = colors[i % colors.size].copy(alpha = alpha),
+                        radius = radius,
+                        center = Offset(px, py)
+                    )
+                }
+            }
+
+            TelegramParticleKind.SPARKLES -> {
+                val colors = listOf(Color(0xFFFFD166), Color(0xFFFFF3B0), Color(0xFF72EFDD))
+                for (i in 0 until 8) {
+                    val angle = (i * 45.0) * PI / 180.0
+                    val dist = baseRadius * (0.38f + t * 0.92f)
+                    val px = cx + (cos(angle) * dist).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat()
+                    val starSize = (size.minDimension * 0.13f) * (1f - progress * 0.25f)
+                    drawFourPointSparkle(
+                        center = Offset(px, py),
+                        radius = starSize,
+                        color = colors[i % colors.size].copy(alpha = alpha)
+                    )
+                }
+            }
+
+            TelegramParticleKind.CELEBRATION -> {
+                val colors = listOf(Color(0xFF3A86FF), Color(0xFFFFBE0B), Color(0xFF06D6A0), Color(0xFFFF6B6B))
+                for (i in 0 until 8) {
+                    val angle = (i * 45.0 + 22.5) * PI / 180.0
+                    val dist = baseRadius * (0.35f + t * 0.90f)
+                    val px = cx + (cos(angle) * dist).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat()
+                    drawCircle(
+                        color = colors[i % colors.size].copy(alpha = alpha),
+                        radius = (size.minDimension * 0.06f) * (1f - progress * 0.35f),
+                        center = Offset(px, py)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawMiniHeart(
+    center: Offset,
+    heartSize: Float,
+    color: Color
+) {
+    val r = heartSize / 2f
+    val path = Path().apply {
+        moveTo(center.x, center.y + r * 0.9f)
+        cubicTo(
+            center.x - r * 1.4f, center.y + r * 0.1f,
+            center.x - r * 1.1f, center.y - r * 1.1f,
+            center.x, center.y - r * 0.35f
+        )
+        cubicTo(
+            center.x + r * 1.1f, center.y - r * 1.1f,
+            center.x + r * 1.4f, center.y + r * 0.1f,
+            center.x, center.y + r * 0.9f
+        )
+        close()
+    }
+    drawPath(path = path, color = color)
+}
+
+private fun DrawScope.drawFourPointSparkle(
+    center: Offset,
+    radius: Float,
+    color: Color
+) {
+    val inner = radius * 0.28f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
+    }
+    drawPath(path = path, color = color)
 }
 
 private suspend fun decodeAnimatedWebp(file: File): Drawable? = withContext(Dispatchers.IO) {

@@ -1482,7 +1482,7 @@ class ExampleRobolectricTest {
   @Test
   @Config(qualifiers = "w411dp-h891dp")
   fun `emoji only messages render without bubble at 64 48 40 dp while 4+ and mixed text keep normal bubble`() {
-    com.example.util.NotoAnimatedEmojiSession.clearForTest()
+    com.example.util.TelegramAnimatedEmojiSession.clearForTest()
     val longPressedIds = mutableListOf<String>()
     val now = 1_763_480_000_000L
 
@@ -1514,8 +1514,14 @@ class ExampleRobolectricTest {
 
     composeTestRule.setContent {
       androidx.compose.runtime.CompositionLocalProvider(
-        com.example.ui.components.LocalNotoEmojiLoaderOverride provides { _, _ ->
-          com.example.util.NotoEmojiLoadResult.NotAnimated
+        com.example.ui.components.LocalTelegramEmojiLoaderOverride provides { _, emoji ->
+          if (emoji == "😎") {
+            com.example.util.TelegramEmojiLoadResult.LottieReady(
+              """{"v":"5.5.2","fr":60,"ip":0,"op":60,"w":512,"h":512,"ddd":0,"assets":[],"layers":[]}"""
+            )
+          } else {
+            com.example.util.TelegramEmojiLoadResult.NotAnimated
+          }
         }
       ) {
         androidx.compose.foundation.layout.Column {
@@ -1593,7 +1599,7 @@ class ExampleRobolectricTest {
   @Test
   @Config(qualifiers = "w411dp-h891dp")
   fun `emoji only messages render statically on offline error and reduce motion across all wallpapers`() {
-    com.example.util.NotoAnimatedEmojiSession.clearForTest()
+    com.example.util.TelegramAnimatedEmojiSession.clearForTest()
     val msgOffline = com.example.data.model.ChatMessageEntity(
       id = "e_off", chatId = "c1", senderId = "me",
       type = com.example.data.model.MessageType.TEXT, text = "❤️",
@@ -1603,8 +1609,8 @@ class ExampleRobolectricTest {
     composeTestRule.setContent {
       androidx.compose.runtime.CompositionLocalProvider(
         com.example.ui.components.LocalReduceMotionOverride provides true,
-        com.example.ui.components.LocalNotoEmojiLoaderOverride provides { _, _ ->
-          com.example.util.NotoEmojiLoadResult.NetworkError
+        com.example.ui.components.LocalTelegramEmojiLoaderOverride provides { _, _ ->
+          com.example.util.TelegramEmojiLoadResult.NetworkError
         }
       ) {
         androidx.compose.foundation.layout.Column {
@@ -1642,6 +1648,47 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("emoji_only_message_e_${wallpaper.key}").assertIsDisplayed()
       composeTestRule.onNodeWithTag("emoji_only_meta_e_${wallpaper.key}", useUnmergedTree = true).assertIsDisplayed()
     }
+  }
+
+  @Test
+  fun `telegram emoji registry and effects manifest parsers handle array and map schemas`() {
+    val registrySample = """
+      [
+        {
+          "emoji": "❤️",
+          "unicode": "U+2764-U+FE0F",
+          "formats": {
+            "lottie": "lottie/U+2764.json",
+            "tgs": "tgs/U+2764.tgs",
+            "webp": "webp/animated/U+2764.webp"
+          }
+        }
+      ]
+    """.trimIndent()
+    val parsedRegistry = mutableMapOf<String, com.example.util.TelegramRegistryPaths>()
+    com.example.util.TelegramAnimatedEmojiLoader.parseRegistryJsonInto(registrySample, parsedRegistry)
+    val heartEntry = parsedRegistry["❤️"] ?: parsedRegistry["U+2764-U+FE0F"]
+    assertEquals(listOf("lottie/U+2764.json"), heartEntry?.lottiePaths)
+    assertEquals(listOf("tgs/U+2764.tgs"), heartEntry?.tgsPaths)
+    assertEquals(listOf("webp/animated/U+2764.webp"), heartEntry?.webpPaths)
+
+    val effectsSample = """
+      {
+        "U+1F389": [
+          {
+            "id": "eff1",
+            "type": "animated",
+            "file": {
+              "tgs": "tgs/U+1F389/0.tgs",
+              "lottie": "lottie/U+1F389/0.json"
+            }
+          }
+        ]
+      }
+    """.trimIndent()
+    val parsedEffects = mutableMapOf<String, List<String>>()
+    com.example.util.TelegramAnimatedEmojiLoader.parseEffectsManifestInto(effectsSample, parsedEffects)
+    assertEquals(listOf("lottie/U+1F389/0.json", "tgs/U+1F389/0.tgs"), parsedEffects["U+1F389"])
   }
 
   @Test
@@ -1706,9 +1753,10 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule
-      .onNodeWithText("Emojis animados: Noto Emoji Animation de Google, licencia CC BY 4.0")
+      .onNodeWithText("Emojis animados estilo Telegram (Telemoji) y efectos interactivos")
       .performScrollTo()
       .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("license_lottie_compose").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("license_material_icons").performScrollTo().assertIsDisplayed()
   }
 
