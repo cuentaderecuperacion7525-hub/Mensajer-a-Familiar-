@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieAnimatable
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.example.data.model.ChatMessageEntity
@@ -350,6 +352,7 @@ private fun AnimatedTelegramEmojiGlyph(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val customLoader = LocalTelegramEmojiLoaderOverride.current
 
     var loadResult by remember(messageId, emoji) {
@@ -393,7 +396,7 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Trigger Telegram squash-and-stretch + particle burst on initial arrival and on tap
+    // Trigger Telegram squash-and-stretch + particle burst once asset is ready or on tap
     LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
         if (reduceMotion) {
             scaleXAnim.snapTo(1f)
@@ -404,13 +407,14 @@ private fun AnimatedTelegramEmojiGlyph(
             return@LaunchedEffect
         }
 
+        val current = loadResult ?: return@LaunchedEffect
         val isTapReplay = replayTrigger > 0
         val shouldRunInitial = !hasPlayedInitialMotion && shouldAutoPlay
         if (!isTapReplay && !shouldRunInitial) return@LaunchedEffect
 
         hasPlayedInitialMotion = true
         val showParticles = (isTapReplay || EmojiMessageHelper.hasInteractiveEffect(emoji)) &&
-            loadResult != TelegramEmojiLoadResult.NetworkError
+            current != TelegramEmojiLoadResult.NetworkError
 
         coroutineScope {
             // Elastic rubber-hose squash & stretch
@@ -495,8 +499,18 @@ private fun AnimatedTelegramEmojiGlyph(
                     effectJson = currentResult.effectJson,
                     sizeDp = sizeDp,
                     reduceMotion = reduceMotion,
-                    shouldAutoPlay = shouldAutoPlay,
                     replayTrigger = replayTrigger,
+                    onLottieParseError = {
+                        if (customLoader == null) {
+                            scope.launch {
+                                val fallback = TelegramAnimatedEmojiLoader.loadAnimatedWebpFallback(context, emoji)
+                                loadResult = fallback
+                                if (fallback is TelegramEmojiLoadResult.WebpReady && !reduceMotion && supportsAnimatedImageDrawable) {
+                                    decodedWebpDrawable = decodeAnimatedWebp(fallback.file)
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.graphicsLayer {
                         if (!reduceMotion) {
                             scaleX = scaleXAnim.value
@@ -523,17 +537,19 @@ private fun AnimatedTelegramEmojiGlyph(
                             imageView.setImageDrawable(activeWebp)
                         }
                         if (activeWebp is AnimatedImageDrawable) {
-                            activeWebp.repeatCount = 0
-                            if (!webpTracker.startedInitial) {
-                                webpTracker.startedInitial = true
-                                if (shouldAutoPlay) {
+                            activeWebp.repeatCount = if (reduceMotion) 0 else AnimatedImageDrawable.REPEAT_INFINITE
+                            if (reduceMotion) {
+                                if (activeWebp.isRunning) activeWebp.stop()
+                            } else {
+                                if (!webpTracker.startedInitial || !activeWebp.isRunning) {
+                                    webpTracker.startedInitial = true
                                     activeWebp.start()
                                 }
-                            }
-                            if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
-                                webpTracker.lastHandledReplayTrigger = replayTrigger
-                                activeWebp.stop()
-                                activeWebp.start()
+                                if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
+                                    webpTracker.lastHandledReplayTrigger = replayTrigger
+                                    activeWebp.stop()
+                                    activeWebp.start()
+                                }
                             }
                         }
                     },
@@ -586,22 +602,23 @@ private fun TelegramLottieEmojiPlayer(
     effectJson: String?,
     sizeDp: Dp,
     reduceMotion: Boolean,
-    shouldAutoPlay: Boolean,
     replayTrigger: Int,
+    onLottieParseError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val composition by rememberLottieComposition(
+    val compositionResult = rememberLottieComposition(
         spec = LottieCompositionSpec.JsonString(lottieJson),
-        cacheKey = "tg_emoji_$emoji"
+        cacheKey = "tg_emoji_${emoji.hashCode()}"
     )
+    val composition = compositionResult.value
     val animatable = rememberLottieAnimatable()
     var lastHandledReplay by remember(emoji) { mutableIntStateOf(0) }
-    var playedInitial by remember(emoji) { mutableStateOf(false) }
+    var reportedFailure by remember(lottieJson) { mutableStateOf(false) }
 
     val effectCompositionResult = if (!effectJson.isNullOrBlank()) {
         rememberLottieComposition(
             spec = LottieCompositionSpec.JsonString(effectJson),
-            cacheKey = "tg_effect_$emoji"
+            cacheKey = "tg_effect_${emoji.hashCode()}"
         )
     } else {
         null
@@ -609,7 +626,14 @@ private fun TelegramLottieEmojiPlayer(
     val effectComposition = effectCompositionResult?.value
     val effectAnimatable = rememberLottieAnimatable()
 
-    LaunchedEffect(composition, reduceMotion, shouldAutoPlay, replayTrigger) {
+    LaunchedEffect(compositionResult.isFailure) {
+        if (compositionResult.isFailure && !reportedFailure) {
+            reportedFailure = true
+            onLottieParseError()
+        }
+    }
+
+    LaunchedEffect(composition, reduceMotion, replayTrigger) {
         val comp = composition ?: return@LaunchedEffect
         if (reduceMotion) {
             animatable.snapTo(composition = comp, progress = 0f)
@@ -617,40 +641,27 @@ private fun TelegramLottieEmojiPlayer(
         }
 
         val isTapReplay = replayTrigger > lastHandledReplay
-        val shouldPlayInitial = !playedInitial && shouldAutoPlay
-
         if (isTapReplay) {
             lastHandledReplay = replayTrigger
-            playedInitial = true
-            val iterations = if (comp.duration < 1200f) 2 else 1
-            coroutineScope {
+        }
+
+        coroutineScope {
+            if (isTapReplay && effectComposition != null) {
                 launch {
-                    animatable.animate(
-                        composition = comp,
-                        iterations = iterations,
+                    effectAnimatable.animate(
+                        composition = effectComposition,
+                        iterations = 1,
                         initialProgress = 0f
                     )
                 }
-                if (effectComposition != null) {
-                    launch {
-                        effectAnimatable.animate(
-                            composition = effectComposition,
-                            iterations = 1,
-                            initialProgress = 0f
-                        )
-                    }
-                }
             }
-        } else if (shouldPlayInitial) {
-            playedInitial = true
-            val iterations = if (comp.duration < 1200f) 2 else 1
-            animatable.animate(
-                composition = comp,
-                iterations = iterations,
-                initialProgress = 0f
-            )
-        } else if (!playedInitial) {
-            animatable.snapTo(composition = comp, progress = 0f)
+            launch {
+                animatable.animate(
+                    composition = comp,
+                    iterations = LottieConstants.IterateForever,
+                    initialProgress = 0f
+                )
+            }
         }
     }
 
@@ -658,17 +669,18 @@ private fun TelegramLottieEmojiPlayer(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(sizeDp)
     ) {
-        val activeComp = composition
-        if (activeComp != null) {
+        if (composition != null) {
             LottieAnimation(
-                composition = activeComp,
+                composition = composition,
                 progress = { if (reduceMotion) 0f else animatable.progress },
+                safeMode = true,
                 modifier = Modifier.size(sizeDp)
             )
             if (effectComposition != null && effectAnimatable.isPlaying && !reduceMotion) {
                 LottieAnimation(
                     composition = effectComposition,
                     progress = { effectAnimatable.progress },
+                    safeMode = true,
                     modifier = Modifier.size(sizeDp)
                 )
             }
@@ -867,7 +879,7 @@ private suspend fun decodeAnimatedWebp(file: File): Drawable? = withContext(Disp
         val source = ImageDecoder.createSource(file)
         ImageDecoder.decodeDrawable(source).also { drawable ->
             if (drawable is AnimatedImageDrawable) {
-                drawable.repeatCount = 0
+                drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
             }
         }
     }.getOrNull()

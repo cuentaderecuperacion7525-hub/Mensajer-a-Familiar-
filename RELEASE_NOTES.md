@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.32
+- **Corrección de rutas y movimiento continuo estilo Telegram**: Se corrigieron las rutas de descarga de animaciones Lottie y TGS (`/lottie/animated/` y `/tgs/animated/`) para cargar correctamente los emojis animados originales estilo Telegram en lugar de los emojis estáticos del sistema.
+- **Animación continua en pantalla y respaldo automático**: Los emojis grandes en el chat ahora reproducen su movimiento fluido de forma continua como en Telegram, incorporan respaldo automático a WebP animado si algún archivo vectorial falla y mantienen el efecto de rebote y partículas al tocarlos.
+
 ## 2.9.31
 - **Emojis animados estilo Telegram en el chat**: Se reemplazó por completo el estilo anterior por animaciones vectoriales fluidas estilo Telegram (Lottie / TGS), con gestos expresivos, elasticidad con rebote orgánico al llegar y al tocarlos, y caché local automático sin afectar tu base de datos.
 - **Efectos interactivos de partículas al tocar**: Al tocar emojis especiales sin texto (como ❤️, 😘, 🎉, 🔥, ✨, 😂 o 👏) se disparan destellos, corazones flotantes, chispas o confeti alrededor del mensaje con vibración suave.

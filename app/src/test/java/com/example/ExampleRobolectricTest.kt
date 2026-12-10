@@ -1662,6 +1662,11 @@ class ExampleRobolectricTest {
             "tgs": "tgs/U+2764.tgs",
             "webp": "webp/animated/U+2764.webp"
           }
+        },
+        {
+          "code": "U+1F600",
+          "category": "Smileys",
+          "file": "U+1F600.webp"
         }
       ]
     """.trimIndent()
@@ -1671,6 +1676,10 @@ class ExampleRobolectricTest {
     assertEquals(listOf("lottie/U+2764.json"), heartEntry?.lottiePaths)
     assertEquals(listOf("tgs/U+2764.tgs"), heartEntry?.tgsPaths)
     assertEquals(listOf("webp/animated/U+2764.webp"), heartEntry?.webpPaths)
+    val grinEntry = parsedRegistry["U+1F600"]
+    assertEquals(listOf("lottie/animated/U+1F600.json"), grinEntry?.lottiePaths)
+    assertEquals(listOf("tgs/animated/U+1F600.tgs"), grinEntry?.tgsPaths)
+    assertEquals(listOf("webp/animated/U+1F600.webp"), grinEntry?.webpPaths)
 
     val effectsSample = """
       {

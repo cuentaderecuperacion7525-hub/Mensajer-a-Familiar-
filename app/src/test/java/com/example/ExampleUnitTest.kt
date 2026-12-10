@@ -392,7 +392,7 @@ class ExampleUnitTest {
     assertEquals("U+1F44D-U+1F3FD", EmojiMessageHelper.emojiToTelegramUnicodeId("👍🏽", includeVs16 = false))
     assertEquals("U+1F44D", EmojiMessageHelper.emojiToTelegramUnicodeId("👍🏽", includeVs16 = false, stripSkinTone = true))
     assertEquals(
-      "https://saeedtahmtan.github.io/telemoji/lottie/U+1F60E.json",
+      "https://saeedtahmtan.github.io/telemoji/lottie/animated/U+1F60E.json",
       EmojiMessageHelper.buildTelegramLottieUrl("😎")
     )
     assertEquals(

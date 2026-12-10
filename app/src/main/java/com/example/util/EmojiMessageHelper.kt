@@ -178,7 +178,7 @@ object EmojiMessageHelper {
      */
     fun buildTelegramLottieUrl(emoji: String): String {
         val id = emojiToTelegramUnicodeId(emoji, includeVs16 = false, separator = "-")
-        return "$TELEMOJI_PAGES_BASE/lottie/$id.json"
+        return "$TELEMOJI_PAGES_BASE/lottie/animated/$id.json"
     }
 
     /**
@@ -446,16 +446,16 @@ internal data class TelegramRegistryPaths(
  * Runs completely off the main thread (`Dispatchers.IO`).
  */
 object TelegramAnimatedEmojiLoader {
-    private const val CACHE_DIR_NAME = "telegram_animated_emoji"
+    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v2"
     private const val EFFECTS_DIR_NAME = "telegram_emoji_effects"
     private const val REGISTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_UNZIPPED_LOTTIE_BYTES = 2 * 1024 * 1024 // 2 MB guard
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(14, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
@@ -556,6 +556,48 @@ object TelegramAnimatedEmojiLoader {
                 notFoundKeys.add(safeKey)
                 TelegramEmojiLoadResult.NotAnimated
             }
+        }
+
+    /**
+     * Loads Telegram Animated WebP directly when a Lottie JSON fails runtime parsing.
+     */
+    suspend fun loadAnimatedWebpFallback(context: Context, emoji: String): TelegramEmojiLoadResult =
+        withContext(Dispatchers.IO) {
+            val sequence = EmojiMessageHelper.emojiToCodepointSequence(emoji)
+            if (sequence.isBlank()) return@withContext TelegramEmojiLoadResult.NotAnimated
+
+            val cacheDir = File(context.cacheDir, CACHE_DIR_NAME).apply {
+                if (!exists()) mkdirs()
+            }
+            val safeKey = EmojiMessageHelper.emojiToTelegramUnicodeId(
+                emoji,
+                includeVs16 = false,
+                separator = "-"
+            ).ifBlank { sequence }
+            val cachedWebpFile = File(cacheDir, "$safeKey.webp")
+            val effectJson = loadEffectLottieIfAvailable(context, emoji)
+
+            if (cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
+                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+            }
+
+            ensureRegistryLoaded(cacheDir)
+            val webpUrls = buildWebpCandidateUrls(emoji)
+            var anyNetworkError = false
+            for (url in webpUrls) {
+                when (val fetched = fetchBytes(url)) {
+                    is FetchOutcome.Bytes -> {
+                        if (isValidWebpHeader(fetched.data)) {
+                            writeAtomically(cachedWebpFile, fetched.data)
+                            rememberWorkingPattern(url, isLottie = false, isTgs = false)
+                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+                        }
+                    }
+                    FetchOutcome.NotFound -> Unit
+                    FetchOutcome.NetworkFailure -> anyNetworkError = true
+                }
+            }
+            if (anyNetworkError) TelegramEmojiLoadResult.NetworkError else TelegramEmojiLoadResult.NotAnimated
         }
 
     private suspend fun loadEffectLottieIfAvailable(context: Context, emoji: String): String? {
@@ -696,17 +738,18 @@ object TelegramAnimatedEmojiLoader {
             keyCandidates.forEach { k -> urls.add(pattern.replace("{KEY}", k)) }
         }
 
-        // 3. Standard deterministic Telemoji paths (.json then .tgs)
+        // 3. Standard deterministic Telemoji paths (.json then .tgs under /animated/ and root)
         val baseKey = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = false, separator = "-")
         val baseKeyWithVs = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = true, separator = "-")
         val keys = listOf(baseKey, baseKeyWithVs).distinct().filter { it.isNotBlank() }
 
         for (k in keys) {
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/animated/$k.json")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/animated/$k.tgs")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/lottie/animated/$k.json")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/animated/$k.tgs")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/json/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/lottie/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/$k.tgs")
         }
 
         // Skin-tone base fallback (only if emoji had a skin tone modifier)
@@ -717,8 +760,8 @@ object TelegramAnimatedEmojiLoader {
             stripSkinTone = true
         )
         if (baseNoTone.isNotBlank() && baseNoTone != baseKey && baseNoTone != baseKeyWithVs) {
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/$baseNoTone.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/$baseNoTone.tgs")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/animated/$baseNoTone.json")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/animated/$baseNoTone.tgs")
         }
 
         return urls.toList()
@@ -752,8 +795,19 @@ object TelegramAnimatedEmojiLoader {
 
         for (k in keys) {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/animated/$k.webp")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/$k.webp")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/webp/animated/$k.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/webp/animated/$k.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/$k.webp")
+        }
+
+        val baseNoTone = EmojiMessageHelper.emojiToTelegramUnicodeId(
+            emoji,
+            includeVs16 = false,
+            separator = "-",
+            stripSkinTone = true
+        )
+        if (baseNoTone.isNotBlank() && baseNoTone != baseKey && baseNoTone != baseKeyWithVs) {
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/animated/$baseNoTone.webp")
         }
 
         return urls.toList()
@@ -863,13 +917,34 @@ object TelegramAnimatedEmojiLoader {
         val tgsList = mutableListOf<String>()
         val webpList = mutableListOf<String>()
 
+        val categoryHint = obj.optString("category", "").trim().lowercase(Locale.US)
+        val subFolder = when {
+            categoryHint.contains("reaction") -> "reactions"
+            categoryHint.contains("flag") -> "flags"
+            else -> "animated"
+        }
+
         fun addPathCandidate(value: String?) {
             val v = value?.trim().orEmpty()
             if (v.isBlank()) return
+            val hasSlash = v.contains('/')
             when {
-                v.endsWith(".json", ignoreCase = true) -> lottieList.add(v)
-                v.endsWith(".tgs", ignoreCase = true) -> tgsList.add(v)
-                v.endsWith(".webp", ignoreCase = true) -> webpList.add(v)
+                v.endsWith(".json", ignoreCase = true) -> {
+                    if (hasSlash) lottieList.add(v) else lottieList.add("lottie/$subFolder/$v")
+                }
+                v.endsWith(".tgs", ignoreCase = true) -> {
+                    if (hasSlash) tgsList.add(v) else tgsList.add("tgs/$subFolder/$v")
+                }
+                v.endsWith(".webp", ignoreCase = true) -> {
+                    if (hasSlash) {
+                        webpList.add(v)
+                    } else {
+                        val base = v.removeSuffix(".webp")
+                        lottieList.add("lottie/$subFolder/$base.json")
+                        tgsList.add("tgs/$subFolder/$base.tgs")
+                        webpList.add("webp/$subFolder/$v")
+                    }
+                }
             }
         }
 
