@@ -10,10 +10,13 @@
 -dontwarn org.webrtc.**
 
 # --- App data models, mappers, calls, and manifest components ---
+-keep class com.example.FamiChatApplication { *; }
 -keep class com.example.data.model.** { *; }
 -keep class com.example.calls.** { *; }
 -keep class com.example.push.** { *; }
+-keep class com.example.util.** { *; }
 -keep class com.example.MainActivity { *; }
+-keep class androidx.core.splashscreen.** { *; }
 
 # --- Firebase / Google Play Services (rely on official AAR consumer rules + registrars) ---
 -keep class * implements com.google.firebase.components.ComponentRegistrar

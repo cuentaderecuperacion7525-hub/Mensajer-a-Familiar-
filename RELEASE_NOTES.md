@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.30
+- **Corrección urgente del cierre inmediato al abrir**: Se desactivó la reducción agresiva de código y recursos en la compilación de lanzamiento (que había vuelto a activarse en la 2.9.28 y provocaba el parpadeo y cierre instantáneo al iniciar), restaurando la apertura normal y estable de la aplicación.
+- **Transición de tema y pantalla inicial más compatible**: Se estandarizó el tema base de la ventana principal y se protegió el cierre de la pantalla de bienvenida para evitar conflictos visuales en distintos modelos de teléfono.
+
 ## 2.9.29
 - **Pausa automática en reproductores y editor de momentos**: Al minimizar la app o apagar la pantalla, se pausan de inmediato los videos en pantalla completa, la música de fondo, el recortador de audio y las vistas previas del estudio de momentos.
 - **Publicación de fotos con menor uso de memoria**: Se ajustó la resolución interna de trabajo al renderizar momentos con texto, stickers o dibujos y se añadió respaldo automático si un dispositivo de poca RAM se queda sin memoria.

@@ -448,7 +448,7 @@ class MainActivity : FragmentActivity() {
         val splashStartElapsedMs = SystemClock.elapsedRealtime()
         // Dismiss cleanly in a single step so Android 12+ / OEM launchers never replay or flash the icon twice
         splashScreen.setOnExitAnimationListener { splashScreenView ->
-            splashScreenView.remove()
+            runCatching { splashScreenView.remove() }
         }
         super.onCreate(savedInstanceState)
         com.example.util.SystemPromptSuppression.register {
