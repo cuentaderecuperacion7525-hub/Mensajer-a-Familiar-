@@ -446,7 +446,7 @@ internal data class TelegramRegistryPaths(
  * Runs completely off the main thread (`Dispatchers.IO`).
  */
 object TelegramAnimatedEmojiLoader {
-    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v2"
+    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v3"
     private const val EFFECTS_DIR_NAME = "telegram_emoji_effects"
     private const val REGISTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_UNZIPPED_LOTTIE_BYTES = 2 * 1024 * 1024 // 2 MB guard
@@ -488,45 +488,60 @@ object TelegramAnimatedEmojiLoader {
                 separator = "-"
             ).ifBlank { sequence }
 
-            // 1. Fast path: already cached Lottie JSON on disk
+            val prefersWebpFirst = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+            val cachedWebpFile = File(cacheDir, "$safeKey.webp")
             val cachedLottieFile = File(cacheDir, "$safeKey.json")
+
+            // 1. Fast disk-cache hit (respecting WebP-first on Android 9+ for exact rlottie fidelity)
+            if (prefersWebpFirst && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
+                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+            }
             if (cachedLottieFile.isFile && cachedLottieFile.length() >= 32L) {
                 val cachedJson = runCatching { cachedLottieFile.readText(Charsets.UTF_8) }.getOrNull()
                 if (cachedJson != null && isValidLottieJson(cachedJson)) {
-                    val effectJson = loadEffectLottieIfAvailable(context, emoji)
-                    return@withContext TelegramEmojiLoadResult.LottieReady(cachedJson, effectJson)
+                    return@withContext TelegramEmojiLoadResult.LottieReady(cachedJson, effectJson = null)
                 } else {
                     runCatching { cachedLottieFile.delete() }
                 }
             }
-
-            // 2. Fast path: already cached animated WebP on disk
-            val cachedWebpFile = File(cacheDir, "$safeKey.webp")
-            if (cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
-                val effectJson = loadEffectLottieIfAvailable(context, emoji)
-                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+            if (!prefersWebpFirst && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
+                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
             }
 
             if (notFoundKeys.contains(safeKey)) {
                 return@withContext TelegramEmojiLoadResult.NotAnimated
             }
 
-            // 3. Ensure registry index (emojis.json & flags.json) is parsed if available
-            ensureRegistryLoaded(cacheDir)
-
-            val effectJson = loadEffectLottieIfAvailable(context, emoji)
-
-            // 4. Try Lottie JSON & TGS URLs (vector 60fps Telegram look)
-            val lottieUrls = buildLottieCandidateUrls(emoji)
             var anyNetworkError = false
-            for (url in lottieUrls) {
+
+            // 2. Android 9+: Fast direct Telegram Animated WebP BEFORE touching registry/manifest
+            if (prefersWebpFirst) {
+                val directWebpUrls = buildDirectWebpCandidateUrls(emoji)
+                for (url in directWebpUrls) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                rememberWorkingPattern(url, isLottie = false, isTgs = false)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
+            }
+
+            // 3. Direct Lottie/TGS fallback (or primary on Android < 9)
+            val directLottieUrls = buildDirectLottieCandidateUrls(emoji)
+            for (url in directLottieUrls) {
                 when (val fetched = fetchBytes(url)) {
                     is FetchOutcome.Bytes -> {
                         val json = decodeLottieOrTgs(fetched.data)
                         if (json != null) {
                             writeAtomically(cachedLottieFile, json.toByteArray(Charsets.UTF_8))
                             rememberWorkingPattern(url, isLottie = true, isTgs = url.endsWith(".tgs", true))
-                            return@withContext TelegramEmojiLoadResult.LottieReady(json, effectJson)
+                            return@withContext TelegramEmojiLoadResult.LottieReady(json, effectJson = null)
                         }
                     }
                     FetchOutcome.NotFound -> Unit
@@ -534,19 +549,52 @@ object TelegramAnimatedEmojiLoader {
                 }
             }
 
-            // 5. Try Telegram Animated WebP fallback (e.g. if only WebP exists for an emoji/flag)
-            val webpUrls = buildWebpCandidateUrls(emoji)
-            for (url in webpUrls) {
+            // 4. Only if direct deterministic URLs missed (e.g. flags, reactions, special ZWJs),
+            // consult the remote emojis.json & flags.json registries.
+            ensureRegistryLoaded(cacheDir)
+
+            if (prefersWebpFirst) {
+                for (url in buildRegistryWebpUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
+            }
+
+            for (url in buildRegistryLottieUrls(emoji)) {
                 when (val fetched = fetchBytes(url)) {
                     is FetchOutcome.Bytes -> {
-                        if (isValidWebpHeader(fetched.data)) {
-                            writeAtomically(cachedWebpFile, fetched.data)
-                            rememberWorkingPattern(url, isLottie = false, isTgs = false)
-                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+                        val json = decodeLottieOrTgs(fetched.data)
+                        if (json != null) {
+                            writeAtomically(cachedLottieFile, json.toByteArray(Charsets.UTF_8))
+                            return@withContext TelegramEmojiLoadResult.LottieReady(json, effectJson = null)
                         }
                     }
                     FetchOutcome.NotFound -> Unit
                     FetchOutcome.NetworkFailure -> anyNetworkError = true
+                }
+            }
+
+            if (!prefersWebpFirst) {
+                for (url in buildWebpCandidateUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                rememberWorkingPattern(url, isLottie = false, isTgs = false)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
                 }
             }
 
@@ -575,22 +623,33 @@ object TelegramAnimatedEmojiLoader {
                 separator = "-"
             ).ifBlank { sequence }
             val cachedWebpFile = File(cacheDir, "$safeKey.webp")
-            val effectJson = loadEffectLottieIfAvailable(context, emoji)
 
             if (cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
-                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
             }
 
-            ensureRegistryLoaded(cacheDir)
-            val webpUrls = buildWebpCandidateUrls(emoji)
             var anyNetworkError = false
-            for (url in webpUrls) {
+            for (url in buildDirectWebpCandidateUrls(emoji)) {
                 when (val fetched = fetchBytes(url)) {
                     is FetchOutcome.Bytes -> {
                         if (isValidWebpHeader(fetched.data)) {
                             writeAtomically(cachedWebpFile, fetched.data)
                             rememberWorkingPattern(url, isLottie = false, isTgs = false)
-                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson)
+                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                        }
+                    }
+                    FetchOutcome.NotFound -> Unit
+                    FetchOutcome.NetworkFailure -> anyNetworkError = true
+                }
+            }
+
+            ensureRegistryLoaded(cacheDir)
+            for (url in buildRegistryWebpUrls(emoji)) {
+                when (val fetched = fetchBytes(url)) {
+                    is FetchOutcome.Bytes -> {
+                        if (isValidWebpHeader(fetched.data)) {
+                            writeAtomically(cachedWebpFile, fetched.data)
+                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
                         }
                     }
                     FetchOutcome.NotFound -> Unit
@@ -598,6 +657,15 @@ object TelegramAnimatedEmojiLoader {
                 }
             }
             if (anyNetworkError) TelegramEmojiLoadResult.NetworkError else TelegramEmojiLoadResult.NotAnimated
+        }
+
+    /**
+     * Fetches Telegram's optional full-gesture effect overlay Lottie asynchronously without
+     * delaying initial emoji rendering.
+     */
+    suspend fun loadEffectLottie(context: Context, emoji: String): String? =
+        withContext(Dispatchers.IO) {
+            loadEffectLottieIfAvailable(context, emoji)
         }
 
     private suspend fun loadEffectLottieIfAvailable(context: Context, emoji: String): String? {
@@ -708,12 +776,9 @@ object TelegramAnimatedEmojiLoader {
         return if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull() else null
     }
 
-    private fun buildLottieCandidateUrls(emoji: String): List<String> {
-        val urls = LinkedHashSet<String>()
+    private fun buildRegistryMatches(emoji: String): Set<TelegramRegistryPaths> {
         val keyCandidates = EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)
         val stripped = EmojiMessageHelper.stripVariationSelectors(emoji)
-
-        // 1. Registry exact matches first
         val registryMatches = LinkedHashSet<TelegramRegistryPaths>()
         registryIndex[emoji]?.let(registryMatches::add)
         registryIndex[stripped]?.let(registryMatches::add)
@@ -721,7 +786,12 @@ object TelegramAnimatedEmojiLoader {
             registryIndex[k]?.let(registryMatches::add)
             registryIndex[k.uppercase(Locale.US)]?.let(registryMatches::add)
         }
-        for (entry in registryMatches) {
+        return registryMatches
+    }
+
+    private fun buildRegistryLottieUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        for (entry in buildRegistryMatches(emoji)) {
             entry.lottiePaths.forEach { rel ->
                 urls.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.TELEMOJI_BASE_URLS))
             }
@@ -729,8 +799,23 @@ object TelegramAnimatedEmojiLoader {
                 urls.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.TELEMOJI_BASE_URLS))
             }
         }
+        return urls.toList()
+    }
 
-        // 2. Discovered winning pattern first (minimizes requests to 1)
+    private fun buildRegistryWebpUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        for (entry in buildRegistryMatches(emoji)) {
+            entry.webpPaths.forEach { rel ->
+                urls.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.TELEMOJI_BASE_URLS))
+            }
+        }
+        return urls.toList()
+    }
+
+    internal fun buildDirectLottieCandidateUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        val keyCandidates = EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)
+
         preferredLottiePattern?.let { pattern ->
             keyCandidates.forEach { k -> urls.add(pattern.replace("{KEY}", k)) }
         }
@@ -738,7 +823,6 @@ object TelegramAnimatedEmojiLoader {
             keyCandidates.forEach { k -> urls.add(pattern.replace("{KEY}", k)) }
         }
 
-        // 3. Standard deterministic Telemoji paths (.json then .tgs under /animated/ and root)
         val baseKey = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = false, separator = "-")
         val baseKeyWithVs = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = true, separator = "-")
         val keys = listOf(baseKey, baseKeyWithVs).distinct().filter { it.isNotBlank() }
@@ -752,7 +836,6 @@ object TelegramAnimatedEmojiLoader {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/$k.tgs")
         }
 
-        // Skin-tone base fallback (only if emoji had a skin tone modifier)
         val baseNoTone = EmojiMessageHelper.emojiToTelegramUnicodeId(
             emoji,
             includeVs16 = false,
@@ -767,23 +850,9 @@ object TelegramAnimatedEmojiLoader {
         return urls.toList()
     }
 
-    private fun buildWebpCandidateUrls(emoji: String): List<String> {
+    internal fun buildDirectWebpCandidateUrls(emoji: String): List<String> {
         val urls = LinkedHashSet<String>()
         val keyCandidates = EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)
-        val stripped = EmojiMessageHelper.stripVariationSelectors(emoji)
-
-        val registryMatches = LinkedHashSet<TelegramRegistryPaths>()
-        registryIndex[emoji]?.let(registryMatches::add)
-        registryIndex[stripped]?.let(registryMatches::add)
-        keyCandidates.forEach { k ->
-            registryIndex[k]?.let(registryMatches::add)
-            registryIndex[k.uppercase(Locale.US)]?.let(registryMatches::add)
-        }
-        for (entry in registryMatches) {
-            entry.webpPaths.forEach { rel ->
-                urls.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.TELEMOJI_BASE_URLS))
-            }
-        }
 
         preferredWebpPattern?.let { pattern ->
             keyCandidates.forEach { k -> urls.add(pattern.replace("{KEY}", k)) }
@@ -795,8 +864,10 @@ object TelegramAnimatedEmojiLoader {
 
         for (k in keys) {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/animated/$k.webp")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/webp/animated/$k.webp")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/webp/animated/$k.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/webp/animated/$k.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/reactions/$k.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/flags/$k.webp")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/$k.webp")
         }
 
@@ -808,8 +879,16 @@ object TelegramAnimatedEmojiLoader {
         )
         if (baseNoTone.isNotBlank() && baseNoTone != baseKey && baseNoTone != baseKeyWithVs) {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/webp/animated/$baseNoTone.webp")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/webp/animated/$baseNoTone.webp")
         }
 
+        return urls.toList()
+    }
+
+    private fun buildWebpCandidateUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        urls.addAll(buildRegistryWebpUrls(emoji))
+        urls.addAll(buildDirectWebpCandidateUrls(emoji))
         return urls.toList()
     }
 

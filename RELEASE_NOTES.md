@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.33
+- **Carga instantánea en formato WebP animado estilo Telegram**: En Android 9 y superior ahora se descargan primero las animaciones WebP pre-renderizadas originales estilo Telegram sin esperar catálogos ni manifiestos previos, logrando reproducción continua y fiel en pantalla.
+- **Reproducción garantizada al mostrar el mensaje y movimiento expresivo continuo**: Se corrigió el arranque de animaciones al adjuntar la vista en el historial del chat, los efectos interactivos cargan en segundo plano sin bloquear y los emojis de respaldo muestran movimiento orgánico continuo (latido, rebote, brillo o balanceo) respetando la preferencia de reducir animaciones.
+
 ## 2.9.32
 - **Corrección de rutas y movimiento continuo estilo Telegram**: Se corrigieron las rutas de descarga de animaciones Lottie y TGS (`/lottie/animated/` y `/tgs/animated/`) para cargar correctamente los emojis animados originales estilo Telegram en lugar de los emojis estáticos del sistema.
 - **Animación continua en pantalla y respaldo automático**: Los emojis grandes en el chat ahora reproducen su movimiento fluido de forma continua como en Telegram, incorporan respaldo automático a WebP animado si algún archivo vectorial falla y mantienen el efecto de rebote y partículas al tocarlos.

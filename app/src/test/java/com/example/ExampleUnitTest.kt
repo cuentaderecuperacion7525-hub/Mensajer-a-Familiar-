@@ -408,6 +408,18 @@ class ExampleUnitTest {
     )
     assertNull(EmojiMessageHelper.buildTelegramEffectLottieUrl("🚗"))
 
+    val directWebpUrls = TelegramAnimatedEmojiLoader.buildDirectWebpCandidateUrls("😎")
+    assertEquals(
+      "https://saeedtahmtan.github.io/telemoji/webp/animated/U+1F60E.webp",
+      directWebpUrls.first()
+    )
+    assertTrue(directWebpUrls.any { it.contains("cdn.jsdelivr.net/gh/saeedtahmtan/telemoji@main/webp/animated/U+1F60E.webp") })
+    val directLottieUrls = TelegramAnimatedEmojiLoader.buildDirectLottieCandidateUrls("😎")
+    assertEquals(
+      "https://saeedtahmtan.github.io/telemoji/lottie/animated/U+1F60E.json",
+      directLottieUrls.first()
+    )
+
     // TGS gzip decompression & Lottie validation (rejects Git LFS pointers / HTML)
     val sampleLottie = """{"v":"5.5.2","fr":60,"ip":0,"op":60,"w":512,"h":512,"layers":[]}"""
     val bos = java.io.ByteArrayOutputStream()
