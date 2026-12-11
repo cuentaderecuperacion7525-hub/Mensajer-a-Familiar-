@@ -6324,6 +6324,46 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("dialog_wallpaper_clear_image").performClick()
     assertEquals("default", clearedKey)
   }
+
+  @Test
+  fun `firestore non-retryable error classification stops retryable loops on terminal codes`() {
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+      )
+    )
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED
+      )
+    )
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED
+      )
+    )
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.INVALID_ARGUMENT
+      )
+    )
+    assertTrue(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND
+      )
+    )
+    assertFalse(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
+      )
+    )
+    assertFalse(
+      com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+      )
+    )
+    assertFalse(com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(null))
+  }
 }
 
 

@@ -45,7 +45,6 @@ class FamiChatMessagingService : FirebaseMessagingService() {
                 val memberId = snapshot?.activeMemberId ?: prefs.activeMemberIdFlow.first() ?: return@launch
                 if (currentUid.isNotBlank()) {
                     val repo = FamilyCloudRepository(appContext)
-                    repo.registerMemberFcmToken(famId, memberId, token, callerUid = currentUid)
                     PushRegistrationManager.syncFcmTokenAndTopic(
                         context = appContext,
                         cloudRepo = repo,

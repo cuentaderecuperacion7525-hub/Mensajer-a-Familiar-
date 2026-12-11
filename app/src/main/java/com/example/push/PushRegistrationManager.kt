@@ -146,7 +146,8 @@ object PushRegistrationManager {
         cloudRepo: FamilyCloudRepository,
         prefs: PreferencesManager,
         familyId: String,
-        memberId: String
+        memberId: String,
+        suppressPermissionDeniedLog: Boolean = false
     ) {
         resetRegistrationCache()
         val token = prefs.fcmTokenFlow.first()?.takeIf { it.isNotBlank() }
@@ -159,7 +160,12 @@ object PushRegistrationManager {
             }
         if (!token.isNullOrBlank()) {
             try {
-                cloudRepo.unregisterMemberFcmToken(familyId, memberId, token)
+                cloudRepo.unregisterMemberFcmToken(
+                    familyId = familyId,
+                    memberId = memberId,
+                    token = token,
+                    suppressPermissionDeniedLog = suppressPermissionDeniedLog
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {

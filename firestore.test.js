@@ -1311,3 +1311,254 @@ test("Full Android memberToMap create payload succeeds for owner/admin with or w
   );
 });
 
+test("Legacy member docs missing createdAt/authorUid or using int createdAt allow valid member updates and fcmTokens while blocking tampering", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("families").doc("fam_legacy_m").set({
+      ownerUid: ALICE_UID,
+      name: "Mi Familia",
+      inviteCode: "NIDO01",
+      memberUids: [ALICE_UID, BOB_UID],
+      adminUids: [ALICE_UID],
+      masterPin: "7525",
+      switchPin: "2580",
+      updatedAt: serverTs(),
+    });
+    await adminDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").set({
+      memberUids: [ALICE_UID],
+      name: "Tila del Carmen",
+      roleLabel: "Mamá",
+      isAdmin: false,
+      avatarColorHex: "#6B4FD8",
+      avatarEmoji: "👩🏽",
+      isOnline: false,
+      lastSeenText: "Desconectado",
+      liveStatus: "LAST_SEEN",
+      linkedAuthUid: "",
+      activeDeviceId: "",
+      fcmTokens: ["old_tok"],
+      updatedAt: serverTs(),
+    });
+    await adminDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_680cc9bf").set({
+      memberUids: [ALICE_UID, BOB_UID],
+      authorUid: ALICE_UID,
+      name: "Cristopher",
+      roleLabel: "Hijo",
+      isAdmin: false,
+      avatarColorHex: "#C94521",
+      avatarEmoji: "🧑🏽",
+      isOnline: false,
+      lastSeenText: "Desconectado",
+      liveStatus: "LAST_SEEN",
+      linkedAuthUid: "",
+      activeDeviceId: "",
+      createdAt: 1700000000000,
+      updatedAt: serverTs(),
+    });
+  });
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+
+  // Joined family member Bob can self-sync into legacy member without authorUid/createdAt
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").update({
+      memberUids: arrayUnion(BOB_UID),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined family member Bob can register/unregister fcmTokens on legacy member doc
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").update({
+      fcmTokens: ["new_tok"],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined family member Bob can claim unclaimed legacy member missing createdAt/authorUid
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").update({
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob_1",
+      activeDeviceLabel: "Pixel",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined family member Bob can update presence on legacy member with integer createdAt
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_680cc9bf").update({
+      isOnline: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob_1",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Outsider Eve (not in family) is STILL blocked from legacy member updates
+  await assertFails(
+    eveDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").update({
+      fcmTokens: ["eve_tok"],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Bob cannot inject authorUid onto a legacy doc that didn't have it, nor tamper integer createdAt
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_e4c73950").update({
+      authorUid: BOB_UID,
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_m").collection("members").doc("member_680cc9bf").update({
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+test("Joined family member can claim unclaimed member via Branch D before memberUids backfill while strangers remain blocked", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_ADMIN_UID).firestore();
+
+  // Bob joins family doc
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").update({
+      memberUids: arrayUnion(BOB_UID),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Alice creates a member before BOB_UID is added to member.memberUids
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("members").doc("member_unbackfilled").set({
+      memberUids: [ALICE_UID],
+      authorUid: ALICE_UID,
+      name: "Hijo Nuevo",
+      roleLabel: "Hijo",
+      isAdmin: false,
+      avatarColorHex: "#1A73E8",
+      avatarEmoji: "🧑🏽",
+      isOnline: false,
+      lastSeenText: "No se ha conectado",
+      liveStatus: "LAST_SEEN",
+      linkedAuthUid: "",
+      activeDeviceId: "",
+      createdAt: serverTs(),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined Bob can claim this unclaimed profile directly via isFamilyMemberByDoc(familyId)
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_1").collection("members").doc("member_unbackfilled").update({
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob_new",
+      activeDeviceLabel: "Galaxy",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Once claimed by Bob, joined Carol STILL cannot hijack it
+  await assertSucceeds(
+    carolDb.collection("families").doc("fam_1").update({
+      memberUids: arrayUnion(CAROL_ADMIN_UID),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    carolDb.collection("families").doc("fam_1").collection("members").doc("member_unbackfilled").update({
+      linkedAuthUid: CAROL_ADMIN_UID,
+      activeDeviceId: "dev_carol",
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+test("Legacy member with >10 fcmTokens or int lastActiveAt still allows presence updates while fcmTokens cap stays enforced on write", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("families").doc("fam_legacy_tok").set({
+      ownerUid: ALICE_UID,
+      name: "Familia Legacy",
+      inviteCode: "LEG123",
+      memberUids: [ALICE_UID, BOB_UID],
+      adminUids: [ALICE_UID],
+      masterPin: "7525",
+      switchPin: "2580",
+      updatedAt: serverTs(),
+    });
+    await adminDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_bob_old").set({
+      memberUids: [ALICE_UID, BOB_UID],
+      name: "Bob",
+      roleLabel: "Hijo",
+      isAdmin: false,
+      avatarColorHex: "#1A73E8",
+      avatarEmoji: "🧑🏽",
+      isOnline: false,
+      lastSeenText: "Desconectado",
+      liveStatus: "LAST_SEEN",
+      lastActiveAt: 1700000000000,
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob",
+      fcmTokens: Array.from({ length: 12 }, (_, i) => `tok_${i}`),
+      updatedAt: serverTs(),
+    });
+    await adminDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_alice_admin").set({
+      memberUids: [ALICE_UID, BOB_UID],
+      name: "Alice",
+      roleLabel: "Mamá",
+      isAdmin: true,
+      avatarColorHex: "#6B4FD8",
+      avatarEmoji: "👩🏽",
+      isOnline: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      linkedAuthUid: ALICE_UID,
+      activeDeviceId: "dev_alice",
+      updatedAt: serverTs(),
+    });
+  });
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Presence update that does NOT touch fcmTokens or lastActiveAt succeeds despite legacy >10 fcmTokens / int lastActiveAt
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_bob_old").update({
+      isOnline: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Modifying fcmTokens to >10 is still rejected; trimming to <=10 succeeds
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_bob_old").update({
+      fcmTokens: Array.from({ length: 11 }, (_, i) => `tok_${i}`),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_bob_old").update({
+      fcmTokens: ["tok_new"],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Non-admin family member Bob cannot claim/modify Alice's admin member profile
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_tok").collection("members").doc("member_alice_admin").update({
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob",
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+

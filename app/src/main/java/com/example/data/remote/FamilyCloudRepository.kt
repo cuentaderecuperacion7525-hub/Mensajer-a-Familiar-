@@ -19,6 +19,7 @@ import com.example.data.model.MessageStatus
 import com.example.data.model.PollOption
 import com.example.data.model.PresenceStatus
 import com.example.data.model.ShoppingItemEntity
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -403,12 +404,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                             async {
                                 runCatching {
                                     withTimeoutOrNull(5_000L) {
-                                        fRef.collection("members").document(mId).update(
-                                            mapOf(
-                                                "memberUids" to FieldValue.arrayUnion(uid),
-                                                "updatedAt" to FieldValue.serverTimestamp()
-                                            )
-                                        ).await()
+                                        trySyncMemberUidIfMissing(fRef.collection("members").document(mId), uid)
                                     }
                                 }
                             }
@@ -416,12 +412,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                             async {
                                 runCatching {
                                     withTimeoutOrNull(5_000L) {
-                                        fRef.collection("chats").document(cId).update(
-                                            mapOf(
-                                                "memberUids" to FieldValue.arrayUnion(uid),
-                                                "updatedAt" to FieldValue.serverTimestamp()
-                                            )
-                                        ).await()
+                                        trySyncMemberUidIfMissing(fRef.collection("chats").document(cId), uid)
                                     }
                                 }
                             }
@@ -441,6 +432,8 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
 
     suspend fun syncJoiningChats(familyId: String, uid: String) {
         if (familyId.isBlank() || uid.isBlank()) return
+        val fam = fetchFamilyByIdOnce(familyId)
+        if (fam != null && uid !in fam.memberUids) return
         val fRef = familyRef(familyId)
         val bootstrap = runCatching {
             withTimeoutOrNull(6_000L) { fRef.collection("meta").document("bootstrap").get().await() }
@@ -452,12 +445,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 async {
                     runCatching {
                         withTimeoutOrNull(5_000L) {
-                            fRef.collection("chats").document(cId).update(
-                                mapOf(
-                                    "memberUids" to FieldValue.arrayUnion(uid),
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            ).await()
+                            trySyncMemberUidIfMissing(fRef.collection("chats").document(cId), uid)
                         }
                     }
                 }
@@ -467,6 +455,8 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
 
     suspend fun syncJoiningMembers(familyId: String, uid: String) {
         if (familyId.isBlank() || uid.isBlank()) return
+        val fam = fetchFamilyByIdOnce(familyId)
+        if (fam != null && uid !in fam.memberUids) return
         val fRef = familyRef(familyId)
         val bootstrap = runCatching {
             withTimeoutOrNull(6_000L) { fRef.collection("meta").document("bootstrap").get().await() }
@@ -478,12 +468,7 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 async {
                     runCatching {
                         withTimeoutOrNull(5_000L) {
-                            fRef.collection("members").document(mId).update(
-                                mapOf(
-                                    "memberUids" to FieldValue.arrayUnion(uid),
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            ).await()
+                            trySyncMemberUidIfMissing(fRef.collection("members").document(mId), uid)
                         }
                     }
                 }
@@ -554,18 +539,57 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun syncSingleMemberUid(familyId: String, memberId: String, uid: String) {
-        if (familyId.isBlank() || memberId.isBlank() || uid.isBlank()) return
-        runCatching {
-            withTimeoutOrNull(5_000L) {
-                familyRef(familyId).collection("members").document(memberId).update(
-                    mapOf(
-                        "memberUids" to FieldValue.arrayUnion(uid),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+    suspend fun fetchFamilyByIdOnce(familyId: String): FamilySpace? {
+        if (familyId.isBlank()) return null
+        return try {
+            val fRef = familyRef(familyId)
+            val snap = withTimeoutOrNull(4_000L) {
+                runCatching { fRef.get(Source.SERVER).await() }
+                    .getOrElse { fRef.get().await() }
+            } ?: return null
+            FirestoreMappers.toFamilySpace(snap)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun trySyncMemberUidIfMissing(
+        docRef: DocumentReference,
+        uid: String
+    ): Boolean {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return false
+        val snap = runCatching {
+            withTimeoutOrNull(3_000L) { docRef.get(Source.SERVER).await() }
+        }.getOrNull() ?: runCatching { docRef.get().await() }.getOrNull()
+        if (snap != null) {
+            if (!snap.exists()) return false
+            val existingUids = (snap.get("memberUids") as? List<*>)
+                ?.mapNotNull { it as? String }
+                .orEmpty()
+            if (cleanUid in existingUids) {
+                return false
             }
         }
+        return runCatching {
+            docRef.update(
+                mapOf(
+                    "memberUids" to FieldValue.arrayUnion(cleanUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun syncSingleMemberUid(familyId: String, memberId: String, uid: String) {
+        if (familyId.isBlank() || memberId.isBlank() || uid.isBlank()) return
+        trySyncMemberUidIfMissing(
+            docRef = familyRef(familyId).collection("members").document(memberId),
+            uid = uid
+        )
     }
 
     suspend fun fetchMemberByIdFromServer(familyId: String, memberId: String): FamilyMemberEntity? {
@@ -620,7 +644,11 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun syncMemberUidsAcrossExistingDocs(familyId: String, allFamilyUids: List<String>, myUid: String) {
-        if (allFamilyUids.isEmpty()) return
+        if (allFamilyUids.isEmpty() || myUid.isBlank()) return
+        val fam = fetchFamilyByIdOnce(familyId) ?: return
+        val isOwner = fam.ownerUid == myUid
+        val isAdmin = isOwner || myUid in fam.adminUids
+        if (!isAdmin) return
         val fRef = familyRef(familyId)
         val collectionCaps = listOf(
             "members" to Int.MAX_VALUE,
@@ -636,6 +664,9 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             try {
                 val docs = fRef.collection(colName).whereArrayContains("memberUids", myUid).get().await()
                 val candidates = docs.documents.filter { doc ->
+                    if (colName == "members" && !isOwner && !doc.getString("restrictedToMemberId").isNullOrBlank()) {
+                        return@filter false
+                    }
                     if (colName == "statuses") {
                         val explicitRestricted = doc.getBoolean("isAudienceRestricted") == true
                         val unpackedAudience = com.example.util.StatusMusicCodec.unpackFullStatusFields(
@@ -789,16 +820,11 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             val fsErr = e.unwrapFirestoreException()
             val uidToSync = callerUid?.takeIf { it.isNotBlank() } ?: linkedAuthUid?.takeIf { it.isNotBlank() }
             if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !uidToSync.isNullOrBlank()) {
-                val healed = runCatching {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to FieldValue.arrayUnion(uidToSync),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                    docRef.update(payload).await()
+                val synced = trySyncMemberUidIfMissing(docRef, uidToSync)
+                if (synced) {
+                    val healed = runCatching { docRef.update(payload).await() }
+                    if (healed.isSuccess) return Result.success(Unit)
                 }
-                if (healed.isSuccess) return Result.success(Unit)
             }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
@@ -824,16 +850,11 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             val fsErr = e.unwrapFirestoreException()
             val uidToSync = callerUid?.takeIf { it.isNotBlank() }
             if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !uidToSync.isNullOrBlank()) {
-                val healed = runCatching {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to FieldValue.arrayUnion(uidToSync),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                    docRef.update(payload).await()
+                val synced = trySyncMemberUidIfMissing(docRef, uidToSync)
+                if (synced) {
+                    val healed = runCatching { docRef.update(payload).await() }
+                    if (healed.isSuccess) return Result.success(Unit)
                 }
-                if (healed.isSuccess) return Result.success(Unit)
             }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
@@ -856,10 +877,25 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             }.getOrNull()
             val snap = serverSnap ?: docRef.get().await()
             if (!snap.exists()) return Result.success(Unit)
+            val existingMemberUids = (snap.get("memberUids") as? List<*>)
+                ?.mapNotNull { it as? String }
+                .orEmpty()
+            val cleanCallerUid = callerUid?.trim().orEmpty()
+            if (cleanCallerUid.isNotEmpty() && cleanCallerUid !in existingMemberUids) {
+                val fam = fetchFamilyByIdOnce(familyId)
+                if (fam != null && cleanCallerUid !in fam.memberUids) {
+                    return Result.failure(
+                        FirebaseFirestoreException(
+                            "El dispositivo aún no pertenece a la familia para registrar notificaciones.",
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        )
+                    )
+                }
+            }
             val existingTokens = (snap.get("fcmTokens") as? List<*>)
                 ?.mapNotNull { it as? String }
                 .orEmpty()
-            if (serverSnap != null && existingTokens.contains(cleanToken)) {
+            if (serverSnap != null && existingTokens.contains(cleanToken) && existingTokens.size <= 10) {
                 return Result.success(Unit)
             }
             val updatedTokens = (existingTokens.filter { it != cleanToken }.takeLast(9) + cleanToken)
@@ -879,16 +915,11 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             val fsErr = e.unwrapFirestoreException()
             if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !callerUid.isNullOrBlank()) {
-                val healed = runCatching {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to FieldValue.arrayUnion(callerUid),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                    attemptRegister().getOrThrow()
+                val synced = trySyncMemberUidIfMissing(docRef, callerUid)
+                if (synced) {
+                    val healed = runCatching { attemptRegister().getOrThrow() }
+                    if (healed.isSuccess) return Result.success(Unit)
                 }
-                if (healed.isSuccess) return Result.success(Unit)
             }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
@@ -898,15 +929,28 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
     suspend fun unregisterMemberFcmToken(
         familyId: String,
         memberId: String,
-        token: String
+        token: String,
+        suppressPermissionDeniedLog: Boolean = false
     ): Result<Unit> {
         val cleanToken = token.trim()
-        if (cleanToken.isBlank()) return Result.success(Unit)
+        if (familyId.isBlank() || memberId.isBlank() || cleanToken.isBlank()) return Result.success(Unit)
         val docRef = familyRef(familyId).collection("members").document(memberId)
         return try {
+            val serverSnap = runCatching {
+                withTimeoutOrNull(4_000L) { docRef.get(Source.SERVER).await() }
+            }.getOrNull()
+            val snap = serverSnap ?: docRef.get().await()
+            if (!snap.exists()) return Result.success(Unit)
+            val existingTokens = (snap.get("fcmTokens") as? List<*>)
+                ?.mapNotNull { it as? String }
+                .orEmpty()
+            if (cleanToken !in existingTokens && existingTokens.size <= 10) {
+                return Result.success(Unit)
+            }
+            val updatedTokens = existingTokens.filter { it != cleanToken }.takeLast(10)
             docRef.update(
                 mapOf(
-                    "fcmTokens" to FieldValue.arrayRemove(cleanToken),
+                    "fcmTokens" to updatedTokens,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -914,7 +958,10 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            val code = e.unwrapFirestoreException()?.code
+            if (!(suppressPermissionDeniedLog && code == FirebaseFirestoreException.Code.PERMISSION_DENIED)) {
+                handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            }
             Result.failure(e)
         }
     }
@@ -940,9 +987,18 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                     if (!snap.exists()) return@runTransaction DeviceClaimResult.Claimed
                     val existingDeviceId = (snap.getString("activeDeviceId") ?: "").trim()
                     val existingLabel = (snap.getString("activeDeviceLabel") ?: "").trim()
+                    val existingLinkedUid = (snap.getString("linkedAuthUid") ?: "").trim()
                     val isAdminMember = snap.getBoolean("isAdmin") ?: false
-                    if (!forceRebind && !isAdminMember && existingDeviceId.isNotBlank() && existingDeviceId != deviceId) {
-                        return@runTransaction DeviceClaimResult.Occupied(existingDeviceId, existingLabel)
+                    if (!forceRebind && !isAdminMember) {
+                        if (existingDeviceId.isNotBlank() && existingDeviceId != deviceId) {
+                            return@runTransaction DeviceClaimResult.Occupied(existingDeviceId, existingLabel)
+                        }
+                        if (existingLinkedUid.isNotBlank() && !callerUid.isNullOrBlank() && existingLinkedUid != callerUid) {
+                            return@runTransaction DeviceClaimResult.Occupied(
+                                activeDeviceId = existingDeviceId.ifBlank { existingLinkedUid },
+                                activeDeviceLabel = existingLabel
+                            )
+                        }
                     }
                     val payload = mutableMapOf<String, Any>(
                         "activeDeviceId" to deviceId.take(128),
@@ -966,16 +1022,11 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             val fsErr = e.unwrapFirestoreException()
             if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !callerUid.isNullOrBlank()) {
-                val healed = runCatching {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to FieldValue.arrayUnion(callerUid),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                    runClaimTx()
+                val synced = trySyncMemberUidIfMissing(docRef, callerUid)
+                if (synced) {
+                    val healed = runCatching { runClaimTx() }
+                    if (healed.isSuccess) return Result.success(healed.getOrThrow())
                 }
-                if (healed.isSuccess) return Result.success(healed.getOrThrow())
             }
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
@@ -985,7 +1036,9 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
     suspend fun releaseMemberDevice(
         familyId: String,
         memberId: String,
-        expectedDeviceId: String? = null
+        expectedDeviceId: String? = null,
+        callerUid: String? = null,
+        isCallerAdmin: Boolean = false
     ): Result<Unit> {
         if (familyId.isBlank() || memberId.isBlank()) return Result.success(Unit)
         val docRef = familyRef(familyId).collection("members").document(memberId)
@@ -997,18 +1050,30 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                         val snap = tx.get(docRef)
                         if (!snap.exists()) return@runTransaction null
                         val current = (snap.getString("activeDeviceId") ?: "").trim()
+                        val currentLinkedUid = (snap.getString("linkedAuthUid") ?: "").trim()
                         val isAdminMember = snap.getBoolean("isAdmin") ?: false
-                        if (current.isBlank() || current == expectedDeviceId) {
-                            val releaseFields = mutableMapOf<String, Any>(
-                                "activeDeviceId" to "",
-                                "activeDeviceLabel" to "",
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                            if (!isAdminMember) {
-                                releaseFields["linkedAuthUid"] = ""
-                            }
-                            tx.update(docRef, releaseFields)
+                        val expectedClean = expectedDeviceId.trim()
+                        if (expectedClean.isBlank() || current != expectedClean) {
+                            return@runTransaction null
                         }
+                        if (!isCallerAdmin) {
+                            val cleanUid = callerUid?.trim().orEmpty()
+                            if (currentLinkedUid.isNotBlank() && cleanUid.isNotBlank() && currentLinkedUid != cleanUid) {
+                                return@runTransaction null
+                            }
+                            if (isAdminMember && cleanUid.isNotBlank() && currentLinkedUid != cleanUid) {
+                                return@runTransaction null
+                            }
+                        }
+                        val releaseFields = mutableMapOf<String, Any>(
+                            "activeDeviceId" to "",
+                            "activeDeviceLabel" to "",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (!isAdminMember) {
+                            releaseFields["linkedAuthUid"] = ""
+                        }
+                        tx.update(docRef, releaseFields)
                         null
                     }.await()
                 }

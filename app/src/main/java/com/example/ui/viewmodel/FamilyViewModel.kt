@@ -246,6 +246,39 @@ internal fun isMemberOccupiedByOtherDevice(
     return boundDeviceId.isNotEmpty() && localDeviceId.isNotEmpty() && boundDeviceId != localDeviceId
 }
 
+internal fun isMemberOccupiedOrClaimedByOther(
+    member: FamilyMemberEntity,
+    currentDeviceId: String,
+    currentUserId: String,
+    isCallerAdmin: Boolean = false
+): Boolean {
+    if (isMemberOccupiedByOtherDevice(member, currentDeviceId)) return true
+    if (member.isAdmin || isCallerAdmin) return false
+    val linkedUid = member.linkedAuthUid.trim()
+    val myUid = currentUserId.trim()
+    return linkedUid.isNotEmpty() && myUid.isNotEmpty() && linkedUid != myUid
+}
+
+internal fun canWriteMemberProfileDoc(
+    member: FamilyMemberEntity?,
+    family: FamilySpace?,
+    currentUserId: String
+): Boolean {
+    val uid = currentUserId.trim()
+    if (uid.isEmpty()) return false
+    if (family != null) {
+        if (uid !in family.memberUids) return false
+        if (family.ownerUid == uid) return true
+        val isRestricted = member != null && MemberVisibilityHelper.isMemberRestricted(member)
+        if (!isRestricted && uid in family.adminUids) return true
+    }
+    if (member == null) return false
+    val linked = member.linkedAuthUid.trim()
+    val device = member.activeDeviceId.trim()
+    if (linked == uid) return true
+    return !member.isAdmin && linked.isEmpty() && device.isEmpty()
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class FamilyViewModel(
     private val appContext: Context,
@@ -258,6 +291,7 @@ class FamilyViewModel(
     private val currentDeviceLabel: String = prefs.currentDeviceLabel()
     private val recentLocalClaimTimestamps = mutableMapOf<String, Long>()
     private val silentMigrationAttemptedKeys = mutableSetOf<String>()
+    private val permissionBlockedMemberKeys = mutableSetOf<String>()
     private val deviceClaimRetryCounts = mutableMapOf<String, Int>()
     private val _deviceClaimRetryTick = MutableStateFlow(0)
 
@@ -1362,19 +1396,26 @@ class FamilyViewModel(
             kotlinx.coroutines.delay(4_000L)
             checkForAppUpdate(isAutoCheck = true)
         }
-        // Race-free presence controller: always starts heartbeat once family, profile, and foreground are active
+        // Race-free presence controller: starts heartbeat only when family, profile, foreground, and write permission are valid
         viewModelScope.launch {
-            combine(_activeFamilyId, _activeMemberId, _isAppForeground) { famId, memberId, inFg ->
-                Triple(famId, memberId, inFg)
-            }.distinctUntilChanged().collect { (famId, memberId, inFg) ->
-                if (famId != null && memberId != null && inFg) {
-                    if (isShowLastSeenEnabledFor(memberId)) {
-                        startPresenceHeartbeat()
-                    } else {
-                        heartbeatJob?.cancel()
-                        heartbeatJob = null
-                    }
-                } else if (!inFg) {
+            combine(
+                combine(_activeFamilyId, _activeMemberId, _isAppForeground) { famId, memberId, inFg ->
+                    Triple(famId, memberId, inFg)
+                },
+                combine(rawMembers, activeFamily, _deviceClaimRetryTick) { membersList, fam, tick ->
+                    Triple(membersList, fam, tick)
+                }
+            ) { (famId, memberId, inFg), _ ->
+                val allowed = famId != null &&
+                    memberId != null &&
+                    inFg &&
+                    isShowLastSeenEnabledFor(memberId) &&
+                    canAttemptPresenceWrite(famId, memberId)
+                Triple(famId, memberId, allowed)
+            }.distinctUntilChanged().collect { (famId, memberId, allowed) ->
+                if (famId != null && memberId != null && allowed) {
+                    startPresenceHeartbeat()
+                } else {
                     heartbeatJob?.cancel()
                     heartbeatJob = null
                 }
@@ -1388,10 +1429,6 @@ class FamilyViewModel(
                     val savedFamilyId = bootActiveFamilyId
                     val savedMemberId = bootActiveMemberId
                     delay(350L)
-                    syncPushAndBackgroundWork(savedFamilyId, savedMemberId)
-                    if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId)) {
-                        startPresenceHeartbeat()
-                    }
                     val serverMembers = cloudRepo.fetchMembersOnceFromServer(savedFamilyId, currentUserId)
                     if (serverMembers.isNotEmpty()) {
                         if (serverMembers.any { it.id == savedMemberId }) {
@@ -1400,6 +1437,10 @@ class FamilyViewModel(
                                 serverMembers,
                                 preserveMemberId = savedMemberId
                             )
+                            syncPushAndBackgroundWork(savedFamilyId, savedMemberId)
+                            if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId) && canAttemptPresenceWrite(savedFamilyId, savedMemberId)) {
+                                startPresenceHeartbeat()
+                            }
                         } else {
                             cloudRepo.syncJoiningMembers(savedFamilyId, currentUserId)
                             cloudRepo.syncSingleMemberUid(savedFamilyId, savedMemberId, currentUserId)
@@ -1424,16 +1465,27 @@ class FamilyViewModel(
                             }
                         }
                     } else {
-                        val rejoined = resolveInitialFamilySpace(savedFamilyId)
-                        val targetFamId = rejoined?.takeIf { it.isNotBlank() } ?: savedFamilyId
+                        val existingFam = cloudRepo.fetchFamilyByIdOnce(savedFamilyId)
+                        val targetFamId = if (existingFam != null && currentUserId in existingFam.memberUids) {
+                            savedFamilyId
+                        } else {
+                            resolveInitialFamilySpace(savedFamilyId)?.takeIf { it.isNotBlank() } ?: savedFamilyId
+                        }
                         if (targetFamId != savedFamilyId) {
                             _activeFamilyId.value = targetFamId
                             prefs.setActiveFamilyId(targetFamId)
                         }
-                        cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
-                        cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
-                        cloudRepo.syncJoiningChats(targetFamId, currentUserId)
-                        syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
+                        val joinedNow = (existingFam?.takeIf { it.id == targetFamId && currentUserId in it.memberUids })
+                            ?: cloudRepo.fetchFamilyByIdOnce(targetFamId)?.takeIf { currentUserId in it.memberUids }
+                        if (joinedNow != null) {
+                            cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
+                            cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
+                            cloudRepo.syncJoiningChats(targetFamId, currentUserId)
+                            syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
+                            if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId) && canAttemptPresenceWrite(targetFamId, savedMemberId)) {
+                                startPresenceHeartbeat()
+                            }
+                        }
                     }
                     return@launch
                 }
@@ -1486,10 +1538,6 @@ class FamilyViewModel(
                             }
                         }
                         viewModelScope.launch {
-                            syncPushAndBackgroundWork(savedFamilyId, savedMemberId)
-                            if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId)) {
-                                startPresenceHeartbeat()
-                            }
                             val serverMembers = cloudRepo.fetchMembersOnceFromServer(savedFamilyId, currentUserId)
                             if (serverMembers.isNotEmpty()) {
                                 if (serverMembers.any { it.id == savedMemberId }) {
@@ -1498,6 +1546,10 @@ class FamilyViewModel(
                                         serverMembers,
                                         preserveMemberId = savedMemberId
                                     )
+                                    syncPushAndBackgroundWork(savedFamilyId, savedMemberId)
+                                    if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId) && canAttemptPresenceWrite(savedFamilyId, savedMemberId)) {
+                                        startPresenceHeartbeat()
+                                    }
                                 } else {
                                     cloudRepo.syncJoiningMembers(savedFamilyId, currentUserId)
                                     cloudRepo.syncSingleMemberUid(savedFamilyId, savedMemberId, currentUserId)
@@ -1524,16 +1576,27 @@ class FamilyViewModel(
                                 }
                             } else {
                                 // Device UID may need re-syncing (e.g. after reinstall with Auto Backup)
-                                val rejoined = resolveInitialFamilySpace(savedFamilyId)
-                                val targetFamId = rejoined?.takeIf { it.isNotBlank() } ?: savedFamilyId
+                                val existingFam = cloudRepo.fetchFamilyByIdOnce(savedFamilyId)
+                                val targetFamId = if (existingFam != null && currentUserId in existingFam.memberUids) {
+                                    savedFamilyId
+                                } else {
+                                    resolveInitialFamilySpace(savedFamilyId)?.takeIf { it.isNotBlank() } ?: savedFamilyId
+                                }
                                 if (targetFamId != savedFamilyId) {
                                     _activeFamilyId.value = targetFamId
                                     prefs.setActiveFamilyId(targetFamId)
                                 }
-                                cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
-                                cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
-                                cloudRepo.syncJoiningChats(targetFamId, currentUserId)
-                                syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
+                                val joinedNow = (existingFam?.takeIf { it.id == targetFamId && currentUserId in it.memberUids })
+                                    ?: cloudRepo.fetchFamilyByIdOnce(targetFamId)?.takeIf { currentUserId in it.memberUids }
+                                if (joinedNow != null) {
+                                    cloudRepo.syncJoiningMembers(targetFamId, currentUserId)
+                                    cloudRepo.syncSingleMemberUid(targetFamId, savedMemberId, currentUserId)
+                                    cloudRepo.syncJoiningChats(targetFamId, currentUserId)
+                                    syncPushAndBackgroundWork(targetFamId, savedMemberId, forceServerCheck = true)
+                                    if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId) && canAttemptPresenceWrite(targetFamId, savedMemberId)) {
+                                        startPresenceHeartbeat()
+                                    }
+                                }
                             }
                         }
                         return@launch
@@ -1639,7 +1702,10 @@ class FamilyViewModel(
                                 activeMember.first { it?.id == savedMemberId }
                             }
                             syncPushAndBackgroundWork(resolvedFamilyId, savedMemberId, forceServerCheck = true)
-                            if (_isAppForeground.value && isShowLastSeenEnabledFor(savedMemberId)) {
+                            if (_isAppForeground.value &&
+                                isShowLastSeenEnabledFor(savedMemberId) &&
+                                canAttemptPresenceWrite(resolvedFamilyId, savedMemberId)
+                            ) {
                                 startPresenceHeartbeat()
                             }
                         } else if (cloudRepo.isMemberConfirmedDeletedOnServer(
@@ -1677,8 +1743,8 @@ class FamilyViewModel(
             var lastSyncedAdminUidsKey: String? = null
             combine(activeFamily, activeMember, rawMembers) { fam, member, membersList ->
                 Triple(fam, member, membersList)
-            }.collect { (fam, member, membersList) ->
-                if (fam != null && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids || member?.isAdmin == true)) {
+            }.collect { (fam, _, membersList) ->
+                if (fam != null && (fam.ownerUid == currentUserId || currentUserId in fam.adminUids)) {
                     val uids = fam.memberUids.toSet()
                     val uidsHash = "${fam.id}:${uids.sorted().joinToString(",")}"
                     val savedHash = prefs.lastSyncedUidsHashFlow.first()
@@ -1738,51 +1804,107 @@ class FamilyViewModel(
 
         // Single-device session guard & silent upgrade migration for already-signed-in phones
         viewModelScope.launch {
-            combine(_activeFamilyId, _activeMemberId, rawMembers, _deviceClaimRetryTick) { famId, meId, membersList, _ ->
-                Triple(famId, meId, membersList)
-            }.collect { (famId, meId, membersList) ->
+            combine(_activeFamilyId, _activeMemberId, rawMembers, activeFamily, _deviceClaimRetryTick) { famId, meId, membersList, fam, _ ->
+                Tuple5(famId, meId, membersList, fam, Unit)
+            }.collect { (famId, meId, membersList, fam, _) ->
                 if (famId.isNullOrBlank() || meId.isNullOrBlank()) return@collect
+                val key = "$famId::$meId"
+                if (key in permissionBlockedMemberKeys) return@collect
                 val serverMember = membersList.find { it.id == meId } ?: return@collect
                 val serverDeviceId = serverMember.activeDeviceId.trim()
-                val key = "$famId::$meId"
                 val boundLocally = prefs.isDeviceBoundLocally(famId, meId)
                 val recentlyClaimed = (System.currentTimeMillis() - (recentLocalClaimTimestamps[key] ?: 0L)) < 5_000L
 
                 if (!boundLocally) {
+                    if (fam != null && currentUserId !in fam.memberUids) {
+                        permissionBlockedMemberKeys.add(key)
+                        deviceClaimRetryCounts.remove(key)
+                        heartbeatJob?.cancel()
+                        heartbeatJob = null
+                        return@collect
+                    }
+                    if (!serverMember.isAdmin &&
+                        !isCallerAuthorizedAdmin(fam) &&
+                        serverMember.linkedAuthUid.isNotBlank() &&
+                        serverMember.linkedAuthUid != currentUserId
+                    ) {
+                        permissionBlockedMemberKeys.add(key)
+                        deviceClaimRetryCounts.remove(key)
+                        forceLocalLogoutToSelector(
+                            famId = famId,
+                            memberId = meId,
+                            notice = "Este perfil ya está activo en otro dispositivo.",
+                            skipRemoteCleanup = true
+                        )
+                        return@collect
+                    }
+                    if (serverMember.isAdmin &&
+                        serverMember.linkedAuthUid != currentUserId &&
+                        !isCallerAuthorizedAdmin(fam)
+                    ) {
+                        if (fam != null) {
+                            permissionBlockedMemberKeys.add(key)
+                            deviceClaimRetryCounts.remove(key)
+                            heartbeatJob?.cancel()
+                            heartbeatJob = null
+                        }
+                        return@collect
+                    }
                     when {
                         serverDeviceId.isBlank() -> {
                             if (silentMigrationAttemptedKeys.add(key)) {
                                 recentLocalClaimTimestamps[key] = System.currentTimeMillis()
                                 viewModelScope.launch {
-                                    val claimOutcome = cloudRepo.claimMemberDevice(
+                                    val claimRes = cloudRepo.claimMemberDevice(
                                         familyId = famId,
                                         memberId = meId,
                                         deviceId = currentDeviceId,
                                         deviceLabel = currentDeviceLabel,
                                         forceRebind = serverMember.isAdmin,
                                         callerUid = currentUserId
-                                    ).getOrNull()
-                                    when (claimOutcome) {
+                                    )
+                                    val claimErr = claimRes.exceptionOrNull()
+                                    when (claimRes.getOrNull()) {
                                         is DeviceClaimResult.Claimed -> {
+                                            permissionBlockedMemberKeys.remove(key)
                                             recentLocalClaimTimestamps[key] = System.currentTimeMillis()
                                             deviceClaimRetryCounts.remove(key)
                                             prefs.setDeviceBoundLocally(famId, meId, true)
+                                            if (_isAppForeground.value && isShowLastSeenEnabledFor(meId)) {
+                                                startPresenceHeartbeat()
+                                            }
                                         }
                                         is DeviceClaimResult.Occupied -> {
                                             deviceClaimRetryCounts.remove(key)
                                             forceLocalLogoutToSelector(
                                                 famId = famId,
                                                 memberId = meId,
-                                                notice = "Este perfil ya está activo en otro dispositivo."
+                                                notice = "Este perfil ya está activo en otro dispositivo.",
+                                                skipRemoteCleanup = true
                                             )
                                         }
                                         null -> {
-                                            silentMigrationAttemptedKeys.remove(key)
-                                            val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
-                                            deviceClaimRetryCounts[key] = attempts
-                                            if (attempts <= 3) {
-                                                delay(5_000L * attempts)
-                                                _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                            if (isNonRetryableFirestoreError(claimErr)) {
+                                                permissionBlockedMemberKeys.add(key)
+                                                deviceClaimRetryCounts.remove(key)
+                                                heartbeatJob?.cancel()
+                                                heartbeatJob = null
+                                                if (!serverMember.isAdmin) {
+                                                    forceLocalLogoutToSelector(
+                                                        famId = famId,
+                                                        memberId = meId,
+                                                        notice = "No tienes permiso para usar este perfil en este dispositivo.",
+                                                        skipRemoteCleanup = true
+                                                    )
+                                                }
+                                            } else {
+                                                silentMigrationAttemptedKeys.remove(key)
+                                                val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
+                                                deviceClaimRetryCounts[key] = attempts
+                                                if (attempts <= 3) {
+                                                    delay(5_000L * attempts)
+                                                    _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                                }
                                             }
                                         }
                                     }
@@ -1794,30 +1916,43 @@ class FamilyViewModel(
                                 forceLocalLogoutToSelector(
                                     famId = famId,
                                     memberId = meId,
-                                    notice = "Este perfil ya está activo en otro dispositivo."
+                                    notice = "Este perfil ya está activo en otro dispositivo.",
+                                    skipRemoteCleanup = true
                                 )
                             } else if (silentMigrationAttemptedKeys.add(key)) {
                                 recentLocalClaimTimestamps[key] = System.currentTimeMillis()
                                 viewModelScope.launch {
-                                    val claimOutcome = cloudRepo.claimMemberDevice(
+                                    val claimRes = cloudRepo.claimMemberDevice(
                                         familyId = famId,
                                         memberId = meId,
                                         deviceId = currentDeviceId,
                                         deviceLabel = currentDeviceLabel,
                                         forceRebind = true,
                                         callerUid = currentUserId
-                                    ).getOrNull()
-                                    if (claimOutcome is DeviceClaimResult.Claimed) {
+                                    )
+                                    val claimErr = claimRes.exceptionOrNull()
+                                    if (claimRes.getOrNull() is DeviceClaimResult.Claimed) {
+                                        permissionBlockedMemberKeys.remove(key)
                                         recentLocalClaimTimestamps[key] = System.currentTimeMillis()
                                         deviceClaimRetryCounts.remove(key)
                                         prefs.setDeviceBoundLocally(famId, meId, true)
-                                    } else if (claimOutcome == null) {
-                                        silentMigrationAttemptedKeys.remove(key)
-                                        val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
-                                        deviceClaimRetryCounts[key] = attempts
-                                        if (attempts <= 3) {
-                                            delay(5_000L * attempts)
-                                            _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                        if (_isAppForeground.value && isShowLastSeenEnabledFor(meId)) {
+                                            startPresenceHeartbeat()
+                                        }
+                                    } else if (claimRes.isFailure) {
+                                        if (isNonRetryableFirestoreError(claimErr)) {
+                                            permissionBlockedMemberKeys.add(key)
+                                            deviceClaimRetryCounts.remove(key)
+                                            heartbeatJob?.cancel()
+                                            heartbeatJob = null
+                                        } else {
+                                            silentMigrationAttemptedKeys.remove(key)
+                                            val attempts = (deviceClaimRetryCounts[key] ?: 0) + 1
+                                            deviceClaimRetryCounts[key] = attempts
+                                            if (attempts <= 3) {
+                                                delay(5_000L * attempts)
+                                                _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                                            }
                                         }
                                     }
                                 }
@@ -1837,13 +1972,15 @@ class FamilyViewModel(
                                 "Tu sesión de administrador se abrió en otro dispositivo."
                             } else {
                                 "Este perfil ya está activo en otro dispositivo."
-                            }
+                            },
+                            skipRemoteCleanup = true
                         )
                     } else if (serverDeviceId.isBlank() && !recentlyClaimed) {
                         forceLocalLogoutToSelector(
                             famId = famId,
                             memberId = meId,
-                            notice = "El administrador liberó este perfil para cambiar de dispositivo."
+                            notice = "El administrador liberó este perfil para cambiar de dispositivo.",
+                            skipRemoteCleanup = true
                         )
                     }
                 }
@@ -2111,10 +2248,19 @@ class FamilyViewModel(
         val ensuredResult = withTimeoutOrNull(14_000L) {
             cloudRepo.ensureFixedFamily(currentUserId, syncMembersInline = false)
         } ?: Result.failure(IllegalStateException("Tiempo de espera agotado al conectar con la familia."))
-        val resolved = ensuredResult.getOrNull()
-            ?: fams.firstOrNull()?.id
-            ?: savedFamilyId
-        return resolved to (if (resolved == null) ensuredResult.exceptionOrNull() else null)
+        val ensureErr = ensuredResult.exceptionOrNull()
+        val ensuredId = ensuredResult.getOrNull()
+        if (!ensuredId.isNullOrBlank()) {
+            return ensuredId to null
+        }
+        val fallbackByFam = fams.firstOrNull()?.id
+        if (!fallbackByFam.isNullOrBlank()) {
+            return fallbackByFam to null
+        }
+        val cachedVerifiedFam = cloudRepo.fetchFamilyByIdOnce(savedFamilyId)
+            ?.takeIf { currentUserId in it.memberUids }
+            ?.id
+        return cachedVerifiedFam to (if (cachedVerifiedFam == null) ensureErr else null)
     }
 
     private suspend fun resolveInitialFamilySpace(savedFamilyId: String?): String? =
@@ -2187,6 +2333,15 @@ class FamilyViewModel(
     fun clearActiveFamilySpace() {
         val prevFamId = _activeFamilyId.value
         val prevMemberId = _activeMemberId.value
+        val prevRaw = prevMemberId?.let { id -> rawMembers.value.find { it.id == id } }
+        val prevFamSnapshot = activeFamily.value
+        val canWritePrev = prevFamId != null && prevMemberId != null &&
+            "$prevFamId::$prevMemberId" !in permissionBlockedMemberKeys &&
+            canWriteMemberProfileDoc(prevRaw, prevFamSnapshot, currentUserId)
+        val canTouchTokensPrev = prevFamId != null && prevMemberId != null &&
+            "$prevFamId::$prevMemberId" !in permissionBlockedMemberKeys &&
+            (prevFamSnapshot == null || currentUserId in prevFamSnapshot.memberUids)
+        val isCallerAdminSnapshot = isCallerAuthorizedAdmin()
         _showFamilySpacesSetup.value = true
         _activeFamilyId.value = null
         _isolatedLockedMemberId.value = null
@@ -2199,12 +2354,24 @@ class FamilyViewModel(
         viewModelScope.launch {
             withContext(NonCancellable) {
                 if (prevFamId != null && prevMemberId != null) {
-                    PushRegistrationManager.unregisterMemberToken(cloudRepo, prefs, prevFamId, prevMemberId)
-                    cloudRepo.releaseMemberDevice(
-                        familyId = prevFamId,
-                        memberId = prevMemberId,
-                        expectedDeviceId = currentDeviceId
-                    )
+                    if (canTouchTokensPrev) {
+                        PushRegistrationManager.unregisterMemberToken(
+                            cloudRepo = cloudRepo,
+                            prefs = prefs,
+                            familyId = prevFamId,
+                            memberId = prevMemberId,
+                            suppressPermissionDeniedLog = true
+                        )
+                    }
+                    if (canWritePrev) {
+                        cloudRepo.releaseMemberDevice(
+                            familyId = prevFamId,
+                            memberId = prevMemberId,
+                            expectedDeviceId = currentDeviceId,
+                            callerUid = currentUserId,
+                            isCallerAdmin = isCallerAdminSnapshot
+                        )
+                    }
                 }
                 if (prevFamId != null) {
                     PushRegistrationManager.unsubscribeFromFamilyTopic(prevFamId)
@@ -2309,6 +2476,21 @@ class FamilyViewModel(
         return raw?.showLastSeen ?: true
     }
 
+    private fun canAttemptPresenceWrite(familyId: String, memberId: String): Boolean {
+        val key = "$familyId::$memberId"
+        if (key in permissionBlockedMemberKeys) return false
+        val fam = activeFamily.value
+        if (fam != null && currentUserId !in fam.memberUids) return false
+        val member = rawMembers.value.find { it.id == memberId }
+        if (member != null) {
+            return canWriteMemberProfileDoc(member, fam, currentUserId)
+        }
+        if (fam != null) {
+            return fam.ownerUid == currentUserId || currentUserId in fam.adminUids
+        }
+        return prefs.isDeviceBoundLocally(familyId, memberId)
+    }
+
     fun setAppForeground(inForeground: Boolean) {
         if (_isAppForeground.value == inForeground) return
         _isAppForeground.value = inForeground
@@ -2322,16 +2504,16 @@ class FamilyViewModel(
             val memberId = _activeMemberId.value
             if (famId != null && memberId != null) {
                 val key = "$famId::$memberId"
-                if (!prefs.isDeviceBoundLocally(famId, memberId)) {
+                if (key !in permissionBlockedMemberKeys && !prefs.isDeviceBoundLocally(famId, memberId)) {
                     silentMigrationAttemptedKeys.remove(key)
                     deviceClaimRetryCounts.remove(key)
                     _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
                 }
             }
-            if (memberId != null && isShowLastSeenEnabledFor(memberId)) {
+            if (famId != null && memberId != null && isShowLastSeenEnabledFor(memberId) && canAttemptPresenceWrite(famId, memberId)) {
                 startPresenceHeartbeat()
             }
-            if (famId != null && memberId != null && notificationsEnabled.value) {
+            if (famId != null && memberId != null && notificationsEnabled.value && (activeFamily.value?.memberUids?.contains(currentUserId) != false)) {
                 syncPushAndBackgroundWork(famId, memberId, forceServerCheck = false)
             } else {
                 PushRegistrationManager.stopRealtimeService(appContext)
@@ -2356,9 +2538,12 @@ class FamilyViewModel(
             }
             val raw = rawMembers.value.find { it.id == memberId }
             val awayLabel = offlineStatusLabelFor(raw?.lastSeenText.orEmpty())
+            val canWritePresence = canAttemptPresenceWrite(famId, memberId)
+            val canSyncToken = notificationsEnabled.value &&
+                (activeFamily.value?.memberUids?.contains(currentUserId) != false)
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    if (notificationsEnabled.value) {
+                    if (canSyncToken) {
                         PushRegistrationManager.syncFcmTokenAndTopic(
                             context = appContext,
                             cloudRepo = cloudRepo,
@@ -2369,16 +2554,18 @@ class FamilyViewModel(
                             forceServerCheck = false
                         )
                     }
-                    cloudRepo.updateMemberPresence(
-                        familyId = famId,
-                        memberId = memberId,
-                        isOnline = false,
-                        lastSeenText = awayLabel,
-                        liveStatus = PresenceStatus.LAST_SEEN,
-                        liveChatId = null,
-                        liveStatusAt = System.currentTimeMillis(),
-                        callerUid = currentUserId
-                    )
+                    if (canWritePresence) {
+                        cloudRepo.updateMemberPresence(
+                            familyId = famId,
+                            memberId = memberId,
+                            isOnline = false,
+                            lastSeenText = awayLabel,
+                            liveStatus = PresenceStatus.LAST_SEEN,
+                            liveChatId = null,
+                            liveStatusAt = System.currentTimeMillis(),
+                            callerUid = currentUserId
+                        )
+                    }
                 }
             }
         }
@@ -2418,7 +2605,7 @@ class FamilyViewModel(
                 val famId = _activeFamilyId.value
                 val memberId = _activeMemberId.value
                 if (famId != null && memberId != null) {
-                    if (!isShowLastSeenEnabledFor(memberId)) {
+                    if (!isShowLastSeenEnabledFor(memberId) || !canAttemptPresenceWrite(famId, memberId)) {
                         break
                     }
                     val now = System.currentTimeMillis()
@@ -2430,7 +2617,7 @@ class FamilyViewModel(
                     val nextStatus = if (keepingLiveAction) raw!!.liveStatus else PresenceStatus.ONLINE
                     val nextChatId = if (keepingLiveAction) raw?.liveChatId else null
                     val onlineLabel = onlineStatusLabelFor(raw?.lastSeenText.orEmpty())
-                    cloudRepo.updateMemberPresence(
+                    val res = cloudRepo.updateMemberPresence(
                         familyId = famId,
                         memberId = memberId,
                         isOnline = true,
@@ -2441,6 +2628,10 @@ class FamilyViewModel(
                         linkedAuthUid = currentUserId,
                         callerUid = currentUserId
                     )
+                    if (res.isFailure && isNonRetryableFirestoreError(res.exceptionOrNull())) {
+                        permissionBlockedMemberKeys.add("$famId::$memberId")
+                        break
+                    }
                 }
                 delay(PresenceResolver.HEARTBEAT_INTERVAL_MS)
             }
@@ -2506,7 +2697,7 @@ class FamilyViewModel(
                 onResult(false, "Clave privada incorrecta. Pídesela al administrador.")
                 return@launch
             }
-            if (isMemberOccupiedByOtherDevice(match, currentDeviceId)) {
+            if (isMemberOccupiedOrClaimedByOther(match, currentDeviceId, currentUserId, isCallerAuthorizedAdmin())) {
                 _occupiedProfilePrompt.value = match
                 onResult(false, "Este perfil ya está activo en otro dispositivo.")
                 return@launch
@@ -2521,7 +2712,8 @@ class FamilyViewModel(
 
     fun selectProfile(memberId: String, forceRebind: Boolean = false) {
         val candidate = rawMembers.value.find { it.id == memberId } ?: members.value.find { it.id == memberId }
-        if (!forceRebind && candidate != null && isMemberOccupiedByOtherDevice(candidate, currentDeviceId)) {
+        val isCallerAdmin = isCallerAuthorizedAdmin()
+        if (!forceRebind && candidate != null && isMemberOccupiedOrClaimedByOther(candidate, currentDeviceId, currentUserId, isCallerAdmin)) {
             _occupiedProfilePrompt.value = candidate
             return
         }
@@ -2536,6 +2728,7 @@ class FamilyViewModel(
         val currentListSnapshot = members.value
         if (!famIdSnapshot.isNullOrBlank()) {
             val claimKey = "$famIdSnapshot::$memberId"
+            permissionBlockedMemberKeys.remove(claimKey)
             recentLocalClaimTimestamps[claimKey] = System.currentTimeMillis()
             silentMigrationAttemptedKeys.add(claimKey)
         }
@@ -2555,23 +2748,52 @@ class FamilyViewModel(
             }
             val famId = _activeFamilyId.value ?: return@launch
             val claimKey = "$famId::$memberId"
+            val famNow = activeFamily.value
+            val candidateNow = rawMembers.value.find { it.id == memberId } ?: candidate
+            if (famNow != null && currentUserId !in famNow.memberUids) {
+                permissionBlockedMemberKeys.add(claimKey)
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                return@launch
+            }
+            if (famNow != null && candidateNow != null && !canWriteMemberProfileDoc(candidateNow, famNow, currentUserId)) {
+                permissionBlockedMemberKeys.add(claimKey)
+                deviceClaimRetryCounts.remove(claimKey)
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                if (candidateNow.isAdmin) {
+                    syncPushAndBackgroundWork(famId, memberId, forceServerCheck = true)
+                } else {
+                    forceLocalLogoutToSelector(
+                        famId = famId,
+                        memberId = memberId,
+                        notice = "No tienes permiso para usar este perfil en este dispositivo.",
+                        skipRemoteCleanup = true
+                    )
+                    _occupiedProfilePrompt.value = candidateNow
+                }
+                return@launch
+            }
             recentLocalClaimTimestamps[claimKey] = System.currentTimeMillis()
-            val claimOutcome = cloudRepo.claimMemberDevice(
+            val claimRes = cloudRepo.claimMemberDevice(
                 familyId = famId,
                 memberId = memberId,
                 deviceId = currentDeviceId,
                 deviceLabel = currentDeviceLabel,
                 forceRebind = forceRebind,
                 callerUid = currentUserId
-            ).getOrNull()
+            )
+            val claimOutcome = claimRes.getOrNull()
             if (claimOutcome is DeviceClaimResult.Occupied) {
+                permissionBlockedMemberKeys.add(claimKey)
                 val latestMember = rawMembers.value.find { it.id == memberId }
                     ?: members.value.find { it.id == memberId }
                     ?: candidate
                 forceLocalLogoutToSelector(
                     famId = famId,
                     memberId = memberId,
-                    notice = null
+                    notice = null,
+                    skipRemoteCleanup = true
                 )
                 if (latestMember != null) {
                     _occupiedProfilePrompt.value = latestMember.copy(
@@ -2581,16 +2803,49 @@ class FamilyViewModel(
                 }
                 return@launch
             }
-            if (claimOutcome is DeviceClaimResult.Claimed) {
+            if (claimRes.isFailure) {
+                val claimErr = claimRes.exceptionOrNull()
+                if (isNonRetryableFirestoreError(claimErr)) {
+                    permissionBlockedMemberKeys.add(claimKey)
+                    deviceClaimRetryCounts.remove(claimKey)
+                    heartbeatJob?.cancel()
+                    heartbeatJob = null
+                    val latestMember = rawMembers.value.find { it.id == memberId }
+                        ?: members.value.find { it.id == memberId }
+                        ?: candidate
+                    if (latestMember?.isAdmin == true) {
+                        if (activeFamily.value?.memberUids?.contains(currentUserId) == true) {
+                            syncPushAndBackgroundWork(famId, memberId, forceServerCheck = true)
+                        }
+                    } else {
+                        forceLocalLogoutToSelector(
+                            famId = famId,
+                            memberId = memberId,
+                            notice = "No tienes permiso para usar este perfil en este dispositivo.",
+                            skipRemoteCleanup = true
+                        )
+                        if (latestMember != null) {
+                            _occupiedProfilePrompt.value = latestMember
+                        }
+                    }
+                    return@launch
+                } else {
+                    silentMigrationAttemptedKeys.remove(claimKey)
+                    val attempts = (deviceClaimRetryCounts[claimKey] ?: 0) + 1
+                    deviceClaimRetryCounts[claimKey] = attempts
+                    if (attempts <= 3) {
+                        viewModelScope.launch {
+                            delay(4_000L * attempts)
+                            _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
+                        }
+                    }
+                    return@launch
+                }
+            } else {
+                permissionBlockedMemberKeys.remove(claimKey)
                 recentLocalClaimTimestamps[claimKey] = System.currentTimeMillis()
                 deviceClaimRetryCounts.remove(claimKey)
                 prefs.setDeviceBoundLocally(famId, memberId, true)
-            } else {
-                silentMigrationAttemptedKeys.remove(claimKey)
-                viewModelScope.launch {
-                    delay(4_000L)
-                    _deviceClaimRetryTick.value = _deviceClaimRetryTick.value + 1
-                }
             }
 
             cloudRepo.syncSingleMemberUid(famId, memberId, currentUserId)
@@ -2623,7 +2878,8 @@ class FamilyViewModel(
     private fun forceLocalLogoutToSelector(
         famId: String,
         memberId: String,
-        notice: String?
+        notice: String?,
+        skipRemoteCleanup: Boolean = false
     ) {
         val key = "$famId::$memberId"
         recentLocalClaimTimestamps.remove(key)
@@ -2642,10 +2898,19 @@ class FamilyViewModel(
         if (!notice.isNullOrBlank()) {
             _snackbarMessage.value = notice
         }
+        val shouldSkipRemote = skipRemoteCleanup || key in permissionBlockedMemberKeys
         viewModelScope.launch {
             withContext(NonCancellable) {
                 prefs.setActiveMemberId(null)
-                PushRegistrationManager.unregisterMemberToken(cloudRepo, prefs, famId, memberId)
+                if (!shouldSkipRemote) {
+                    PushRegistrationManager.unregisterMemberToken(
+                        cloudRepo = cloudRepo,
+                        prefs = prefs,
+                        familyId = famId,
+                        memberId = memberId,
+                        suppressPermissionDeniedLog = true
+                    )
+                }
             }
         }
     }
@@ -2669,6 +2934,7 @@ class FamilyViewModel(
                 expectedDeviceId = null
             )
             if (res.isSuccess) {
+                permissionBlockedMemberKeys.remove("$famId::$memberId")
                 if (memberId == _activeMemberId.value) {
                     prefs.setDeviceBoundLocally(famId, memberId, false)
                 }
@@ -2687,6 +2953,14 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value
         val prevMemberId = _activeMemberId.value
         val prevRaw = prevMemberId?.let { id -> rawMembers.value.find { it.id == id } }
+        val prevFamSnapshot = activeFamily.value
+        val canWritePrev = famId != null && prevMemberId != null &&
+            "$famId::$prevMemberId" !in permissionBlockedMemberKeys &&
+            canWriteMemberProfileDoc(prevRaw, prevFamSnapshot, currentUserId)
+        val canTouchTokensPrev = famId != null && prevMemberId != null &&
+            "$famId::$prevMemberId" !in permissionBlockedMemberKeys &&
+            (prevFamSnapshot == null || currentUserId in prevFamSnapshot.memberUids)
+        val isCallerAdminSnapshot = isCallerAuthorizedAdmin()
         if (famId != null && prevMemberId != null) {
             val key = "$famId::$prevMemberId"
             recentLocalClaimTimestamps.remove(key)
@@ -2706,22 +2980,34 @@ class FamilyViewModel(
             prefs.setActiveMemberId(null)
             if (famId != null && prevMemberId != null) {
                 withContext(NonCancellable) {
-                    PushRegistrationManager.unregisterMemberToken(cloudRepo, prefs, famId, prevMemberId)
-                    cloudRepo.releaseMemberDevice(
-                        familyId = famId,
-                        memberId = prevMemberId,
-                        expectedDeviceId = currentDeviceId
-                    )
-                    cloudRepo.updateMemberPresence(
-                        familyId = famId,
-                        memberId = prevMemberId,
-                        isOnline = false,
-                        lastSeenText = offlineStatusLabelFor(prevRaw?.lastSeenText.orEmpty()),
-                        liveStatus = PresenceStatus.LAST_SEEN,
-                        liveChatId = null,
-                        liveStatusAt = System.currentTimeMillis(),
-                        callerUid = currentUserId
-                    )
+                    if (canTouchTokensPrev) {
+                        PushRegistrationManager.unregisterMemberToken(
+                            cloudRepo = cloudRepo,
+                            prefs = prefs,
+                            familyId = famId,
+                            memberId = prevMemberId,
+                            suppressPermissionDeniedLog = true
+                        )
+                    }
+                    if (canWritePrev) {
+                        cloudRepo.releaseMemberDevice(
+                            familyId = famId,
+                            memberId = prevMemberId,
+                            expectedDeviceId = currentDeviceId,
+                            callerUid = currentUserId,
+                            isCallerAdmin = isCallerAdminSnapshot
+                        )
+                        cloudRepo.updateMemberPresence(
+                            familyId = famId,
+                            memberId = prevMemberId,
+                            isOnline = false,
+                            lastSeenText = offlineStatusLabelFor(prevRaw?.lastSeenText.orEmpty()),
+                            liveStatus = PresenceStatus.LAST_SEEN,
+                            liveChatId = null,
+                            liveStatusAt = System.currentTimeMillis(),
+                            callerUid = currentUserId
+                        )
+                    }
                 }
             }
         }
@@ -2863,7 +3149,7 @@ class FamilyViewModel(
     fun updateLivePresence(chatId: String, status: PresenceStatus, forceClear: Boolean = false) {
         val famId = _activeFamilyId.value ?: return
         val memberId = _activeMemberId.value ?: return
-        if (!isShowLastSeenEnabledFor(memberId)) return
+        if (!isShowLastSeenEnabledFor(memberId) || !canAttemptPresenceWrite(famId, memberId)) return
         val now = System.currentTimeMillis()
         val key = "$chatId:${status.name}"
 
@@ -2887,7 +3173,7 @@ class FamilyViewModel(
         val onlineLabel = onlineStatusLabelFor(raw?.lastSeenText.orEmpty())
         presenceClearJob?.cancel()
         viewModelScope.launch {
-            cloudRepo.updateMemberPresence(
+            val res = cloudRepo.updateMemberPresence(
                 familyId = famId,
                 memberId = memberId,
                 isOnline = status != PresenceStatus.LAST_SEEN,
@@ -2898,6 +3184,11 @@ class FamilyViewModel(
                 linkedAuthUid = currentUserId,
                 callerUid = currentUserId
             )
+            if (res.isFailure && isNonRetryableFirestoreError(res.exceptionOrNull())) {
+                permissionBlockedMemberKeys.add("$famId::$memberId")
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+            }
         }
         if (status == PresenceStatus.TYPING || status == PresenceStatus.RECORDING) {
             presenceClearJob = viewModelScope.launch {
@@ -6528,5 +6819,14 @@ class FamilyViewModel(
             }
             return true
         }
+
+        fun isNonRetryableFirestoreCode(
+            code: com.google.firebase.firestore.FirebaseFirestoreException.Code?
+        ): Boolean =
+            code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED ||
+                code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED ||
+                code == com.google.firebase.firestore.FirebaseFirestoreException.Code.INVALID_ARGUMENT ||
+                code == com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND
     }
 }

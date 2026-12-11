@@ -1,5 +1,13 @@
 # Novedades de FamiChat
 
+## 2.9.35
+- **Protección reforzada en inicio y respaldo de perfiles**: Se evitaron escrituras innecesarias de sincronización y presencia cuando un perfil pertenece a otro dispositivo o aún no ha sido autorizado como administrador, eliminando errores de permisos en Firestore al abrir la app o cambiar de perfil.
+- **Compatibilidad total con perfiles históricos**: Las reglas de seguridad permiten ahora actualizar presencia en perfiles antiguos que conservaban tokens acumulados o marcas de tiempo numéricas, manteniendo estrictos los límites de seguridad.
+
+## 2.9.34
+- **Cambio de perfil y sincronización en la nube más confiables**: Se corrigieron errores de permisos al reclamar perfiles familiares o cerrar sesión hacia el selector de perfiles, evitando reintentos repetidos y validando la pertenencia a la familia antes de sincronizar la presencia.
+- **Compatibilidad mejorada con perfiles antiguos y tokens de notificación**: Se actualizó la protección en la nube para admitir perfiles antiguos sin pérdida de seguridad, manteniendo el bloqueo frente a usos no autorizados y limitando correctamente los tokens de notificación.
+
 ## 2.9.33
 - **Carga instantánea en formato WebP animado estilo Telegram**: En Android 9 y superior ahora se descargan primero las animaciones WebP pre-renderizadas originales estilo Telegram sin esperar catálogos ni manifiestos previos, logrando reproducción continua y fiel en pantalla.
 - **Reproducción garantizada al mostrar el mensaje y movimiento expresivo continuo**: Se corrigió el arranque de animaciones al adjuntar la vista en el historial del chat, los efectos interactivos cargan en segundo plano sin bloquear y los emojis de respaldo muestran movimiento orgánico continuo (latido, rebote, brillo o balanceo) respetando la preferencia de reducir animaciones.

@@ -1340,4 +1340,98 @@ class ExampleUnitTest {
       )
     )
   }
+
+  @Test
+  fun `member claim and write guards block cross-UID hijacks and non-retryable Firestore errors stop retries`() {
+    val myUid = "uid_mama"
+    val otherUid = "uid_hermano"
+    val myDevice = "dev_mama"
+    val otherDevice = "dev_hermano"
+
+    val unclaimed = FamilyMemberEntity(
+      id = "member_680cc9bf",
+      name = "Mamá",
+      roleLabel = "Mamá",
+      isAdmin = false,
+      avatarColorHex = "#6B4FD8",
+      avatarEmoji = "👩🏽"
+    )
+    assertFalse(
+      com.example.ui.viewmodel.isMemberOccupiedOrClaimedByOther(
+        member = unclaimed,
+        currentDeviceId = myDevice,
+        currentUserId = myUid,
+        isCallerAdmin = false
+      )
+    )
+
+    // Same device or cleared activeDeviceId, but linked to another auth UID -> blocked for non-admin
+    val claimedByOtherUid = unclaimed.copy(
+      linkedAuthUid = otherUid,
+      activeDeviceId = ""
+    )
+    assertTrue(
+      com.example.ui.viewmodel.isMemberOccupiedOrClaimedByOther(
+        member = claimedByOtherUid,
+        currentDeviceId = myDevice,
+        currentUserId = myUid,
+        isCallerAdmin = false
+      )
+    )
+    // Own UID on same or cleared device is allowed
+    val claimedBySelf = unclaimed.copy(linkedAuthUid = myUid, activeDeviceId = "")
+    assertFalse(
+      com.example.ui.viewmodel.isMemberOccupiedOrClaimedByOther(
+        member = claimedBySelf,
+        currentDeviceId = myDevice,
+        currentUserId = myUid,
+        isCallerAdmin = false
+      )
+    )
+    // Admin profile / caller admin is exempt unless occupied on another device
+    assertFalse(
+      com.example.ui.viewmodel.isMemberOccupiedOrClaimedByOther(
+        member = claimedByOtherUid,
+        currentDeviceId = myDevice,
+        currentUserId = myUid,
+        isCallerAdmin = true
+      )
+    )
+    assertTrue(
+      com.example.ui.viewmodel.isMemberOccupiedOrClaimedByOther(
+        member = claimedByOtherUid.copy(activeDeviceId = otherDevice),
+        currentDeviceId = myDevice,
+        currentUserId = myUid,
+        isCallerAdmin = true
+      )
+    )
+
+    val family = com.example.data.model.FamilySpace(
+      id = "fam_1a14a486df58",
+      name = "Familia",
+      inviteCode = "FAM123",
+      ownerUid = "uid_owner",
+      adminUids = listOf("uid_owner"),
+      memberUids = listOf("uid_owner", myUid),
+      masterPin = "1234",
+      switchPin = "5678"
+    )
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(unclaimed, family, myUid))
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedBySelf, family, myUid))
+    assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedByOtherUid, family, myUid))
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedByOtherUid, family, "uid_owner"))
+    // Non-member UID in family cannot write even if unclaimed
+    assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(unclaimed, family, "uid_stranger"))
+
+    // Normal member claimed by otherUid allows second admin, while restricted profile claimed by otherUid blocks ordinary admin (only owner or linked owner can write)
+    val familyWithSecondAdmin = family.copy(
+      adminUids = listOf("uid_owner", myUid),
+      memberUids = listOf("uid_owner", myUid, otherUid)
+    )
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedByOtherUid, familyWithSecondAdmin, myUid))
+    val restrictedClaimedByOther = claimedByOtherUid.copy(restrictedToMemberId = "m_papa")
+    assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, myUid))
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, otherUid))
+    assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, "uid_owner"))
+  }
 }
