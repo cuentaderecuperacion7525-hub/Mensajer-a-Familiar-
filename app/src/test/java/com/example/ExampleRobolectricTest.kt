@@ -6364,6 +6364,135 @@ class ExampleRobolectricTest {
     )
     assertFalse(com.example.ui.viewmodel.FamilyViewModel.isNonRetryableFirestoreCode(null))
   }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun `opening emoji drawer and sending an emoji keeps bottom messages visible above composer pill`() {
+    com.example.util.TelegramAnimatedEmojiSession.clearForTest()
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    val contact = sampleMember(id = "m_other", name = "Cristopher")
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "direct_cris",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = contact.name,
+        avatarColorHex = contact.avatarColorHex,
+        avatarEmoji = contact.avatarEmoji,
+        participantIdsJson = "[\"${me.id}\",\"${contact.id}\"]"
+      ),
+      displayTitle = contact.name,
+      displayEmoji = contact.avatarEmoji,
+      displayColorHex = contact.avatarColorHex,
+      isOnline = true,
+      subtitleStatus = "En línea",
+      lastMessagePreview = "Último mensaje",
+      lastMessageTime = "08:45",
+      unreadCount = 0,
+      lastMessageStatus = com.example.data.model.MessageStatus.READ,
+      isLastMessageFromMe = true,
+      participants = listOf(me, contact)
+    )
+    val baseTs = 1_765_440_000_000L
+    val initialMessages = (0 until 20).map { i ->
+      com.example.data.model.ChatMessageEntity(
+        id = "msg_$i",
+        chatId = "direct_cris",
+        senderId = if (i % 2 == 0) contact.id else me.id,
+        text = if (i == 19) "Mensaje final visible" else "Mensaje largo de prueba número $i para llenar pantalla",
+        type = com.example.data.model.MessageType.TEXT,
+        status = com.example.data.model.MessageStatus.READ,
+        readByMemberIdsJson = "[\"${me.id}\"]",
+        timestamp = baseTs + i * 60_000L
+      )
+    }
+    val messagesState = androidx.compose.runtime.mutableStateOf(initialMessages)
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(
+        com.example.ui.components.LocalTelegramEmojiLoaderOverride provides { _, _ ->
+          com.example.util.TelegramEmojiLoadResult.NotAnimated
+        }
+      ) {
+        com.example.ui.screens.ChatRoomScreen(
+          chatUi = chatUi,
+          activeMember = me,
+          allMembers = listOf(me, contact),
+          messages = messagesState.value,
+          voiceRecording = com.example.ui.viewmodel.VoiceRecordingState(),
+          playingVoiceMessageId = null,
+          playingVoiceProgress = 0f,
+          snackbarMessage = null,
+          onClearSnackbar = {},
+          onBack = {},
+          onSendText = { text, _ ->
+            messagesState.value = messagesState.value + com.example.data.model.ChatMessageEntity(
+              id = "msg_sent_emoji",
+              chatId = "direct_cris",
+              senderId = me.id,
+              text = text,
+              type = com.example.data.model.MessageType.TEXT,
+              status = com.example.data.model.MessageStatus.SENT,
+              timestamp = baseTs + 2_000_000L
+            )
+          },
+          onSendImage = { _, _, _ -> },
+          onSendLocation = { _, _, _, _, _, _ -> },
+          onSendPoll = { _, _ -> },
+          onVotePoll = { _, _ -> },
+          onEditMessage = { _, _ -> },
+          onToggleReaction = { _, _ -> },
+          onTogglePin = {},
+          onDeleteForMe = {},
+          onDeleteForEveryone = {},
+          onStartVoiceRecording = {},
+          onCancelVoiceRecording = {},
+          onSendVoiceRecording = {},
+          onToggleVoicePlay = {},
+          onStartCall = {},
+          onTypingChange = {},
+          onToggleTheme = {},
+          onGoToHomePanel = {},
+          onSwitchProfile = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // 1. Last existing message starts visible above the composer pill
+    val initialLastBounds = composeTestRule.onNodeWithTag("message_bubble_msg_19").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val initialPillBounds = composeTestRule.onNodeWithTag("chat_composer_pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+    assertTrue(
+      "El último mensaje debe iniciar arriba del cuadro de escritura",
+      initialLastBounds.bottom <= initialPillBounds.top + 2.dp
+    )
+
+    // 2. Tap emoji toggle without tapping the text box -> emoji drawer opens and last message stays above the pill
+    composeTestRule.onNodeWithTag("toggle_emoji_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(400L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chat_emoji_drawer").assertIsDisplayed()
+
+    val openDrawerLastBounds = composeTestRule.onNodeWithTag("message_bubble_msg_19").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val raisedPillBounds = composeTestRule.onNodeWithTag("chat_composer_pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+    assertTrue(
+      "Al abrir el selector de emojis, el último mensaje no debe quedar oculto debajo del cuadro",
+      openDrawerLastBounds.bottom <= raisedPillBounds.top + 2.dp
+    )
+
+    // 3. Pick an emoji and send it -> sent emoji message renders above the composer pill (never hidden underneath)
+    composeTestRule.onNodeWithTag("emoji_picker_item_🎉").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("send_message_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(500L)
+    composeTestRule.waitForIdle()
+
+    val sentEmojiBounds = composeTestRule.onNodeWithTag("emoji_only_message_msg_sent_emoji").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val finalPillBounds = composeTestRule.onNodeWithTag("chat_composer_pill").assertIsDisplayed().getUnclippedBoundsInRoot()
+    assertTrue(
+      "El emoji enviado debe quedar completamente visible arriba del cuadro de escritura",
+      sentEmojiBounds.bottom <= finalPillBounds.top + 2.dp
+    )
+  }
 }
 
 

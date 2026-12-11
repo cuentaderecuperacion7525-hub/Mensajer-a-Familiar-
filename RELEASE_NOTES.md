@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.36
+- **Mensajes y emojis siempre visibles sobre el cuadro de escritura**: Al abrir el selector de emojis, escribir varias líneas o enviar un emoji desde el panel, la conversación se ajusta automáticamente hacia arriba para que el último mensaje y el emoji enviado nunca queden ocultos detrás de la barra de entrada.
+- **Panel de emojis más cómodo y adaptable**: El selector de emojis ahora cuenta con desplazamiento vertical suave y áreas táctiles más amplias para elegir cualquier emoji sin cubrir la conversación.
+
 ## 2.9.35
 - **Protección reforzada en inicio y respaldo de perfiles**: Se evitaron escrituras innecesarias de sincronización y presencia cuando un perfil pertenece a otro dispositivo o aún no ha sido autorizado como administrador, eliminando errores de permisos en Firestore al abrir la app o cambiar de perfil.
 - **Compatibilidad total con perfiles históricos**: Las reglas de seguridad permiten ahora actualizar presencia en perfiles antiguos que conservaban tokens acumulados o marcas de tiempo numéricas, manteniendo estrictos los límites de seguridad.

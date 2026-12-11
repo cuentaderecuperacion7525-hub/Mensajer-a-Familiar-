@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
@@ -55,7 +56,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -152,6 +155,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -335,6 +339,9 @@ fun ChatRoomScreen(
     var initialUnreadMessageId by remember(chatUi.chat.id) { mutableStateOf<String?>(null) }
     var initialUnreadCount by remember(chatUi.chat.id) { mutableIntStateOf(0) }
     var unreadSnapshotCaptured by remember(chatUi.chat.id) { mutableStateOf(false) }
+    var stickToBottom by remember(chatUi.chat.id) { mutableStateOf(true) }
+    var pendingOwnMessageScrollToken by remember(chatUi.chat.id) { mutableIntStateOf(0) }
+    var awaitingOwnSendMessage by remember(chatUi.chat.id) { mutableStateOf(false) }
 
     LaunchedEffect(chatUi.chat.id, visibleMessages.isNotEmpty()) {
         if (!unreadSnapshotCaptured && visibleMessages.isNotEmpty()) {
@@ -391,6 +398,9 @@ fun ChatRoomScreen(
         onResult = { uri ->
             if (uri != null) {
                 ChatSoundHelper.playSendSound(context)
+                stickToBottom = true
+                awaitingOwnSendMessage = true
+                pendingOwnMessageScrollToken++
                 onSendDocument(uri, replyingTo?.id)
                 replyingTo = null
             }
@@ -425,8 +435,14 @@ fun ChatRoomScreen(
 
     val isNearBottom by remember(visibleMessages.size) {
         derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            visibleMessages.isEmpty() || lastVisible >= visibleMessages.lastIndex - 1
+            if (visibleMessages.isEmpty() || !listState.canScrollForward) true
+            else {
+                val info = listState.layoutInfo
+                val lastItem = info.visibleItemsInfo.lastOrNull()
+                lastItem != null &&
+                    lastItem.index >= visibleMessages.lastIndex &&
+                    (lastItem.offset + lastItem.size - info.viewportEndOffset) <= 80
+            }
         }
     }
     var unseenWhileScrolledUp by remember { mutableIntStateOf(0) }
@@ -435,6 +451,8 @@ fun ChatRoomScreen(
     var suppressDatePillForProgrammaticScroll by remember(chatUi.chat.id) { mutableStateOf(false) }
     var showFloatingDatePill by remember(chatUi.chat.id) { mutableStateOf(false) }
     var floatingDateLabel by remember(chatUi.chat.id) { mutableStateOf("") }
+    var listViewportHeightPx by remember(chatUi.chat.id) { mutableIntStateOf(0) }
+    var lastViewportHeightPx by remember(chatUi.chat.id) { mutableIntStateOf(0) }
     val currentVisibleMessages by rememberUpdatedState(visibleMessages)
     val isListScrollable by remember {
         derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
@@ -447,8 +465,26 @@ fun ChatRoomScreen(
         }
     }
 
-    LaunchedEffect(visibleMessages.size) {
+    LaunchedEffect(chatUi.chat.id) {
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                isNearBottom,
+                suppressDatePillForProgrammaticScroll
+            )
+        }.collect { (scrolling, nearBottom, suppressed) ->
+            if (nearBottom) {
+                stickToBottom = true
+            } else if (scrolling && !suppressed) {
+                stickToBottom = false
+            }
+        }
+    }
+
+    LaunchedEffect(visibleMessages.size, pendingOwnMessageScrollToken) {
         if (visibleMessages.isNotEmpty() && !isSearchOpen) {
+            val isOwnMessageAdded = awaitingOwnSendMessage ||
+                (visibleMessages.size > lastObservedMsgCount && visibleMessages.lastOrNull()?.senderId == activeMember.id)
             if (lastObservedMsgCount == 0) {
                 val unreadTargetId = initialUnreadMessageId
                 val unreadIdx = if (unreadTargetId != null) {
@@ -458,26 +494,39 @@ fun ChatRoomScreen(
                 suppressDatePillForProgrammaticScroll = true
                 try {
                     listState.scrollToItem(targetIndex)
+                    if (unreadIdx < 0 && listState.canScrollForward) {
+                        listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                    }
                 } finally {
                     androidx.compose.runtime.withFrameNanos { }
                     suppressDatePillForProgrammaticScroll = false
                     initialChatScrollDone = true
                 }
+                stickToBottom = unreadIdx < 0 || isNearBottom
                 unseenWhileScrolledUp = 0
-            } else if (isNearBottom) {
+                awaitingOwnSendMessage = false
+            } else if (isOwnMessageAdded || isNearBottom || stickToBottom) {
                 suppressDatePillForProgrammaticScroll = true
                 try {
                     listState.animateScrollToItem(visibleMessages.lastIndex)
+                    if (listState.canScrollForward) {
+                        listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                    }
                 } finally {
                     androidx.compose.runtime.withFrameNanos { }
                     suppressDatePillForProgrammaticScroll = false
                 }
+                stickToBottom = true
                 unseenWhileScrolledUp = 0
+                if (visibleMessages.size > lastObservedMsgCount) {
+                    awaitingOwnSendMessage = false
+                }
             } else if (visibleMessages.size > lastObservedMsgCount) {
                 unseenWhileScrolledUp += (visibleMessages.size - lastObservedMsgCount)
             }
         } else if (visibleMessages.isEmpty()) {
             initialChatScrollDone = true
+            awaitingOwnSendMessage = false
         }
         lastObservedMsgCount = visibleMessages.size
     }
@@ -485,6 +534,37 @@ fun ChatRoomScreen(
     LaunchedEffect(isNearBottom) {
         if (isNearBottom) {
             unseenWhileScrolledUp = 0
+        }
+    }
+
+    LaunchedEffect(listViewportHeightPx) {
+        val prev = lastViewportHeightPx
+        lastViewportHeightPx = listViewportHeightPx
+        if (prev > 0 && listViewportHeightPx in 1 until prev &&
+            stickToBottom && visibleMessages.isNotEmpty() && !isSearchOpen
+        ) {
+            suppressDatePillForProgrammaticScroll = true
+            try {
+                listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+            } finally {
+                androidx.compose.runtime.withFrameNanos { }
+                suppressDatePillForProgrammaticScroll = false
+            }
+        }
+    }
+
+    LaunchedEffect(showEmojiDrawer) {
+        if (showEmojiDrawer && stickToBottom && visibleMessages.isNotEmpty() && !isSearchOpen) {
+            suppressDatePillForProgrammaticScroll = true
+            try {
+                kotlinx.coroutines.delay(60L)
+                if (listState.canScrollForward) {
+                    listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                }
+            } finally {
+                androidx.compose.runtime.withFrameNanos { }
+                suppressDatePillForProgrammaticScroll = false
+            }
         }
     }
 
@@ -496,10 +576,14 @@ fun ChatRoomScreen(
                 try {
                     kotlinx.coroutines.delay(80L)
                     listState.animateScrollToItem(visibleMessages.lastIndex)
+                    if (listState.canScrollForward) {
+                        listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                    }
                 } finally {
                     androidx.compose.runtime.withFrameNanos { }
                     suppressDatePillForProgrammaticScroll = false
                 }
+                stickToBottom = true
             }
         }
     }
@@ -982,7 +1066,12 @@ fun ChatRoomScreen(
                 }
 
                 // Messages List + Empty Chat Greeting State + Floating Scroll-to-Bottom Button
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onSizeChanged { listViewportHeightPx = it.height }
+                ) {
                     if (visibleMessages.isEmpty()) {
                         Column(
                             modifier = Modifier
@@ -1168,8 +1257,12 @@ fun ChatRoomScreen(
                         Box {
                             SmallFloatingActionButton(
                                 onClick = {
+                                    stickToBottom = true
                                     scope.launch {
                                         listState.animateScrollToItem(visibleMessages.lastIndex)
+                                        if (listState.canScrollForward) {
+                                            listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                                        }
                                     }
                                     unseenWhileScrolledUp = 0
                                 },
@@ -1297,6 +1390,7 @@ fun ChatRoomScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("chat_composer_pill")
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // Reply / Edit Banner docked cleanly inside the pill
@@ -1438,6 +1532,9 @@ fun ChatRoomScreen(
                                     IconButton(
                                         onClick = {
                                             ChatSoundHelper.playSendSound(context)
+                                            stickToBottom = true
+                                            awaitingOwnSendMessage = true
+                                            pendingOwnMessageScrollToken++
                                             onSendVoiceRecording(replyingTo?.id)
                                             replyingTo = null
                                         },
@@ -1470,7 +1567,10 @@ fun ChatRoomScreen(
                                     IconButton(
                                         onClick = {
                                             val nextOpen = !showEmojiDrawer
-                                            if (nextOpen) keyboardController?.hide()
+                                            if (nextOpen) {
+                                                if (isNearBottom) stickToBottom = true
+                                                keyboardController?.hide()
+                                            }
                                             showEmojiDrawer = nextOpen
                                         },
                                         modifier = Modifier.testTag("toggle_emoji_button")
@@ -1692,10 +1792,14 @@ fun ChatRoomScreen(
                                                     editingMessage = null
                                                 } else {
                                                     ChatSoundHelper.playSendSound(context)
+                                                    stickToBottom = true
+                                                    awaitingOwnSendMessage = true
+                                                    pendingOwnMessageScrollToken++
                                                     onSendText(rawText, replyingTo?.id)
                                                     replyingTo = null
                                                 }
                                                 inputTextValue = TextFieldValue("")
+                                                onTypingChange(false)
                                                 showEmojiDrawer = false
                                             },
                                             modifier = Modifier.testTag("send_message_button")
@@ -1770,24 +1874,31 @@ fun ChatRoomScreen(
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chat_emoji_drawer")
                         ) {
                             FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    .padding(12.dp),
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 PickerEmojis.forEach { emoji ->
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .clickable {
-                                                inputTextValue = insertTextAtSelection(inputTextValue, emoji)
-                                            },
+                                                val nextValue = insertTextAtSelection(inputTextValue, emoji)
+                                                inputTextValue = nextValue
+                                                onTypingChange(nextValue.text.isNotBlank())
+                                            }
+                                            .testTag("emoji_picker_item_$emoji"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(emoji, fontSize = 22.sp)
@@ -2288,6 +2399,9 @@ fun ChatRoomScreen(
             onDismiss = { pendingImageUri = null },
             onSend = { caption ->
                 ChatSoundHelper.playSendSound(context)
+                stickToBottom = true
+                awaitingOwnSendMessage = true
+                pendingOwnMessageScrollToken++
                 onSendImage(uri, caption, replyingTo?.id)
                 replyingTo = null
                 pendingImageUri = null
@@ -2301,6 +2415,9 @@ fun ChatRoomScreen(
             onDismiss = { pendingVideoUri = null },
             onSend = { caption ->
                 ChatSoundHelper.playSendSound(context)
+                stickToBottom = true
+                awaitingOwnSendMessage = true
+                pendingOwnMessageScrollToken++
                 onSendVideo(uri, caption, replyingTo?.id)
                 replyingTo = null
                 pendingVideoUri = null
@@ -2325,6 +2442,9 @@ fun ChatRoomScreen(
             onDismiss = { showLocationDialog = false },
             onSendLocation = { name, address, lat, lng, liveDurationMinutes ->
                 ChatSoundHelper.playSendSound(context)
+                stickToBottom = true
+                awaitingOwnSendMessage = true
+                pendingOwnMessageScrollToken++
                 onSendLocation(name, address, lat, lng, replyingTo?.id, liveDurationMinutes)
                 replyingTo = null
                 showLocationDialog = false
@@ -2337,6 +2457,9 @@ fun ChatRoomScreen(
             onDismiss = { showPollDialog = false },
             onCreatePoll = { q, opts ->
                 ChatSoundHelper.playSendSound(context)
+                stickToBottom = true
+                awaitingOwnSendMessage = true
+                pendingOwnMessageScrollToken++
                 onSendPoll(q, opts)
                 showPollDialog = false
             }
