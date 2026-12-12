@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.41
+- **Movimientos vectoriales garantizados en más de 600 emojis**: Además de las animaciones estilo Telegram (TGS / Lottie y WebP), se integró el catálogo vectorial oficial de emojis animados Lottie como respaldo automático y se corrigió el arranque de la reproducción para que la animación nunca se pierda mientras descarga o al adjuntar la vista.
+- **Gestos expresivos únicos en todo momento**: Cada emoji sin texto ejecuta su movimiento una sola vez al enviarlo, recibirlo o tocarlo (incluyendo gestos expresivos de respaldo si estás sin conexión) y alterna variantes de efecto al volver a tocarlo.
+
 ## 2.9.40
 - **Reproducción única estilo Telegram en emojis sin texto**: Los mensajes de 1 a 3 emojis sin texto se muestran grandes sin burbuja y reproducen su animación vectorial (TGS / Lottie o WebP animado) una sola vez al enviarlos, recibirlos o tocarlos, quedando en reposo al terminar sin repetirse infinitamente.
 - **Múltiples variantes de animación al tocar**: En emojis que cuentan con más de una animación o efecto interactivo en el catálogo, cada toque alterna entre las distintas variantes disponibles con respuesta elástica y partículas.

@@ -146,7 +146,7 @@ fun EmojiOnlyMessageContent(
     }
 
     val shouldAutoPlayOnce = remember(message.id) {
-        TelegramAnimatedEmojiSession.consumeShouldAutoPlay(message.id)
+        TelegramAnimatedEmojiSession.shouldAutoPlay(message.id)
     }
     var replayTrigger by remember(message.id) { mutableIntStateOf(0) }
 
@@ -341,9 +341,30 @@ fun EmojiOnlyMessageContent(
     }
 }
 
-private class WebpPlaybackTracker {
-    var playedInitial: Boolean = false
+private class WebpPlaybackTracker(val messageId: String) {
+    var pendingInitialStart: Boolean = false
+    var pendingReplayTrigger: Int = 0
     var lastHandledReplayTrigger: Int = 0
+    var activeDrawable: AnimatedImageDrawable? = null
+}
+
+private fun triggerWebpOnceIfAttached(imageView: View, tracker: WebpPlaybackTracker) {
+    if (!imageView.isAttachedToWindow) return
+    val anim = tracker.activeDrawable ?: return
+    anim.repeatCount = 0
+    if (tracker.pendingReplayTrigger > tracker.lastHandledReplayTrigger) {
+        tracker.lastHandledReplayTrigger = tracker.pendingReplayTrigger
+        tracker.pendingInitialStart = false
+        TelegramAnimatedEmojiSession.markPlayed(tracker.messageId)
+        anim.stop()
+        anim.start()
+    } else if (tracker.pendingInitialStart) {
+        tracker.pendingInitialStart = false
+        TelegramAnimatedEmojiSession.markPlayed(tracker.messageId)
+        if (!anim.isRunning) {
+            anim.start()
+        }
+    }
 }
 
 @Composable
@@ -373,15 +394,17 @@ private fun AnimatedTelegramEmojiGlyph(
     var decodedWebpDrawable by remember(messageId, emoji, reduceMotion) {
         mutableStateOf<Drawable?>(null)
     }
-    val webpTracker = remember(messageId, emoji, reduceMotion) { WebpPlaybackTracker() }
+    val webpTracker = remember(messageId, emoji, reduceMotion) { WebpPlaybackTracker(messageId) }
 
-    // Telegram-style elastic squash & stretch + slight playful tilt
+    // Telegram-style elastic squash & stretch + slight playful tilt + one-shot gesture fallback
     val scaleXAnim = remember(messageId, emoji) { Animatable(1f) }
     val scaleYAnim = remember(messageId, emoji) { Animatable(1f) }
     val rotationAnim = remember(messageId, emoji) { Animatable(0f) }
+    val translationYAnim = remember(messageId, emoji) { Animatable(0f) }
     val burstProgress = remember(messageId, emoji) { Animatable(0f) }
     var burstActive by remember(messageId, emoji) { mutableStateOf(false) }
     var hasPlayedInitialMotion by remember(messageId, emoji) { mutableStateOf(false) }
+    var lastHandledMotionReplay by remember(messageId, emoji) { mutableIntStateOf(0) }
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
@@ -426,68 +449,180 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Trigger Telegram squash-and-stretch + particle burst once asset is ready or on tap
+    // Trigger Telegram squash-and-stretch + expressive one-shot fallback + particle burst on send/receive/tap
     LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
         if (reduceMotion) {
             scaleXAnim.snapTo(1f)
             scaleYAnim.snapTo(1f)
             rotationAnim.snapTo(0f)
+            translationYAnim.snapTo(0f)
             burstActive = false
             burstProgress.snapTo(0f)
             return@LaunchedEffect
         }
 
         val current = loadResult ?: return@LaunchedEffect
-        val isTapReplay = replayTrigger > 0
+        val isTapReplay = replayTrigger > lastHandledMotionReplay
         val shouldRunInitial = !hasPlayedInitialMotion && shouldAutoPlay
         if (!isTapReplay && !shouldRunInitial) return@LaunchedEffect
 
+        if (isTapReplay) {
+            lastHandledMotionReplay = replayTrigger
+        }
         hasPlayedInitialMotion = true
+        val usesFallbackGlyph = current !is TelegramEmojiLoadResult.LottieReady &&
+            decodedWebpDrawable !is AnimatedImageDrawable
+        if (usesFallbackGlyph) {
+            TelegramAnimatedEmojiSession.markPlayed(messageId)
+        }
         val showParticles = (isTapReplay || EmojiMessageHelper.hasInteractiveEffect(emoji)) &&
             current != TelegramEmojiLoadResult.NetworkError
 
         coroutineScope {
-            // Elastic rubber-hose squash & stretch
-            launch {
-                if (isTapReplay) {
-                    scaleXAnim.snapTo(1.24f)
-                    scaleYAnim.snapTo(0.78f)
-                } else {
-                    scaleXAnim.snapTo(0.55f)
-                    scaleYAnim.snapTo(0.55f)
+            if (usesFallbackGlyph) {
+                val preset = idlePresetForEmoji(emoji)
+                val dir = if ((index + replayTrigger) % 2 == 0) 1f else -1f
+                when (preset) {
+                    TelegramIdlePreset.HEARTBEAT -> {
+                        launch {
+                            scaleXAnim.animateTo(1.26f, tween(150, easing = FastOutSlowInEasing))
+                            scaleXAnim.animateTo(0.96f, tween(130, easing = FastOutSlowInEasing))
+                            scaleXAnim.animateTo(1.18f, tween(140, easing = FastOutSlowInEasing))
+                            scaleXAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            scaleYAnim.animateTo(1.26f, tween(150, easing = FastOutSlowInEasing))
+                            scaleYAnim.animateTo(0.96f, tween(130, easing = FastOutSlowInEasing))
+                            scaleYAnim.animateTo(1.18f, tween(140, easing = FastOutSlowInEasing))
+                            scaleYAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            rotationAnim.animateTo(7f * dir, tween(180))
+                            rotationAnim.animateTo(-5f * dir, tween(180))
+                            rotationAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                    }
+                    TelegramIdlePreset.JOY_BOUNCE -> {
+                        launch {
+                            scaleXAnim.snapTo(1.18f)
+                            scaleXAnim.animateTo(0.90f, tween(160, easing = FastOutSlowInEasing))
+                            scaleXAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            scaleYAnim.snapTo(0.84f)
+                            scaleYAnim.animateTo(1.16f, tween(160, easing = FastOutSlowInEasing))
+                            scaleYAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            translationYAnim.animateTo(-0.14f, tween(180, easing = FastOutSlowInEasing))
+                            translationYAnim.animateTo(0.03f, tween(150, easing = FastOutSlowInEasing))
+                            translationYAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            rotationAnim.animateTo(11f * dir, tween(150))
+                            rotationAnim.animateTo(-9f * dir, tween(170))
+                            rotationAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                    }
+                    TelegramIdlePreset.ENERGETIC_FLICKER -> {
+                        launch {
+                            scaleXAnim.animateTo(1.22f, tween(140, easing = FastOutSlowInEasing))
+                            scaleXAnim.animateTo(0.94f, tween(130))
+                            scaleXAnim.animateTo(1.12f, tween(130))
+                            scaleXAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            scaleYAnim.animateTo(1.22f, tween(140, easing = FastOutSlowInEasing))
+                            scaleYAnim.animateTo(0.94f, tween(130))
+                            scaleYAnim.animateTo(1.12f, tween(130))
+                            scaleYAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            translationYAnim.animateTo(-0.10f, tween(160))
+                            translationYAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                    }
+                    TelegramIdlePreset.TREMBLE -> {
+                        launch {
+                            scaleXAnim.animateTo(1.12f, tween(120))
+                            scaleXAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                        launch {
+                            scaleYAnim.animateTo(1.12f, tween(120))
+                            scaleYAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                        launch {
+                            repeat(3) { step ->
+                                rotationAnim.animateTo(if (step % 2 == 0) 6f else -6f, tween(70))
+                            }
+                            rotationAnim.animateTo(0f, tween(120))
+                        }
+                    }
+                    TelegramIdlePreset.PLAYFUL_FLOAT -> {
+                        launch {
+                            scaleXAnim.snapTo(if (isTapReplay) 1.20f else 0.78f)
+                            scaleYAnim.snapTo(if (isTapReplay) 0.82f else 0.78f)
+                            launch {
+                                scaleXAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                            }
+                            launch {
+                                scaleYAnim.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                            }
+                        }
+                        launch {
+                            translationYAnim.animateTo(-0.10f, tween(200, easing = FastOutSlowInEasing))
+                            translationYAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                        }
+                        launch {
+                            rotationAnim.animateTo(12f * dir, tween(190, easing = FastOutSlowInEasing))
+                            rotationAnim.animateTo(-7f * dir, tween(180, easing = FastOutSlowInEasing))
+                            rotationAnim.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                        }
+                    }
                 }
+            } else {
+                // Elastic rubber-hose squash & stretch around native vector/WebP playback
                 launch {
-                    scaleXAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                    if (isTapReplay) {
+                        scaleXAnim.snapTo(1.22f)
+                        scaleYAnim.snapTo(0.80f)
+                    } else {
+                        scaleXAnim.snapTo(0.60f)
+                        scaleYAnim.snapTo(0.60f)
+                    }
+                    launch {
+                        scaleXAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
-                    )
-                }
-                launch {
-                    scaleYAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                    }
+                    launch {
+                        scaleYAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
-                    )
+                    }
                 }
-            }
 
-            // Playful micro-tilt on tap
-            if (isTapReplay) {
-                launch {
-                    val dir = if (index % 2 == 0) 1f else -1f
-                    rotationAnim.snapTo(8f * dir)
-                    rotationAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
+                // Playful micro-tilt on tap
+                if (isTapReplay) {
+                    launch {
+                        val dir = if ((index + replayTrigger) % 2 == 0) 1f else -1f
+                        rotationAnim.snapTo(8f * dir)
+                        rotationAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -537,6 +672,7 @@ private fun AnimatedTelegramEmojiGlyph(
         when {
             currentResult is TelegramEmojiLoadResult.LottieReady -> {
                 TelegramLottieEmojiPlayer(
+                    messageId = messageId,
                     emoji = emoji,
                     lottieJson = currentResult.json,
                     effectJson = effectiveEffectJson,
@@ -576,6 +712,15 @@ private fun AnimatedTelegramEmojiGlyph(
 
             activeWebp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
                 val isStaticWebp = activeWebp !is AnimatedImageDrawable
+                if (activeWebp is AnimatedImageDrawable) {
+                    webpTracker.activeDrawable = activeWebp
+                    if (shouldAutoPlay && webpTracker.lastHandledReplayTrigger == 0 && !webpTracker.pendingInitialStart) {
+                        webpTracker.pendingInitialStart = true
+                    }
+                    if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
+                        webpTracker.pendingReplayTrigger = replayTrigger
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
                         ImageView(ctx).apply {
@@ -585,7 +730,9 @@ private fun AnimatedTelegramEmojiGlyph(
                             isFocusable = false
                             importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO
                             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                                override fun onViewAttachedToWindow(v: View) = Unit
+                                override fun onViewAttachedToWindow(v: View) {
+                                    triggerWebpOnceIfAttached(v, webpTracker)
+                                }
 
                                 override fun onViewDetachedFromWindow(v: View) {
                                     val anim = (v as? ImageView)?.drawable as? AnimatedImageDrawable
@@ -603,24 +750,8 @@ private fun AnimatedTelegramEmojiGlyph(
                             if (reduceMotion) {
                                 if (activeWebp.isRunning) activeWebp.stop()
                             } else {
-                                val needsRestart = replayTrigger > webpTracker.lastHandledReplayTrigger
-                                val needsInitialStart = shouldAutoPlay && !webpTracker.playedInitial
-                                if (needsRestart) {
-                                    webpTracker.lastHandledReplayTrigger = replayTrigger
-                                    webpTracker.playedInitial = true
-                                    imageView.post {
-                                        if (imageView.isAttachedToWindow) {
-                                            activeWebp.stop()
-                                            activeWebp.start()
-                                        }
-                                    }
-                                } else if (needsInitialStart) {
-                                    webpTracker.playedInitial = true
-                                    imageView.post {
-                                        if (imageView.isAttachedToWindow && !activeWebp.isRunning) {
-                                            activeWebp.start()
-                                        }
-                                    }
+                                imageView.post {
+                                    triggerWebpOnceIfAttached(imageView, webpTracker)
                                 }
                             }
                         }
@@ -636,15 +767,16 @@ private fun AnimatedTelegramEmojiGlyph(
                                 scaleX = scaleXAnim.value * if (isStaticWebp) idleMotion.scaleX else 1f
                                 scaleY = scaleYAnim.value * if (isStaticWebp) idleMotion.scaleY else 1f
                                 rotationZ = rotationAnim.value + if (isStaticWebp) idleMotion.rotationZ else 0f
+                                translationY = (translationYAnim.value + if (isStaticWebp) idleMotion.translationYRatio else 0f) * size.height
                                 if (isStaticWebp) {
                                     translationX = idleMotion.translationXRatio * size.width
-                                    translationY = idleMotion.translationYRatio * size.height
                                 }
                             }
                         }
                 )
                 if (!effectiveEffectJson.isNullOrBlank() && !reduceMotion) {
                     TelegramEffectLottieOverlay(
+                        messageId = messageId,
                         emoji = emoji,
                         effectJson = effectiveEffectJson,
                         sizeDp = sizeDp,
@@ -671,7 +803,7 @@ private fun AnimatedTelegramEmojiGlyph(
                             scaleY = scaleYAnim.value * idleMotion.scaleY
                             rotationZ = rotationAnim.value + idleMotion.rotationZ
                             translationX = idleMotion.translationXRatio * size.width
-                            translationY = idleMotion.translationYRatio * size.height
+                            translationY = (translationYAnim.value + idleMotion.translationYRatio) * size.height
                         }
                     }
                 )
@@ -880,6 +1012,7 @@ private fun rememberTelegramIdleMotionState(
 
 @Composable
 private fun TelegramEffectLottieOverlay(
+    messageId: String,
     emoji: String,
     effectJson: String,
     sizeDp: Dp,
@@ -895,8 +1028,8 @@ private fun TelegramEffectLottieOverlay(
     )
     val effectComposition = effectCompositionResult.value
     val effectAnimatable = rememberLottieAnimatable()
-    var lastHandledReplay by remember(emoji) { mutableIntStateOf(0) }
-    var hasPlayedInitial by remember(emoji) { mutableStateOf(false) }
+    var lastHandledReplay by remember(messageId, emoji) { mutableIntStateOf(0) }
+    var hasPlayedInitial by remember(messageId, emoji) { mutableStateOf(false) }
 
     LaunchedEffect(effectComposition, replayTrigger, effectTrigger, effectJson, shouldAutoPlay) {
         val comp = effectComposition ?: return@LaunchedEffect
@@ -906,17 +1039,21 @@ private fun TelegramEffectLottieOverlay(
         if (isTapReplay) {
             lastHandledReplay = replayTrigger
             hasPlayedInitial = true
+            effectAnimatable.snapTo(composition = comp, progress = 0f)
             effectAnimatable.animate(
                 composition = comp,
                 iterations = 1,
-                initialProgress = 0f
+                initialProgress = 0f,
+                continueFromPreviousAnimate = false
             )
         } else if (shouldRunInitial) {
             hasPlayedInitial = true
+            effectAnimatable.snapTo(composition = comp, progress = 0f)
             effectAnimatable.animate(
                 composition = comp,
                 iterations = 1,
-                initialProgress = 0f
+                initialProgress = 0f,
+                continueFromPreviousAnimate = false
             )
         }
     }
@@ -933,6 +1070,7 @@ private fun TelegramEffectLottieOverlay(
 
 @Composable
 private fun TelegramLottieEmojiPlayer(
+    messageId: String,
     emoji: String,
     lottieJson: String,
     effectJson: String?,
@@ -951,12 +1089,13 @@ private fun TelegramLottieEmojiPlayer(
     )
     val composition = compositionResult.value
     val animatable = rememberLottieAnimatable()
-    var lastHandledReplay by remember(emoji) { mutableIntStateOf(0) }
-    var hasPlayedInitial by remember(emoji, lottieJson) { mutableStateOf(false) }
+    var lastHandledReplay by remember(messageId, emoji, lottieJson) { mutableIntStateOf(0) }
+    var hasPlayedInitial by remember(messageId, emoji, lottieJson) { mutableStateOf(false) }
     var reportedFailure by remember(lottieJson) { mutableStateOf(false) }
 
-    LaunchedEffect(compositionResult.isFailure) {
-        if (compositionResult.isFailure && !reportedFailure) {
+    LaunchedEffect(compositionResult.isFailure, composition) {
+        val emptyComp = composition != null && composition.duration <= 0f
+        if ((compositionResult.isFailure || emptyComp) && !reportedFailure) {
             reportedFailure = true
             onLottieParseError()
         }
@@ -964,6 +1103,7 @@ private fun TelegramLottieEmojiPlayer(
 
     LaunchedEffect(composition, reduceMotion, shouldAutoPlay, replayTrigger) {
         val comp = composition ?: return@LaunchedEffect
+        if (comp.duration <= 0f) return@LaunchedEffect
         if (reduceMotion) {
             hasPlayedInitial = true
             animatable.snapTo(composition = comp, progress = 0f)
@@ -975,17 +1115,23 @@ private fun TelegramLottieEmojiPlayer(
         if (isTapReplay) {
             lastHandledReplay = replayTrigger
             hasPlayedInitial = true
+            TelegramAnimatedEmojiSession.markPlayed(messageId)
+            animatable.snapTo(composition = comp, progress = 0f)
             animatable.animate(
                 composition = comp,
                 iterations = 1,
-                initialProgress = 0f
+                initialProgress = 0f,
+                continueFromPreviousAnimate = false
             )
         } else if (shouldRunInitial) {
             hasPlayedInitial = true
+            TelegramAnimatedEmojiSession.markPlayed(messageId)
+            animatable.snapTo(composition = comp, progress = 0f)
             animatable.animate(
                 composition = comp,
                 iterations = 1,
-                initialProgress = 0f
+                initialProgress = 0f,
+                continueFromPreviousAnimate = false
             )
         } else if (!hasPlayedInitial) {
             hasPlayedInitial = true
@@ -997,7 +1143,7 @@ private fun TelegramLottieEmojiPlayer(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(sizeDp)
     ) {
-        if (composition != null) {
+        if (composition != null && composition.duration > 0f) {
             LottieAnimation(
                 composition = composition,
                 progress = { if (reduceMotion) 0f else animatable.progress },
@@ -1006,6 +1152,7 @@ private fun TelegramLottieEmojiPlayer(
             )
             if (!effectJson.isNullOrBlank() && !reduceMotion) {
                 TelegramEffectLottieOverlay(
+                    messageId = messageId,
                     emoji = emoji,
                     effectJson = effectJson,
                     sizeDp = sizeDp,

@@ -32,6 +32,7 @@ object EmojiMessageHelper {
     private const val TELEMOJI_MEDIA_BASE = "https://media.githubusercontent.com/media/saeedtahmtan/telemoji/main"
     private const val TELEGRAM_EFFECTS_RAW_BASE = "https://raw.githubusercontent.com/ilyhalight/telegram-emoji-effects/master"
     private const val TELEGRAM_EFFECTS_MEDIA_BASE = "https://media.githubusercontent.com/media/ilyhalight/telegram-emoji-effects/master"
+    private const val NOTO_ANIMATED_EMOJI_BASE = "https://fonts.gstatic.com/s/e/notoemoji/latest"
 
     private const val CP_ZWJ = 0x200D
     private const val CP_VS16 = 0xFE0F
@@ -248,6 +249,8 @@ object EmojiMessageHelper {
         TELEGRAM_EFFECTS_MEDIA_BASE
     )
 
+    internal const val NOTO_ANIMATED_BASE_URL = NOTO_ANIMATED_EMOJI_BASE
+
     /**
      * Checks Android system "Remove animations" / Animator duration scale setting.
      */
@@ -416,6 +419,12 @@ object EmojiMessageHelper {
 object TelegramAnimatedEmojiSession {
     private val playedMessageIds = ConcurrentHashMap.newKeySet<String>()
 
+    fun shouldAutoPlay(messageId: String): Boolean = !playedMessageIds.contains(messageId)
+
+    fun markPlayed(messageId: String) {
+        playedMessageIds.add(messageId)
+    }
+
     fun consumeShouldAutoPlay(messageId: String): Boolean {
         return playedMessageIds.add(messageId)
     }
@@ -453,9 +462,9 @@ object TelegramAnimatedEmojiLoader {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
             .build()
     }
 
@@ -555,9 +564,24 @@ object TelegramAnimatedEmojiLoader {
                         FetchOutcome.NetworkFailure -> anyNetworkError = true
                     }
                 }
+
+                // 4. Vector Lottie fallback via Google Animated Noto Emoji (600+ official Lottie emojis)
+                for (url in buildNotoLottieCandidateUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            val json = decodeLottieOrTgs(fetched.data)
+                            if (json != null) {
+                                writeAtomically(cachedLottieFile, json.toByteArray(Charsets.UTF_8))
+                                return@withContext TelegramEmojiLoadResult.LottieReady(json, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
             }
 
-            // 4. Fallback to cached or remote Telegram Animated WebP when TGS/Lottie is unavailable or failed parse
+            // 5. Fallback to cached or remote Animated WebP when TGS/Lottie is unavailable or failed parse
             if (supportsAnimatedWebp && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
                 return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
             }
@@ -633,6 +657,19 @@ object TelegramAnimatedEmojiLoader {
 
             ensureRegistryLoaded(cacheDir)
             for (url in buildRegistryWebpUrls(emoji)) {
+                when (val fetched = fetchBytes(url)) {
+                    is FetchOutcome.Bytes -> {
+                        if (isValidWebpHeader(fetched.data)) {
+                            writeAtomically(cachedWebpFile, fetched.data)
+                            return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                        }
+                    }
+                    FetchOutcome.NotFound -> Unit
+                    FetchOutcome.NetworkFailure -> anyNetworkError = true
+                }
+            }
+
+            for (url in buildNotoWebpCandidateUrls(emoji)) {
                 when (val fetched = fetchBytes(url)) {
                     is FetchOutcome.Bytes -> {
                         if (isValidWebpHeader(fetched.data)) {
@@ -883,15 +920,18 @@ object TelegramAnimatedEmojiLoader {
         for (k in keys) {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/animated/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/animated/$k.tgs")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/lottie/animated/$k.json")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/animated/$k.tgs")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/lottie/animated/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/tgs/animated/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/animated/$k.tgs")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[2]}/lottie/animated/$k.json")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[2]}/tgs/animated/$k.tgs")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/reactions/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/reactions/$k.tgs")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/flags/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/flags/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/$k.tgs")
+            urls.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/tgs/$k/0.tgs")
+            urls.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[1]}/lottie/$k/0.json")
         }
 
         val baseNoTone = EmojiMessageHelper.emojiToTelegramUnicodeId(
@@ -903,9 +943,43 @@ object TelegramAnimatedEmojiLoader {
         if (baseNoTone.isNotBlank() && baseNoTone != baseKey && baseNoTone != baseKeyWithVs) {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/animated/$baseNoTone.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/animated/$baseNoTone.tgs")
+            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/animated/$baseNoTone.tgs")
         }
 
         return urls.toList()
+    }
+
+    internal fun buildNotoLottieCandidateUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        for (hex in buildNotoHexCandidates(emoji)) {
+            urls.add("${EmojiMessageHelper.NOTO_ANIMATED_BASE_URL}/$hex/lottie.json")
+        }
+        return urls.toList()
+    }
+
+    internal fun buildNotoWebpCandidateUrls(emoji: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        for (hex in buildNotoHexCandidates(emoji)) {
+            urls.add("${EmojiMessageHelper.NOTO_ANIMATED_BASE_URL}/$hex/512.webp")
+        }
+        return urls.toList()
+    }
+
+    private fun buildNotoHexCandidates(emoji: String): List<String> {
+        val out = LinkedHashSet<String>(3)
+        val rawHex = EmojiMessageHelper.emojiToCodepointSequence(emoji)
+        if (rawHex.isNotBlank()) out.add(rawHex)
+        val noPadParts = rawHex.split('_').filter { it.isNotBlank() }.map { it.trimStart('0').ifEmpty { "0" } }
+        val compactHex = noPadParts.joinToString("_")
+        if (compactHex.isNotBlank()) out.add(compactHex)
+        val baseNoTone = EmojiMessageHelper.emojiToTelegramUnicodeId(
+            emoji,
+            includeVs16 = false,
+            separator = "_",
+            stripSkinTone = true
+        ).replace("U+", "").lowercase(Locale.US)
+        if (baseNoTone.isNotBlank()) out.add(baseNoTone)
+        return out.toList()
     }
 
     internal fun buildDirectWebpCandidateUrls(emoji: String): List<String> {
@@ -947,6 +1021,7 @@ object TelegramAnimatedEmojiLoader {
         val urls = LinkedHashSet<String>()
         urls.addAll(buildRegistryWebpUrls(emoji))
         urls.addAll(buildDirectWebpCandidateUrls(emoji))
+        urls.addAll(buildNotoWebpCandidateUrls(emoji))
         return urls.toList()
     }
 

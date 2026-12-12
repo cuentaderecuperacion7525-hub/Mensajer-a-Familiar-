@@ -430,12 +430,28 @@ class ExampleUnitTest {
 
     // Session play-once tracker & interactive effect lookup
     TelegramAnimatedEmojiSession.clearForTest()
+    assertTrue(TelegramAnimatedEmojiSession.shouldAutoPlay("msg_emoji_deferred"))
+    assertTrue(TelegramAnimatedEmojiSession.shouldAutoPlay("msg_emoji_deferred"))
+    TelegramAnimatedEmojiSession.markPlayed("msg_emoji_deferred")
+    assertFalse(TelegramAnimatedEmojiSession.shouldAutoPlay("msg_emoji_deferred"))
     assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
     assertFalse(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
     assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_2"))
     TelegramAnimatedEmojiLoader.clearMemoryCacheForTest()
     assertTrue(TelegramAnimatedEmojiLoader.hasAnyInteractiveEffect("❤️"))
     assertEquals(1, TelegramAnimatedEmojiLoader.resolveEffectVariantCount("🎉"))
+    assertEquals(
+      "https://fonts.gstatic.com/s/e/notoemoji/latest/1f914/lottie.json",
+      TelegramAnimatedEmojiLoader.buildNotoLottieCandidateUrls("🤔").first()
+    )
+    assertEquals(
+      "https://fonts.gstatic.com/s/e/notoemoji/latest/2764/lottie.json",
+      TelegramAnimatedEmojiLoader.buildNotoLottieCandidateUrls("❤️").first()
+    )
+    assertEquals(
+      "https://fonts.gstatic.com/s/e/notoemoji/latest/1f914/512.webp",
+      TelegramAnimatedEmojiLoader.buildNotoWebpCandidateUrls("🤔").first()
+    )
   }
 
 
