@@ -455,7 +455,7 @@ internal data class TelegramRegistryPaths(
  * Runs completely off the main thread (`Dispatchers.IO`).
  */
 object TelegramAnimatedEmojiLoader {
-    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v3"
+    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v4"
     private const val EFFECTS_DIR_NAME = "telegram_emoji_effects"
     private const val REGISTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_UNZIPPED_LOTTIE_BYTES = 2 * 1024 * 1024 // 2 MB guard
@@ -924,14 +924,6 @@ object TelegramAnimatedEmojiLoader {
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[3]}/tgs/animated/$k.tgs")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/lottie/animated/$k.json")
             urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[1]}/tgs/animated/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[2]}/lottie/animated/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[2]}/tgs/animated/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/reactions/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/reactions/$k.tgs")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/lottie/flags/$k.json")
-            urls.add("${EmojiMessageHelper.TELEMOJI_BASE_URLS[0]}/tgs/flags/$k.tgs")
-            urls.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/tgs/$k/0.tgs")
-            urls.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[1]}/lottie/$k/0.json")
         }
 
         val baseNoTone = EmojiMessageHelper.emojiToTelegramUnicodeId(

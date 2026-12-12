@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.42
+- **Emojis siempre visibles y con movimiento inmediato al enviarse**: Se corrigió el problema donde algunas animaciones Lottie incompatibles o superposiciones transparentes ocultaban el emoji dejando el espacio vacío hasta tocarlo. Ahora cada animación vectorial valida que tenga contenido visible en reposo y durante todo el movimiento; si no, cambia automáticamente al formato animado WebP o al emoji expresivo visible.
+- **Limpieza automática de caché anterior**: Se renovó el almacenamiento temporal de emojis para descartar animaciones vacías guardadas en versiones previas y reproducir el movimiento de entrada al instante justo al mandar el mensaje.
+
 ## 2.9.41
 - **Movimientos vectoriales garantizados en más de 600 emojis**: Además de las animaciones estilo Telegram (TGS / Lottie y WebP), se integró el catálogo vectorial oficial de emojis animados Lottie como respaldo automático y se corrigió el arranque de la reproducción para que la animación nunca se pierda mientras descarga o al adjuntar la vista.
 - **Gestos expresivos únicos en todo momento**: Cada emoji sin texto ejecuta su movimiento una sola vez al enviarlo, recibirlo o tocarlo (incluyendo gestos expresivos de respaldo si estás sin conexión) y alterna variantes de efecto al volver a tocarlo.

@@ -6525,7 +6525,7 @@ class ExampleRobolectricTest {
   @Config(sdk = [36])
   fun `telegram animated emoji loader prioritizes vector TGS Lottie over WebP and falls back cleanly on parse error`() = kotlinx.coroutines.test.runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v3").apply {
+    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v4").apply {
       deleteRecursively()
       mkdirs()
     }

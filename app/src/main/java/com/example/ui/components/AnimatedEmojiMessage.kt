@@ -404,6 +404,7 @@ private fun AnimatedTelegramEmojiGlyph(
     val burstProgress = remember(messageId, emoji) { Animatable(0f) }
     var burstActive by remember(messageId, emoji) { mutableStateOf(false) }
     var hasPlayedInitialMotion by remember(messageId, emoji) { mutableStateOf(false) }
+    var didEntrancePop by remember(messageId, emoji) { mutableStateOf(false) }
     var lastHandledMotionReplay by remember(messageId, emoji) { mutableIntStateOf(0) }
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
@@ -446,6 +447,35 @@ private fun AnimatedTelegramEmojiGlyph(
         } else {
             asyncEffectJson = null
             loadedEffectTrigger = -1
+        }
+    }
+
+    // Immediate spring entrance pop when newly sent or received so motion is visible right away
+    LaunchedEffect(messageId, emoji, shouldAutoPlay, reduceMotion) {
+        if (!reduceMotion && shouldAutoPlay && !didEntrancePop) {
+            didEntrancePop = true
+            scaleXAnim.snapTo(0.62f)
+            scaleYAnim.snapTo(0.62f)
+            coroutineScope {
+                launch {
+                    scaleXAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+                launch {
+                    scaleYAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -580,16 +610,11 @@ private fun AnimatedTelegramEmojiGlyph(
                         }
                     }
                 }
-            } else {
-                // Elastic rubber-hose squash & stretch around native vector/WebP playback
+            } else if (isTapReplay) {
+                // Elastic rubber-hose squash & stretch + micro-tilt on tap
                 launch {
-                    if (isTapReplay) {
-                        scaleXAnim.snapTo(1.22f)
-                        scaleYAnim.snapTo(0.80f)
-                    } else {
-                        scaleXAnim.snapTo(0.60f)
-                        scaleYAnim.snapTo(0.60f)
-                    }
+                    scaleXAnim.snapTo(1.22f)
+                    scaleYAnim.snapTo(0.80f)
                     launch {
                         scaleXAnim.animateTo(
                             targetValue = 1f,
@@ -609,20 +634,16 @@ private fun AnimatedTelegramEmojiGlyph(
                         )
                     }
                 }
-
-                // Playful micro-tilt on tap
-                if (isTapReplay) {
-                    launch {
-                        val dir = if ((index + replayTrigger) % 2 == 0) 1f else -1f
-                        rotationAnim.snapTo(8f * dir)
-                        rotationAnim.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
+                launch {
+                    val dir = if ((index + replayTrigger) % 2 == 0) 1f else -1f
+                    rotationAnim.snapTo(8f * dir)
+                    rotationAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
                         )
-                    }
+                    )
                 }
             }
 
@@ -682,6 +703,7 @@ private fun AnimatedTelegramEmojiGlyph(
                     replayTrigger = replayTrigger,
                     effectTrigger = effectiveEffectTrigger,
                     idleMotion = idleMotion,
+                    verifyVisiblePixels = (customLoader == null),
                     onLottieParseError = {
                         if (customLoader == null) {
                             scope.launch {
@@ -1068,6 +1090,42 @@ private fun TelegramEffectLottieOverlay(
     }
 }
 
+private fun isLottieCompositionVisiblyDrawable(
+    composition: com.airbnb.lottie.LottieComposition
+): Boolean {
+    if (composition.layers.isEmpty() || composition.bounds.isEmpty || composition.duration <= 0f) {
+        return false
+    }
+    return runCatching {
+        val size = 32
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            size,
+            size,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val drawable = com.airbnb.lottie.LottieDrawable().apply {
+            this.composition = composition
+            setBounds(0, 0, size, size)
+        }
+        val canvas = android.graphics.Canvas(bitmap)
+        val pixels = IntArray(size * size)
+
+        fun hasVisiblePixelsAt(progressValue: Float): Boolean {
+            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            drawable.progress = progressValue
+            drawable.draw(canvas)
+            bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+            return pixels.any { (it ushr 24) > 8 }
+        }
+
+        val visibleAtStart = hasVisiblePixelsAt(0f)
+        val visibleAtMid = visibleAtStart && hasVisiblePixelsAt(0.5f)
+        val visibleAtEnd = visibleAtMid && hasVisiblePixelsAt(1f)
+        bitmap.recycle()
+        visibleAtStart && visibleAtMid && visibleAtEnd
+    }.getOrDefault(false)
+}
+
 @Composable
 private fun TelegramLottieEmojiPlayer(
     messageId: String,
@@ -1080,6 +1138,7 @@ private fun TelegramLottieEmojiPlayer(
     replayTrigger: Int,
     effectTrigger: Int,
     idleMotion: TelegramIdleMotionState,
+    verifyVisiblePixels: Boolean = true,
     onLottieParseError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1092,18 +1151,40 @@ private fun TelegramLottieEmojiPlayer(
     var lastHandledReplay by remember(messageId, emoji, lottieJson) { mutableIntStateOf(0) }
     var hasPlayedInitial by remember(messageId, emoji, lottieJson) { mutableStateOf(false) }
     var reportedFailure by remember(lottieJson) { mutableStateOf(false) }
+    var verifiedVisible by remember(composition, verifyVisiblePixels) {
+        mutableStateOf(
+            when {
+                composition == null -> null
+                !verifyVisiblePixels -> (composition.duration > 0f)
+                else -> null
+            }
+        )
+    }
 
-    LaunchedEffect(compositionResult.isFailure, composition) {
-        val emptyComp = composition != null && composition.duration <= 0f
-        if ((compositionResult.isFailure || emptyComp) && !reportedFailure) {
+    LaunchedEffect(compositionResult.isFailure, composition, verifyVisiblePixels) {
+        if (compositionResult.isFailure && !reportedFailure) {
+            reportedFailure = true
+            onLottieParseError()
+            return@LaunchedEffect
+        }
+        val comp = composition ?: return@LaunchedEffect
+        val isVisible = if (!verifyVisiblePixels) {
+            comp.duration > 0f
+        } else {
+            withContext(Dispatchers.Default) {
+                isLottieCompositionVisiblyDrawable(comp)
+            }
+        }
+        verifiedVisible = isVisible
+        if (!isVisible && !reportedFailure) {
             reportedFailure = true
             onLottieParseError()
         }
     }
 
-    LaunchedEffect(composition, reduceMotion, shouldAutoPlay, replayTrigger) {
+    LaunchedEffect(composition, verifiedVisible, reduceMotion, shouldAutoPlay, replayTrigger) {
         val comp = composition ?: return@LaunchedEffect
-        if (comp.duration <= 0f) return@LaunchedEffect
+        if (verifiedVisible != true || comp.duration <= 0f) return@LaunchedEffect
         if (reduceMotion) {
             hasPlayedInitial = true
             animatable.snapTo(composition = comp, progress = 0f)
@@ -1143,7 +1224,7 @@ private fun TelegramLottieEmojiPlayer(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(sizeDp)
     ) {
-        if (composition != null && composition.duration > 0f) {
+        if (composition != null && verifiedVisible == true && composition.duration > 0f) {
             LottieAnimation(
                 composition = composition,
                 progress = { if (reduceMotion) 0f else animatable.progress },
