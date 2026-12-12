@@ -1692,12 +1692,39 @@ class ExampleRobolectricTest {
               "lottie": "lottie/U+1F389/0.json"
             }
           }
+        ],
+        "U+2764": [
+          {
+            "id": "heart0",
+            "type": "animated",
+            "file": {
+              "tgs": "tgs/U+2764/0.tgs",
+              "lottie": "lottie/U+2764/0.json"
+            }
+          },
+          {
+            "id": "heart1",
+            "type": "animated",
+            "file": {
+              "tgs": "tgs/U+2764/1.tgs",
+              "lottie": "lottie/U+2764/1.json"
+            }
+          }
         ]
       }
     """.trimIndent()
     val parsedEffects = mutableMapOf<String, List<String>>()
-    com.example.util.TelegramAnimatedEmojiLoader.parseEffectsManifestInto(effectsSample, parsedEffects)
+    val parsedVariants = mutableMapOf<String, List<List<String>>>()
+    com.example.util.TelegramAnimatedEmojiLoader.parseEffectsManifestInto(
+      effectsSample,
+      parsedEffects,
+      parsedVariants
+    )
     assertEquals(listOf("lottie/U+1F389/0.json", "tgs/U+1F389/0.tgs"), parsedEffects["U+1F389"])
+    assertEquals(1, parsedVariants["U+1F389"]?.size)
+    assertEquals(2, parsedVariants["U+2764"]?.size)
+    assertEquals(listOf("lottie/U+2764/0.json", "tgs/U+2764/0.tgs"), parsedVariants["U+2764"]?.get(0))
+    assertEquals(listOf("lottie/U+2764/1.json", "tgs/U+2764/1.tgs"), parsedVariants["U+2764"]?.get(1))
   }
 
   @Test

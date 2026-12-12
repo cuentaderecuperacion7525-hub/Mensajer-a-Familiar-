@@ -466,6 +466,7 @@ object TelegramAnimatedEmojiLoader {
 
     private val registryIndex = ConcurrentHashMap<String, TelegramRegistryPaths>()
     private val effectsIndex = ConcurrentHashMap<String, List<String>>()
+    private val effectsVariantsIndex = ConcurrentHashMap<String, List<List<String>>>()
     private val notFoundKeys = ConcurrentHashMap.newKeySet<String>()
     private val failedLottieKeys = ConcurrentHashMap.newKeySet<String>()
     private val notFoundEffects = ConcurrentHashMap.newKeySet<String>()
@@ -646,54 +647,117 @@ object TelegramAnimatedEmojiLoader {
             if (anyNetworkError) TelegramEmojiLoadResult.NetworkError else TelegramEmojiLoadResult.NotAnimated
         }
 
+    fun hasAnyInteractiveEffect(emoji: String): Boolean {
+        if (EmojiMessageHelper.hasInteractiveEffect(emoji)) return true
+        val candidates = EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)
+        return candidates.any { k ->
+            effectsVariantsIndex.containsKey(k) ||
+                effectsVariantsIndex.containsKey(k.uppercase(Locale.US)) ||
+                effectsIndex.containsKey(k) ||
+                effectsIndex.containsKey(k.uppercase(Locale.US))
+        }
+    }
+
+    internal fun resolveEffectVariantCount(emoji: String): Int {
+        for (candidateKey in EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)) {
+            val variants = effectsVariantsIndex[candidateKey]
+                ?: effectsVariantsIndex[candidateKey.uppercase(Locale.US)]
+            if (!variants.isNullOrEmpty()) return variants.size
+        }
+        return if (EmojiMessageHelper.hasInteractiveEffect(emoji)) 1 else 0
+    }
+
     /**
      * Fetches Telegram's optional full-gesture effect overlay Lottie asynchronously without
-     * delaying initial emoji rendering.
+     * delaying initial emoji rendering. Cycles across available variants when [variantIndex] > 0.
      */
-    suspend fun loadEffectLottie(context: Context, emoji: String): String? =
+    suspend fun loadEffectLottie(
+        context: Context,
+        emoji: String,
+        variantIndex: Int = 0
+    ): String? =
         withContext(Dispatchers.IO) {
-            loadEffectLottieIfAvailable(context, emoji)
+            loadEffectLottieIfAvailable(context, emoji, variantIndex)
         }
 
-    private suspend fun loadEffectLottieIfAvailable(context: Context, emoji: String): String? {
-        if (!EmojiMessageHelper.hasInteractiveEffect(emoji)) return null
+    private suspend fun loadEffectLottieIfAvailable(
+        context: Context,
+        emoji: String,
+        variantIndex: Int = 0
+    ): String? {
         val key = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = false, separator = "-")
         if (key.isBlank() || notFoundEffects.contains(key)) return null
 
         val effectsDir = File(context.cacheDir, EFFECTS_DIR_NAME).apply {
             if (!exists()) mkdirs()
         }
-        val cachedEffect = File(effectsDir, "$key.json")
-        if (cachedEffect.isFile && cachedEffect.length() >= 32L) {
-            val json = runCatching { cachedEffect.readText(Charsets.UTF_8) }.getOrNull()
-            if (json != null && isValidLottieJson(json)) return json
-            runCatching { cachedEffect.delete() }
-        }
 
         ensureEffectsManifestLoaded(effectsDir)
+        if (!hasAnyInteractiveEffect(emoji)) return null
 
-        val candidates = LinkedHashSet<String>()
-        EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji).forEach { candidateKey ->
-            effectsIndex[candidateKey]?.forEach { rel ->
-                candidates.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.EFFECTS_BASE_URLS))
+        var manifestVariants: List<List<String>> = emptyList()
+        for (candidateKey in EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji)) {
+            val found = effectsVariantsIndex[candidateKey]
+                ?: effectsVariantsIndex[candidateKey.uppercase(Locale.US)]
+            if (!found.isNullOrEmpty()) {
+                manifestVariants = found
+                break
             }
         }
-        val baseKey = EmojiMessageHelper.emojiToTelegramUnicodeId(emoji, includeVs16 = false, separator = "-")
-        candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/lottie/$baseKey/0.json")
-        candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/tgs/$baseKey/0.tgs")
-        candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[1]}/lottie/$baseKey/0.json")
 
-        for (url in candidates) {
-            when (val fetched = fetchBytes(url)) {
-                is FetchOutcome.Bytes -> {
-                    val json = decodeLottieOrTgs(fetched.data)
-                    if (json != null) {
-                        writeAtomically(cachedEffect, json.toByteArray(Charsets.UTF_8))
-                        return json
+        val targetSlot = if (manifestVariants.isNotEmpty()) {
+            Math.floorMod(variantIndex, manifestVariants.size)
+        } else if (!effectsManifestLoaded && variantIndex > 0) {
+            Math.floorMod(variantIndex, 3)
+        } else {
+            0
+        }
+
+        suspend fun loadSlot(slot: Int): String? {
+            val variantCache = File(effectsDir, "${key}_v${slot}.json")
+            val legacyCache = if (slot == 0) File(effectsDir, "$key.json") else null
+            for (cacheFile in listOfNotNull(variantCache, legacyCache)) {
+                if (cacheFile.isFile && cacheFile.length() >= 32L) {
+                    val json = runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull()
+                    if (json != null && isValidLottieJson(json)) return json
+                    runCatching { cacheFile.delete() }
+                }
+            }
+
+            val candidates = LinkedHashSet<String>()
+            if (manifestVariants.isNotEmpty() && slot < manifestVariants.size) {
+                manifestVariants[slot].forEach { rel ->
+                    candidates.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.EFFECTS_BASE_URLS))
+                }
+            } else {
+                EmojiMessageHelper.telegramUnicodeKeyCandidates(emoji).forEach { candidateKey ->
+                    effectsIndex[candidateKey]?.forEach { rel ->
+                        candidates.addAll(expandRelativeAssetUrls(rel, EmojiMessageHelper.EFFECTS_BASE_URLS))
                     }
                 }
-                FetchOutcome.NotFound, FetchOutcome.NetworkFailure -> Unit
+                candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/lottie/$key/$slot.json")
+                candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[0]}/tgs/$key/$slot.tgs")
+                candidates.add("${EmojiMessageHelper.EFFECTS_BASE_URLS[1]}/lottie/$key/$slot.json")
             }
+
+            for (url in candidates) {
+                when (val fetched = fetchBytes(url)) {
+                    is FetchOutcome.Bytes -> {
+                        val json = decodeLottieOrTgs(fetched.data)
+                        if (json != null) {
+                            writeAtomically(variantCache, json.toByteArray(Charsets.UTF_8))
+                            return json
+                        }
+                    }
+                    FetchOutcome.NotFound, FetchOutcome.NetworkFailure -> Unit
+                }
+            }
+            return null
+        }
+
+        loadSlot(targetSlot)?.let { return it }
+        if (targetSlot != 0) {
+            loadSlot(0)?.let { return it }
         }
         notFoundEffects.add(key)
         return null
@@ -737,7 +801,7 @@ object TelegramAnimatedEmojiLoader {
                 urls = EmojiMessageHelper.EFFECTS_MANIFEST_URLS
             )
             if (!text.isNullOrBlank()) {
-                parseEffectsManifestInto(text, effectsIndex)
+                parseEffectsManifestInto(text, effectsIndex, effectsVariantsIndex)
                 effectsManifestLoaded = true
             }
         }
@@ -1075,7 +1139,8 @@ object TelegramAnimatedEmojiLoader {
 
     internal fun parseEffectsManifestInto(
         rawJson: String,
-        target: MutableMap<String, List<String>>
+        target: MutableMap<String, List<String>>,
+        variantsTarget: MutableMap<String, List<List<String>>>? = null
     ) {
         runCatching {
             val root = JSONObject(rawJson)
@@ -1084,17 +1149,32 @@ object TelegramAnimatedEmojiLoader {
                 val emojiKey = keys.next()
                 val arr = root.optJSONArray(emojiKey) ?: continue
                 val paths = mutableListOf<String>()
+                val variantGroups = mutableListOf<List<String>>()
                 for (i in 0 until arr.length()) {
                     val item = arr.optJSONObject(i) ?: continue
                     val fileObj = item.optJSONObject("file") ?: item
                     val lottie = fileObj.optString("lottie", "").trim()
                     val tgs = fileObj.optString("tgs", "").trim()
-                    if (lottie.isNotBlank()) paths.add(lottie)
-                    if (tgs.isNotBlank()) paths.add(tgs)
+                    val group = mutableListOf<String>()
+                    if (lottie.isNotBlank()) {
+                        paths.add(lottie)
+                        group.add(lottie)
+                    }
+                    if (tgs.isNotBlank()) {
+                        paths.add(tgs)
+                        group.add(tgs)
+                    }
+                    if (group.isNotEmpty()) {
+                        variantGroups.add(group.distinct())
+                    }
                 }
                 if (paths.isNotEmpty()) {
                     target[emojiKey] = paths.distinct()
                     target[emojiKey.uppercase(Locale.US)] = paths.distinct()
+                }
+                if (variantsTarget != null && variantGroups.isNotEmpty()) {
+                    variantsTarget[emojiKey] = variantGroups
+                    variantsTarget[emojiKey.uppercase(Locale.US)] = variantGroups
                 }
             }
         }
@@ -1150,6 +1230,7 @@ object TelegramAnimatedEmojiLoader {
         notFoundEffects.clear()
         registryIndex.clear()
         effectsIndex.clear()
+        effectsVariantsIndex.clear()
         registryLoaded = false
         effectsManifestLoaded = false
         preferredLottiePattern = null

@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.40
+- **Reproducción única estilo Telegram en emojis sin texto**: Los mensajes de 1 a 3 emojis sin texto se muestran grandes sin burbuja y reproducen su animación vectorial (TGS / Lottie o WebP animado) una sola vez al enviarlos, recibirlos o tocarlos, quedando en reposo al terminar sin repetirse infinitamente.
+- **Múltiples variantes de animación al tocar**: En emojis que cuentan con más de una animación o efecto interactivo en el catálogo, cada toque alterna entre las distintas variantes disponibles con respuesta elástica y partículas.
+
 ## 2.9.39
 - **Sincronización y acceso sin errores de permisos en perfiles históricos**: Se actualizaron las reglas de seguridad y las validaciones de la app para que perfiles antiguos (incluyendo fotos o campos heredados de versiones previas) puedan reclamar dispositivo, actualizar presencia y registrar notificaciones sin provocar errores `PERMISSION_DENIED`.
 - **Verificación estricta antes de escribir en la nube**: La app ahora confirma primero la pertenencia activa a la familia y la propiedad del perfil antes de enviar actualizaciones de presencia, vinculación de dispositivo o tokens push al iniciar o cambiar de estado.

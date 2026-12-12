@@ -428,11 +428,14 @@ class ExampleUnitTest {
     assertEquals(sampleLottie, TelegramAnimatedEmojiLoader.decodeLottieOrTgs(sampleLottie.toByteArray(Charsets.UTF_8)))
     assertNull(TelegramAnimatedEmojiLoader.decodeLottieOrTgs("version https://git-lfs.github.com/spec/v1\n".toByteArray()))
 
-    // Session play-once tracker
+    // Session play-once tracker & interactive effect lookup
     TelegramAnimatedEmojiSession.clearForTest()
     assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
     assertFalse(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_1"))
     assertTrue(TelegramAnimatedEmojiSession.consumeShouldAutoPlay("msg_emoji_2"))
+    TelegramAnimatedEmojiLoader.clearMemoryCacheForTest()
+    assertTrue(TelegramAnimatedEmojiLoader.hasAnyInteractiveEffect("❤️"))
+    assertEquals(1, TelegramAnimatedEmojiLoader.resolveEffectVariantCount("🎉"))
   }
 
 
