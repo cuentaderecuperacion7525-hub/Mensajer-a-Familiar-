@@ -265,14 +265,11 @@ internal fun canWriteMemberProfileDoc(
     currentUserId: String
 ): Boolean {
     val uid = currentUserId.trim()
-    if (uid.isEmpty()) return false
-    if (family != null) {
-        if (uid !in family.memberUids) return false
-        if (family.ownerUid == uid) return true
-        val isRestricted = member != null && MemberVisibilityHelper.isMemberRestricted(member)
-        if (!isRestricted && uid in family.adminUids) return true
-    }
-    if (member == null) return false
+    if (uid.isEmpty() || family == null || member == null) return false
+    if (uid !in family.memberUids) return false
+    if (family.ownerUid == uid) return true
+    val isRestricted = MemberVisibilityHelper.isMemberRestricted(member)
+    if (!isRestricted && uid in family.adminUids) return true
     val linked = member.linkedAuthUid.trim()
     val device = member.activeDeviceId.trim()
     if (linked == uid) return true
@@ -1816,7 +1813,8 @@ class FamilyViewModel(
                 val recentlyClaimed = (System.currentTimeMillis() - (recentLocalClaimTimestamps[key] ?: 0L)) < 5_000L
 
                 if (!boundLocally) {
-                    if (fam != null && currentUserId !in fam.memberUids) {
+                    if (fam == null) return@collect
+                    if (currentUserId !in fam.memberUids) {
                         permissionBlockedMemberKeys.add(key)
                         deviceClaimRetryCounts.remove(key)
                         heartbeatJob?.cancel()
@@ -2340,7 +2338,8 @@ class FamilyViewModel(
             canWriteMemberProfileDoc(prevRaw, prevFamSnapshot, currentUserId)
         val canTouchTokensPrev = prevFamId != null && prevMemberId != null &&
             "$prevFamId::$prevMemberId" !in permissionBlockedMemberKeys &&
-            (prevFamSnapshot == null || currentUserId in prevFamSnapshot.memberUids)
+            prevFamSnapshot != null &&
+            currentUserId in prevFamSnapshot.memberUids
         val isCallerAdminSnapshot = isCallerAuthorizedAdmin()
         _showFamilySpacesSetup.value = true
         _activeFamilyId.value = null
@@ -2479,16 +2478,13 @@ class FamilyViewModel(
     private fun canAttemptPresenceWrite(familyId: String, memberId: String): Boolean {
         val key = "$familyId::$memberId"
         if (key in permissionBlockedMemberKeys) return false
-        val fam = activeFamily.value
-        if (fam != null && currentUserId !in fam.memberUids) return false
+        val fam = activeFamily.value ?: return false
+        if (currentUserId !in fam.memberUids) return false
         val member = rawMembers.value.find { it.id == memberId }
         if (member != null) {
             return canWriteMemberProfileDoc(member, fam, currentUserId)
         }
-        if (fam != null) {
-            return fam.ownerUid == currentUserId || currentUserId in fam.adminUids
-        }
-        return prefs.isDeviceBoundLocally(familyId, memberId)
+        return fam.ownerUid == currentUserId || currentUserId in fam.adminUids
     }
 
     fun setAppForeground(inForeground: Boolean) {
@@ -2513,9 +2509,13 @@ class FamilyViewModel(
             if (famId != null && memberId != null && isShowLastSeenEnabledFor(memberId) && canAttemptPresenceWrite(famId, memberId)) {
                 startPresenceHeartbeat()
             }
-            if (famId != null && memberId != null && notificationsEnabled.value && (activeFamily.value?.memberUids?.contains(currentUserId) != false)) {
+            if (famId != null && memberId != null &&
+                notificationsEnabled.value &&
+                "$famId::$memberId" !in permissionBlockedMemberKeys &&
+                (activeFamily.value?.memberUids?.contains(currentUserId) == true)
+            ) {
                 syncPushAndBackgroundWork(famId, memberId, forceServerCheck = false)
-            } else {
+            } else if (famId == null || memberId == null || !notificationsEnabled.value) {
                 PushRegistrationManager.stopRealtimeService(appContext)
             }
         } else {
@@ -2540,7 +2540,8 @@ class FamilyViewModel(
             val awayLabel = offlineStatusLabelFor(raw?.lastSeenText.orEmpty())
             val canWritePresence = canAttemptPresenceWrite(famId, memberId)
             val canSyncToken = notificationsEnabled.value &&
-                (activeFamily.value?.memberUids?.contains(currentUserId) != false)
+                "$famId::$memberId" !in permissionBlockedMemberKeys &&
+                (activeFamily.value?.memberUids?.contains(currentUserId) == true)
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     if (canSyncToken) {
@@ -2748,15 +2749,20 @@ class FamilyViewModel(
             }
             val famId = _activeFamilyId.value ?: return@launch
             val claimKey = "$famId::$memberId"
-            val famNow = activeFamily.value
+            val famNow = activeFamily.value ?: cloudRepo.fetchFamilyByIdOnce(famId)
             val candidateNow = rawMembers.value.find { it.id == memberId } ?: candidate
-            if (famNow != null && currentUserId !in famNow.memberUids) {
+            if (famNow == null) {
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                return@launch
+            }
+            if (currentUserId !in famNow.memberUids) {
                 permissionBlockedMemberKeys.add(claimKey)
                 heartbeatJob?.cancel()
                 heartbeatJob = null
                 return@launch
             }
-            if (famNow != null && candidateNow != null && !canWriteMemberProfileDoc(candidateNow, famNow, currentUserId)) {
+            if (candidateNow != null && !canWriteMemberProfileDoc(candidateNow, famNow, currentUserId)) {
                 permissionBlockedMemberKeys.add(claimKey)
                 deviceClaimRetryCounts.remove(claimKey)
                 heartbeatJob?.cancel()
@@ -2959,7 +2965,8 @@ class FamilyViewModel(
             canWriteMemberProfileDoc(prevRaw, prevFamSnapshot, currentUserId)
         val canTouchTokensPrev = famId != null && prevMemberId != null &&
             "$famId::$prevMemberId" !in permissionBlockedMemberKeys &&
-            (prevFamSnapshot == null || currentUserId in prevFamSnapshot.memberUids)
+            prevFamSnapshot != null &&
+            currentUserId in prevFamSnapshot.memberUids
         val isCallerAdminSnapshot = isCallerAuthorizedAdmin()
         if (famId != null && prevMemberId != null) {
             val key = "$famId::$prevMemberId"

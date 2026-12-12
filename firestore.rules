@@ -95,11 +95,14 @@ service cloud.firestore {
     }
 
     function isJoiningMemberSync(familyId) {
+      let prevMemberUids = ('memberUids' in existing() && existing().memberUids is list) ? existing().memberUids : [];
       return isSignedIn() &&
-             !(request.auth.uid in existing().memberUids) &&
+             !(request.auth.uid in prevMemberUids) &&
+             'memberUids' in incoming() &&
+             incoming().memberUids is list &&
              request.auth.uid in incoming().memberUids &&
-             incoming().memberUids.hasAll(existing().memberUids) &&
-             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+             incoming().memberUids.hasAll(prevMemberUids) &&
+             incoming().memberUids.size() == prevMemberUids.size() + 1 &&
              (!('authorUid' in existing()) ? !('authorUid' in incoming()) : incoming().authorUid == existing().authorUid) &&
              (!('createdAt' in existing()) ? !('createdAt' in incoming()) : incoming().createdAt == existing().createdAt) &&
              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
@@ -177,17 +180,56 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
-    function isValidMemberUpdateAuthorAndCreated(prev, next) {
-      return (!('authorUid' in prev)
-               ? !('authorUid' in next)
-               : (next.authorUid is string &&
-                  next.authorUid.size() >= 1 &&
-                  next.authorUid.size() <= 128 &&
-                  next.authorUid == prev.authorUid)) &&
-             (!('createdAt' in prev)
-               ? !('createdAt' in next)
-               : (next.createdAt == prev.createdAt &&
-                  (prev.createdAt is int || isValidTimestamp(next.createdAt))));
+    function isValidMemberUpdateAuthorAndCreated(prev, next, changed) {
+      return !('authorUid' in changed) && !('createdAt' in changed);
+    }
+
+    function isValidMemberUpdateFields(prev, next, changed) {
+      return ('memberUids' in next && isValidUidList(next.memberUids)) &&
+             (!('name' in changed) || ('name' in next && next.name is string && next.name.size() >= 1 && next.name.size() <= 40)) &&
+             (!('roleLabel' in changed) || ('roleLabel' in next && next.roleLabel is string && next.roleLabel.size() >= 1 && next.roleLabel.size() <= 40)) &&
+             (!('isAdmin' in changed) || ('isAdmin' in next && next.isAdmin is bool)) &&
+             (!('avatarColorHex' in changed) || ('avatarColorHex' in next && next.avatarColorHex is string && next.avatarColorHex.size() >= 1 && next.avatarColorHex.size() <= 16)) &&
+             (!('avatarEmoji' in changed) || ('avatarEmoji' in next && next.avatarEmoji is string && next.avatarEmoji.size() >= 1 && next.avatarEmoji.size() <= 16)) &&
+             (!('avatarPhotoData' in changed) || !('avatarPhotoData' in next) || next.avatarPhotoData == null || (next.avatarPhotoData is string && next.avatarPhotoData.size() <= 750000)) &&
+             (!('bioText' in changed) || !('bioText' in next) || next.bioText == null || (next.bioText is string && next.bioText.size() <= 120)) &&
+             (!('phoneNumber' in changed) || !('phoneNumber' in next) || next.phoneNumber == null || (next.phoneNumber is string && next.phoneNumber.size() <= 30)) &&
+             (!('isOnline' in changed) || ('isOnline' in next && next.isOnline is bool)) &&
+             (!('showLastSeen' in changed) || !('showLastSeen' in next) || next.showLastSeen == null || next.showLastSeen is bool) &&
+             (!('lastSeenText' in changed) || ('lastSeenText' in next && next.lastSeenText is string && next.lastSeenText.size() <= 80)) &&
+             (!('liveStatus' in changed) || ('liveStatus' in next && next.liveStatus in ['ONLINE', 'TYPING', 'RECORDING', 'LAST_SEEN'])) &&
+             (!('liveChatId' in changed) || !('liveChatId' in next) || next.liveChatId == null || (next.liveChatId is string && next.liveChatId.size() <= 128)) &&
+             (!('liveStatusAt' in changed) || !('liveStatusAt' in next) || next.liveStatusAt == null || next.liveStatusAt is int) &&
+             (!('linkedAuthUid' in changed) || !('linkedAuthUid' in next) || next.linkedAuthUid == null || (next.linkedAuthUid is string && next.linkedAuthUid.size() <= 128)) &&
+             (!('activeDeviceId' in changed) || !('activeDeviceId' in next) || next.activeDeviceId == null || (next.activeDeviceId is string && next.activeDeviceId.size() <= 128)) &&
+             (!('activeDeviceLabel' in changed) || !('activeDeviceLabel' in next) || next.activeDeviceLabel == null || (next.activeDeviceLabel is string && next.activeDeviceLabel.size() <= 80)) &&
+             (!('restrictedToMemberId' in changed) || !('restrictedToMemberId' in next) || next.restrictedToMemberId == null || (next.restrictedToMemberId is string && next.restrictedToMemberId.size() <= 128)) &&
+             (!('createdAtMs' in changed) || !('createdAtMs' in next) || next.createdAtMs == null || next.createdAtMs is int) &&
+             ('updatedAt' in next && isValidTimestamp(next.updatedAt));
+    }
+
+    function isSelfOrUnclaimedMemberUpdate(prev, changed) {
+      let prevIsAdmin = ('isAdmin' in prev && prev.isAdmin is bool) ? prev.isAdmin : false;
+      let prevLinkedAuthUid = ('linkedAuthUid' in prev && prev.linkedAuthUid is string) ? prev.linkedAuthUid : '';
+      let prevActiveDeviceId = ('activeDeviceId' in prev && prev.activeDeviceId is string) ? prev.activeDeviceId : '';
+      return !('isAdmin' in changed) &&
+             !('roleLabel' in changed) &&
+             (prevLinkedAuthUid == request.auth.uid ||
+              (prevIsAdmin == false &&
+               prevLinkedAuthUid == '' &&
+               prevActiveDeviceId == '')) &&
+             changed.hasOnly(['name', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt']);
+    }
+
+    function isAdminMemberUpdate(famData, prev, next, changed) {
+      let isOwner = famData.ownerUid == request.auth.uid;
+      let isAdmin = isOwner || ('adminUids' in famData && famData.adminUids is list && request.auth.uid in famData.adminUids);
+      return (isOwner ||
+              (!isRestrictedMemberDoc(prev) &&
+               !isRestrictedMemberDoc(next) &&
+               !('restrictedToMemberId' in changed) &&
+               isAdmin)) &&
+             changed.hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'updatedAt']);
     }
 
     function canUpdateMemberDoc(familyId) {
@@ -195,39 +237,25 @@ service cloud.firestore {
       let next = request.resource.data;
       let changed = next.diff(prev).affectedKeys();
       let famData = get(/databases/$(database)/documents/families/$(familyId)).data;
-      let isFamMember = (request.auth.uid in prev.memberUids) || (request.auth.uid in famData.memberUids);
-      let isOwner = famData.ownerUid == request.auth.uid;
-      let isAdmin = isOwner || ('adminUids' in famData && famData.adminUids is list && request.auth.uid in famData.adminUids);
-      let validLastActive = !('lastActiveAt' in next) ||
-                            next.lastActiveAt == null ||
-                            isValidTimestamp(next.lastActiveAt) ||
-                            (!('lastActiveAt' in changed) && 'lastActiveAt' in prev && prev.lastActiveAt is int);
-      let validFcmTokens = !('fcmTokens' in next) ||
-                           next.fcmTokens == null ||
-                           isValidStringList(next.fcmTokens, 10) ||
-                           (!('fcmTokens' in changed) && 'fcmTokens' in prev && prev.fcmTokens is list);
-      let adminAllowed = (isOwner ||
-                          (!isRestrictedMemberDoc(prev) &&
-                           !isRestrictedMemberDoc(next) &&
-                           !('restrictedToMemberId' in changed) &&
-                           isAdmin)) &&
-                         changed.hasOnly(['memberUids', 'name', 'roleLabel', 'isAdmin', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'restrictedToMemberId', 'updatedAt']);
-      let selfOrUnclaimed = next.isAdmin == prev.isAdmin &&
-                            next.roleLabel == prev.roleLabel &&
-                            (prev.linkedAuthUid == request.auth.uid ||
-                             (prev.isAdmin == false &&
-                              (!('linkedAuthUid' in prev) || prev.linkedAuthUid == null || prev.linkedAuthUid == '') &&
-                              (!('activeDeviceId' in prev) || prev.activeDeviceId == null || prev.activeDeviceId == ''))) &&
-                            changed.hasOnly(['name', 'avatarColorHex', 'avatarEmoji', 'avatarPhotoData', 'bioText', 'phoneNumber', 'isOnline', 'showLastSeen', 'lastSeenText', 'liveStatus', 'liveChatId', 'liveStatusAt', 'lastActiveAt', 'linkedAuthUid', 'activeDeviceId', 'activeDeviceLabel', 'fcmTokens', 'updatedAt']);
+      let isFamMember = (('memberUids' in prev && prev.memberUids is list && request.auth.uid in prev.memberUids) ||
+                         ('memberUids' in famData && famData.memberUids is list && request.auth.uid in famData.memberUids));
+      let validLastActive = !('lastActiveAt' in changed) || !('lastActiveAt' in next) || next.lastActiveAt == null || isValidTimestamp(next.lastActiveAt);
+      let validFcmTokens = !('fcmTokens' in changed) || !('fcmTokens' in next) || next.fcmTokens == null || isValidStringList(next.fcmTokens, 10);
 
-      return isValidMemberUpdateAuthorAndCreated(prev, next) &&
-             isValidMemberCore(next) &&
-             validLastActive &&
-             validFcmTokens && (
-               isJoiningMemberSync(familyId) ||
-               adminAllowed ||
-               (isFamMember && changed.hasOnly(['fcmTokens', 'updatedAt'])) ||
-               (isFamMember && selfOrUnclaimed)
+      return isValidMemberUpdateAuthorAndCreated(prev, next, changed) && (
+               (isFamMember &&
+                changed.hasOnly(['fcmTokens', 'updatedAt']) &&
+                validFcmTokens &&
+                'updatedAt' in next &&
+                isValidTimestamp(next.updatedAt)) ||
+               (
+                 (isAdminMemberUpdate(famData, prev, next, changed) ||
+                  (isFamMember && isSelfOrUnclaimedMemberUpdate(prev, changed)) ||
+                  isJoiningMemberSync(familyId)) &&
+                 isValidMemberUpdateFields(prev, next, changed) &&
+                 validLastActive &&
+                 validFcmTokens
+               )
              );
     }
 
@@ -462,7 +490,7 @@ service cloud.firestore {
       }
 
       match /members/{memberId} {
-        allow get: if isSignedIn() && isValidId(memberId) && (request.auth.uid in existing().memberUids || isFamilyMemberByDoc(familyId));
+        allow get: if isSignedIn() && isValidId(memberId) && (('memberUids' in existing() && existing().memberUids is list && request.auth.uid in existing().memberUids) || isFamilyMemberByDoc(familyId));
         allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
         allow create: if isSignedIn() &&
                          isValidId(memberId) &&

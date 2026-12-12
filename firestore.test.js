@@ -1561,4 +1561,104 @@ test("Legacy member with >10 fcmTokens or int lastActiveAt still allows presence
   );
 });
 
+test("Legacy member docs missing linkedAuthUid/activeDeviceId or with empty authorUid/null createdAt/oversized legacy photo allow claim, presence, and fcmTokens while blocking strangers and tampering", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("families").doc("fam_legacy_fields").set({
+      ownerUid: ALICE_UID,
+      name: "Familia Tila",
+      inviteCode: "TIL001",
+      memberUids: [ALICE_UID, BOB_UID],
+      adminUids: [ALICE_UID],
+      masterPin: "7525",
+      switchPin: "2580",
+      updatedAt: serverTs(),
+    });
+    await adminDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").set({
+      memberUids: [ALICE_UID],
+      authorUid: "",
+      createdAt: null,
+      name: "Tila del Carmen",
+      roleLabel: "Mamá",
+      isAdmin: false,
+      avatarColorHex: "#6B4FD8",
+      avatarEmoji: "",
+      avatarPhotoData: "x".repeat(800000),
+      bioText: "y".repeat(150),
+      isOnline: false,
+      lastSeenText: "Desconectado",
+      liveStatus: "LAST_SEEN",
+      updatedAt: serverTs(),
+    });
+  });
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+
+  // Joined member Bob can update fcmTokens on legacy doc without crashing on missing linkedAuthUid or failing on untouched oversized photo/bio
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      fcmTokens: ["tok_bob_1"],
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined member Bob can sync memberUids on legacy doc with empty authorUid & null createdAt
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      memberUids: arrayUnion(BOB_UID),
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined member Bob can claim unclaimed legacy member missing linkedAuthUid/activeDeviceId
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      linkedAuthUid: BOB_UID,
+      activeDeviceId: "dev_bob_tila",
+      activeDeviceLabel: "Moto G",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Joined member Bob can update presence on claimed legacy doc
+  await assertSucceeds(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      isOnline: true,
+      lastSeenText: "En línea",
+      liveStatus: "ONLINE",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Mutating bioText to exceed limit (>120) or changing authorUid or escalating isAdmin STILL fails
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      bioText: "z".repeat(121),
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      authorUid: BOB_UID,
+      updatedAt: serverTs(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      isAdmin: true,
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Outsider Eve STILL blocked
+  await assertFails(
+    eveDb.collection("families").doc("fam_legacy_fields").collection("members").doc("member_e4c73950").update({
+      fcmTokens: ["eve_tok"],
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+
 

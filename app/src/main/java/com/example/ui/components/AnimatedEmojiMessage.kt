@@ -382,7 +382,7 @@ private fun AnimatedTelegramEmojiGlyph(
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
-    // Load Telegram animated emoji asset (WebP first on API 28+, Lottie/TGS fallback) off main thread
+    // Load Telegram animated emoji asset (vector TGS / Lottie JSON first, Animated WebP fallback) off main thread
     LaunchedEffect(messageId, emoji) {
         val fetched = if (customLoader != null) {
             customLoader(context, emoji)
@@ -540,7 +540,14 @@ private fun AnimatedTelegramEmojiGlyph(
                                 val fallback = TelegramAnimatedEmojiLoader.loadAnimatedWebpFallback(context, emoji)
                                 loadResult = fallback
                                 if (fallback is TelegramEmojiLoadResult.WebpReady && !reduceMotion && supportsAnimatedImageDrawable) {
-                                    decodedWebpDrawable = decodeAnimatedWebp(fallback.file)
+                                    val drawable = decodeAnimatedWebp(fallback.file)
+                                    if (drawable != null) {
+                                        decodedWebpDrawable = drawable
+                                    } else {
+                                        runCatching { fallback.file.delete() }
+                                        loadResult = TelegramEmojiLoadResult.NetworkError
+                                        decodedWebpDrawable = null
+                                    }
                                 }
                             }
                         }

@@ -6493,6 +6493,52 @@ class ExampleRobolectricTest {
       sentEmojiBounds.bottom <= finalPillBounds.top + 2.dp
     )
   }
+
+  @Test
+  @Config(sdk = [36])
+  fun `telegram animated emoji loader prioritizes vector TGS Lottie over WebP and falls back cleanly on parse error`() = kotlinx.coroutines.test.runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v3").apply {
+      deleteRecursively()
+      mkdirs()
+    }
+    com.example.util.TelegramAnimatedEmojiLoader.clearSessionFailuresForTest()
+
+    val validLottie = """{"v":"5.5.2","fr":60,"ip":0,"op":60,"w":512,"h":512,"layers":[]}"""
+    val fakeWebp = byteArrayOf(
+      'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+      0x20, 0x00, 0x00, 0x00,
+      'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
+      'V'.code.toByte(), 'P'.code.toByte(), '8'.code.toByte(), 'X'.code.toByte()
+    )
+
+    val lottieFile = java.io.File(cacheDir, "U+1F60E.json").apply { writeText(validLottie) }
+    val webpFile = java.io.File(cacheDir, "U+1F60E.webp").apply { writeBytes(fakeWebp) }
+
+    // 1. Even on Android 16 (API 36 >= P), Lottie/TGS vector MUST take priority over cached WebP
+    val firstResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, "😎")
+    assertTrue(
+      "Vector TGS/Lottie should be prioritized over WebP on Android 9+",
+      firstResult is com.example.util.TelegramEmojiLoadResult.LottieReady
+    )
+    assertEquals(validLottie, (firstResult as com.example.util.TelegramEmojiLoadResult.LottieReady).json)
+
+    // 2. If runtime Lottie parsing fails, fallback marks key failed, deletes broken json, and serves WebP
+    val fallbackResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedWebpFallback(context, "😎")
+    assertTrue(
+      "Fallback should return WebpReady when WebP is available",
+      fallbackResult is com.example.util.TelegramEmojiLoadResult.WebpReady
+    )
+    assertEquals(webpFile.absolutePath, (fallbackResult as com.example.util.TelegramEmojiLoadResult.WebpReady).file.absolutePath)
+    assertFalse("Broken cached JSON should be removed after fallback", lottieFile.exists())
+
+    // 3. Subsequent load for that failed key uses WebP directly
+    val secondResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, "😎")
+    assertTrue(secondResult is com.example.util.TelegramEmojiLoadResult.WebpReady)
+
+    com.example.util.TelegramAnimatedEmojiLoader.clearSessionFailuresForTest()
+    cacheDir.deleteRecursively()
+  }
 }
 
 

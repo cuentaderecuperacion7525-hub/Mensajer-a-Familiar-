@@ -1,5 +1,16 @@
 # Novedades de FamiChat
 
+## 2.9.39
+- **Sincronización y acceso sin errores de permisos en perfiles históricos**: Se actualizaron las reglas de seguridad y las validaciones de la app para que perfiles antiguos (incluyendo fotos o campos heredados de versiones previas) puedan reclamar dispositivo, actualizar presencia y registrar notificaciones sin provocar errores `PERMISSION_DENIED`.
+- **Verificación estricta antes de escribir en la nube**: La app ahora confirma primero la pertenencia activa a la familia y la propiedad del perfil antes de enviar actualizaciones de presencia, vinculación de dispositivo o tokens push al iniciar o cambiar de estado.
+
+## 2.9.38
+- **Carga de emojis y efectos más confiable tras cortes de red**: Si una conversación se abre sin conexión, la lista de emojis animados y efectos vuelve a cargarse automáticamente en cuanto regresa el internet, además de ampliar la búsqueda directa para reacciones y banderas en TGS / Lottie.
+- **Limpieza automática de respaldos dañados y ajuste inicial al final del chat**: Se evita que un respaldo WebP incompleto bloquee la animación y se asegura el desplazamiento completo hasta el último mensaje incluso en mensajes altos con encabezado de fecha.
+
+## 2.9.37
+- **Emojis vectoriales TGS / Lottie como formato principal**: Ahora en todas las versiones de Android los emojis animados cargan primero el formato vectorial puro TGS / Lottie (estilo nativo de Telegram), conservando el respaldo automático a WebP animado si algún emoji específico requiere compatibilidad adicional.
+
 ## 2.9.36
 - **Mensajes y emojis siempre visibles sobre el cuadro de escritura**: Al abrir el selector de emojis, escribir varias líneas o enviar un emoji desde el panel, la conversación se ajusta automáticamente hacia arriba para que el último mensaje y el emoji enviado nunca queden ocultos detrás de la barra de entrada.
 - **Panel de emojis más cómodo y adaptable**: El selector de emojis ahora cuenta con desplazamiento vertical suave y áreas táctiles más amplias para elegir cualquier emoji sin cubrir la conversación.

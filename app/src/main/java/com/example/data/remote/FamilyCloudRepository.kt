@@ -883,11 +883,19 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             val cleanCallerUid = callerUid?.trim().orEmpty()
             if (cleanCallerUid.isNotEmpty() && cleanCallerUid !in existingMemberUids) {
                 val fam = fetchFamilyByIdOnce(familyId)
-                if (fam != null && cleanCallerUid !in fam.memberUids) {
+                if (fam == null || cleanCallerUid !in fam.memberUids) {
                     return Result.failure(
                         FirebaseFirestoreException(
-                            "El dispositivo aún no pertenece a la familia para registrar notificaciones.",
-                            FirebaseFirestoreException.Code.PERMISSION_DENIED
+                            if (fam == null) {
+                                "No se pudo verificar la pertenencia a la familia para registrar notificaciones."
+                            } else {
+                                "El dispositivo aún no pertenece a la familia para registrar notificaciones."
+                            },
+                            if (fam == null) {
+                                FirebaseFirestoreException.Code.UNAVAILABLE
+                            } else {
+                                FirebaseFirestoreException.Code.PERMISSION_DENIED
+                            }
                         )
                     )
                 }

@@ -494,11 +494,12 @@ fun ChatRoomScreen(
                 suppressDatePillForProgrammaticScroll = true
                 try {
                     listState.scrollToItem(targetIndex)
+                    androidx.compose.runtime.withFrameNanos { }
                     if (unreadIdx < 0 && listState.canScrollForward) {
                         listState.scrollToItem(visibleMessages.lastIndex, scrollOffset = 100_000)
+                        androidx.compose.runtime.withFrameNanos { }
                     }
                 } finally {
-                    androidx.compose.runtime.withFrameNanos { }
                     suppressDatePillForProgrammaticScroll = false
                     initialChatScrollDone = true
                 }

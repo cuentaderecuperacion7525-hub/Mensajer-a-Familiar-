@@ -1433,5 +1433,8 @@ class ExampleUnitTest {
     assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, myUid))
     assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, otherUid))
     assertTrue(com.example.ui.viewmodel.canWriteMemberProfileDoc(restrictedClaimedByOther, familyWithSecondAdmin, "uid_owner"))
+    // Unloaded family (null) must block member profile writes until family membership is verified
+    assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(unclaimed, null, myUid))
+    assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedBySelf, null, myUid))
   }
 }
