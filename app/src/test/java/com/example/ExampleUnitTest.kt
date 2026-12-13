@@ -379,10 +379,10 @@ class ExampleUnitTest {
     assertTrue(EmojiMessageHelper.parseEmojiOnlyMessage("").isEmpty())
     assertTrue(EmojiMessageHelper.parseEmojiOnlyMessage("   ").isEmpty())
 
-    // Display sizing
-    assertEquals(64, EmojiMessageHelper.emojiDisplaySizeDp(1))
-    assertEquals(48, EmojiMessageHelper.emojiDisplaySizeDp(2))
-    assertEquals(40, EmojiMessageHelper.emojiDisplaySizeDp(3))
+    // Display sizing (Telegram standalone proportions)
+    assertEquals(96, EmojiMessageHelper.emojiDisplaySizeDp(1))
+    assertEquals(64, EmojiMessageHelper.emojiDisplaySizeDp(2))
+    assertEquals(48, EmojiMessageHelper.emojiDisplaySizeDp(3))
 
     // Telegram Animated Emoji codepoint & CDN URL formatting
     assertEquals("1f60e", EmojiMessageHelper.emojiToCodepointSequence("😎"))

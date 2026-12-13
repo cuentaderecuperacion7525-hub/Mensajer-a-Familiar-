@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.44
+- **Gestos y movimientos exactos estilo Telegram en el chat**: En Android 9 y superior ahora se priorizan las animaciones oficiales pre-renderizadas desde el motor de Telegram (WebP animado), conservando al 100% sus expresiones faciales, gestos, capas y suavidad sin que el motor estándar de Lottie recorte efectos ni caiga antes en otro estilo.
+- **Tamaño grande, efectos expansivos y repetición precisa al tocar**: Los emojis enviados solos ahora se muestran más grandes y expresivos (como en Telegram), sus efectos interactivos de corazones, chispas, llamas y confeti se expanden fuera del contorno sin recortarse, y cada toque reinicia la animación desde el primer fotograma con respuesta háptica.
+
 ## 2.9.43
 - **Selector completo de emojis estilo Telegram**: Se amplió el panel de emojis del chat con cientos de emojis organizados por categorías (`Recientes`, `Caras y personas`, `Animales y naturaleza`, `Comida y bebida`, `Actividades`, `Viajes y lugares`, `Objetos`, `Símbolos` y `Banderas`).
 - **Buscador, recientes y botón de borrar integrados**: Ahora puedes buscar cualquier emoji por nombre en español o inglés desde la barra `Buscar`, saltar entre categorías con los íconos superiores, mantener tus emojis recientes guardados y borrar emojis o texto con el botón de retroceso dentro del panel.

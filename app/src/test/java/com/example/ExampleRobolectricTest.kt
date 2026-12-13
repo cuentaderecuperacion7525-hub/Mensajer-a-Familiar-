@@ -1562,18 +1562,18 @@ class ExampleRobolectricTest {
     // 1, 2, 3 emojis render without message_bubble_* and with emoji_only_message_* + exact sizes
     composeTestRule.onNodeWithTag("emoji_only_message_e1").assertIsDisplayed()
     composeTestRule.onNodeWithTag("message_bubble_e1").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("emoji_only_glyph_e1_0", useUnmergedTree = true).assertWidthIsEqualTo(64.dp)
+    composeTestRule.onNodeWithTag("emoji_only_glyph_e1_0", useUnmergedTree = true).assertWidthIsEqualTo(96.dp)
     composeTestRule.onNodeWithTag("emoji_only_meta_e1", useUnmergedTree = true).assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("emoji_only_message_e2").assertIsDisplayed()
     composeTestRule.onNodeWithTag("message_bubble_e2").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("emoji_only_glyph_e2_0", useUnmergedTree = true).assertWidthIsEqualTo(48.dp)
-    composeTestRule.onNodeWithTag("emoji_only_glyph_e2_1", useUnmergedTree = true).assertWidthIsEqualTo(48.dp)
+    composeTestRule.onNodeWithTag("emoji_only_glyph_e2_0", useUnmergedTree = true).assertWidthIsEqualTo(64.dp)
+    composeTestRule.onNodeWithTag("emoji_only_glyph_e2_1", useUnmergedTree = true).assertWidthIsEqualTo(64.dp)
 
     composeTestRule.onNodeWithTag("emoji_only_message_e3").assertIsDisplayed()
     composeTestRule.onNodeWithTag("message_bubble_e3").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("emoji_only_glyph_e3_0", useUnmergedTree = true).assertWidthIsEqualTo(40.dp)
-    composeTestRule.onNodeWithTag("emoji_only_glyph_e3_2", useUnmergedTree = true).assertWidthIsEqualTo(40.dp)
+    composeTestRule.onNodeWithTag("emoji_only_glyph_e3_0", useUnmergedTree = true).assertWidthIsEqualTo(48.dp)
+    composeTestRule.onNodeWithTag("emoji_only_glyph_e3_2", useUnmergedTree = true).assertWidthIsEqualTo(48.dp)
 
     // Right alignment for mine vs left alignment for received
     val mineBounds = composeTestRule.onNodeWithTag("emoji_only_message_e1").getUnclippedBoundsInRoot()
@@ -6523,9 +6523,9 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(sdk = [36])
-  fun `telegram animated emoji loader prioritizes vector TGS Lottie over WebP and falls back cleanly on parse error`() = kotlinx.coroutines.test.runTest {
+  fun `telegram animated emoji loader prioritizes rlottie WebP on Android 9 plus and falls back cleanly from Lottie error`() = kotlinx.coroutines.test.runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v4").apply {
+    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v5").apply {
       deleteRecursively()
       mkdirs()
     }
@@ -6542,15 +6542,21 @@ class ExampleRobolectricTest {
     val lottieFile = java.io.File(cacheDir, "U+1F60E.json").apply { writeText(validLottie) }
     val webpFile = java.io.File(cacheDir, "U+1F60E.webp").apply { writeBytes(fakeWebp) }
 
-    // 1. Even on Android 16 (API 36 >= P), Lottie/TGS vector MUST take priority over cached WebP
+    // 1. On Android 16 (API 36 >= P), pre-rendered Telegram WebP takes priority for exact rlottie gestures & layers
     val firstResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, "😎")
     assertTrue(
-      "Vector TGS/Lottie should be prioritized over WebP on Android 9+",
-      firstResult is com.example.util.TelegramEmojiLoadResult.LottieReady
+      "Telegram Animated WebP should be prioritized over Lottie on Android 9+",
+      firstResult is com.example.util.TelegramEmojiLoadResult.WebpReady
     )
-    assertEquals(validLottie, (firstResult as com.example.util.TelegramEmojiLoadResult.LottieReady).json)
+    assertEquals(webpFile.absolutePath, (firstResult as com.example.util.TelegramEmojiLoadResult.WebpReady).file.absolutePath)
 
-    // 2. If runtime Lottie parsing fails, fallback marks key failed, deletes broken json, and serves WebP
+    // 2. When only Lottie is cached, loadAnimatedEmoji returns LottieReady, and parse failure cleans broken JSON + serves WebP
+    webpFile.delete()
+    val lottieResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, "😎")
+    assertTrue(lottieResult is com.example.util.TelegramEmojiLoadResult.LottieReady)
+    assertEquals(validLottie, (lottieResult as com.example.util.TelegramEmojiLoadResult.LottieReady).json)
+
+    webpFile.writeBytes(fakeWebp)
     val fallbackResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedWebpFallback(context, "😎")
     assertTrue(
       "Fallback should return WebpReady when WebP is available",
@@ -6558,10 +6564,6 @@ class ExampleRobolectricTest {
     )
     assertEquals(webpFile.absolutePath, (fallbackResult as com.example.util.TelegramEmojiLoadResult.WebpReady).file.absolutePath)
     assertFalse("Broken cached JSON should be removed after fallback", lottieFile.exists())
-
-    // 3. Subsequent load for that failed key uses WebP directly
-    val secondResult = com.example.util.TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, "😎")
-    assertTrue(secondResult is com.example.util.TelegramEmojiLoadResult.WebpReady)
 
     com.example.util.TelegramAnimatedEmojiLoader.clearSessionFailuresForTest()
     cacheDir.deleteRecursively()

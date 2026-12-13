@@ -92,13 +92,14 @@ object EmojiMessageHelper {
     }
 
     /**
-     * Display size in dp per emoji according to total count in an emoji-only message:
-     * 1 emoji = 64dp, 2 emojis = 48dp, 3 emojis = 40dp.
+     * Display size in dp per emoji according to total count in an emoji-only message,
+     * matching Telegram's expressive standalone emoji sizing:
+     * 1 emoji = 96dp, 2 emojis = 64dp, 3 emojis = 48dp.
      */
     fun emojiDisplaySizeDp(count: Int): Int = when (count) {
-        1 -> 64
-        2 -> 48
-        else -> 40
+        1 -> 96
+        2 -> 64
+        else -> 48
     }
 
     /**
@@ -218,10 +219,11 @@ object EmojiMessageHelper {
     }
 
     internal val INTERACTIVE_EFFECT_EMOJIS = setOf(
-        "❤", "💖", "💕", "💘", "💝", "😘", "😍", "🥰", "🤩",
-        "🎉", "🥳", "🎊", "🔥", "❤‍🔥", "✨", "⭐", "🌟", "⚡",
-        "😂", "🤣", "👏", "👍", "🙏", "💯", "💥", "🤯", "😱",
-        "💩", "🎃", "😢", "😭"
+        "❤", "💖", "💕", "💘", "💝", "🫶", "💋", "😘", "😍", "🥰", "🤩",
+        "🎉", "🥳", "🎊", "🎈", "🍾", "🥂", "🎇", "🎆", "🔥", "❤‍🔥",
+        "✨", "⭐", "🌟", "⚡", "💥", "😂", "🤣", "👏", "🙌", "👍", "🙏",
+        "💯", "🤯", "😱", "😡", "🤬", "💩", "🎃", "👻", "💀", "🤡",
+        "😢", "😭", "🥶", "🥵", "👑", "💎", "🚀", "🏆", "⚽", "🎯"
     )
 
     internal val REGISTRY_ENDPOINTS = listOf(
@@ -455,7 +457,7 @@ internal data class TelegramRegistryPaths(
  * Runs completely off the main thread (`Dispatchers.IO`).
  */
 object TelegramAnimatedEmojiLoader {
-    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v4"
+    private const val CACHE_DIR_NAME = "telegram_animated_emoji_v5"
     private const val EFFECTS_DIR_NAME = "telegram_emoji_effects"
     private const val REGISTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_UNZIPPED_LOTTIE_BYTES = 2 * 1024 * 1024 // 2 MB guard
@@ -510,7 +512,12 @@ object TelegramAnimatedEmojiLoader {
             val cachedLottieFile = File(cacheDir, "$safeKey.json")
             val lottieAllowed = !failedLottieKeys.contains(safeKey)
 
-            // 1. Prioritize pure vector TGS / Lottie JSON from disk cache across all Android versions
+            // 1. On Android 9+, prioritize cached Telegram rlottie-rendered Animated WebP for 100% exact artwork & gestures
+            if (supportsAnimatedWebp && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
+                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+            }
+
+            // Otherwise check cached vector TGS / Lottie JSON from disk
             if (lottieAllowed && cachedLottieFile.isFile && cachedLottieFile.length() >= 32L) {
                 val cachedJson = runCatching { cachedLottieFile.readText(Charsets.UTF_8) }.getOrNull()
                 if (cachedJson != null && isValidLottieJson(cachedJson)) {
@@ -526,10 +533,41 @@ object TelegramAnimatedEmojiLoader {
 
             var anyNetworkError = false
 
-            // 2. Direct TGS / Lottie JSON fetch (vector primary across all Android versions)
+            // 2. On Android 9+, fetch Telegram Animated WebP first (exact rlottie pre-render without lottie-android mask gaps)
+            if (supportsAnimatedWebp) {
+                for (url in buildDirectWebpCandidateUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                rememberWorkingPattern(url, isLottie = false, isTgs = false)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
+
+                ensureRegistryLoaded(cacheDir)
+                for (url in buildRegistryWebpUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                rememberWorkingPattern(url, isLottie = false, isTgs = false)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
+            }
+
+            // 3. Try Telegram vector TGS / Lottie JSON (primary on Android < 9, or when WebP wasn't listed)
             if (lottieAllowed) {
-                val directLottieUrls = buildDirectLottieCandidateUrls(emoji)
-                for (url in directLottieUrls) {
+                for (url in buildDirectLottieCandidateUrls(emoji)) {
                     when (val fetched = fetchBytes(url)) {
                         is FetchOutcome.Bytes -> {
                             val json = decodeLottieOrTgs(fetched.data)
@@ -544,12 +582,6 @@ object TelegramAnimatedEmojiLoader {
                     }
                 }
 
-                // If offline and we already have a cached WebP from before, use it immediately
-                if (anyNetworkError && supportsAnimatedWebp && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
-                    return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
-                }
-
-                // 3. Remote registry lookup for special emojis / flags / reactions (TGS / Lottie first)
                 ensureRegistryLoaded(cacheDir)
                 for (url in buildRegistryLottieUrls(emoji)) {
                     when (val fetched = fetchBytes(url)) {
@@ -564,8 +596,24 @@ object TelegramAnimatedEmojiLoader {
                         FetchOutcome.NetworkFailure -> anyNetworkError = true
                     }
                 }
+            }
 
-                // 4. Vector Lottie fallback via Google Animated Noto Emoji (600+ official Lottie emojis)
+            // 4. Last-resort fallback: Google Animated Noto Emoji (only when no Telegram asset exists)
+            if (supportsAnimatedWebp) {
+                for (url in buildNotoWebpCandidateUrls(emoji)) {
+                    when (val fetched = fetchBytes(url)) {
+                        is FetchOutcome.Bytes -> {
+                            if (isValidWebpHeader(fetched.data)) {
+                                writeAtomically(cachedWebpFile, fetched.data)
+                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
+                            }
+                        }
+                        FetchOutcome.NotFound -> Unit
+                        FetchOutcome.NetworkFailure -> anyNetworkError = true
+                    }
+                }
+            }
+            if (lottieAllowed) {
                 for (url in buildNotoLottieCandidateUrls(emoji)) {
                     when (val fetched = fetchBytes(url)) {
                         is FetchOutcome.Bytes -> {
@@ -579,31 +627,6 @@ object TelegramAnimatedEmojiLoader {
                         FetchOutcome.NetworkFailure -> anyNetworkError = true
                     }
                 }
-            }
-
-            // 5. Fallback to cached or remote Animated WebP when TGS/Lottie is unavailable or failed parse
-            if (supportsAnimatedWebp && cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
-                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
-            }
-            if (supportsAnimatedWebp) {
-                if (!lottieAllowed) {
-                    ensureRegistryLoaded(cacheDir)
-                }
-                for (url in buildWebpCandidateUrls(emoji)) {
-                    when (val fetched = fetchBytes(url)) {
-                        is FetchOutcome.Bytes -> {
-                            if (isValidWebpHeader(fetched.data)) {
-                                writeAtomically(cachedWebpFile, fetched.data)
-                                rememberWorkingPattern(url, isLottie = false, isTgs = false)
-                                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
-                            }
-                        }
-                        FetchOutcome.NotFound -> Unit
-                        FetchOutcome.NetworkFailure -> anyNetworkError = true
-                    }
-                }
-            } else if (cachedWebpFile.isFile && cachedWebpFile.length() >= 12L) {
-                return@withContext TelegramEmojiLoadResult.WebpReady(cachedWebpFile, effectJson = null)
             }
 
             if (anyNetworkError) {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -409,7 +410,7 @@ private fun AnimatedTelegramEmojiGlyph(
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
-    // Load Telegram animated emoji asset (vector TGS / Lottie JSON first, Animated WebP fallback) off main thread
+    // Load Telegram animated emoji asset (Telegram rlottie-rendered Animated WebP primary on Android 9+, TGS/Lottie fallback) off main thread
     LaunchedEffect(messageId, emoji) {
         val fetched = if (customLoader != null) {
             customLoader(context, emoji)
@@ -429,6 +430,16 @@ private fun AnimatedTelegramEmojiGlyph(
             }
         } else {
             decodedWebpDrawable = null
+        }
+    }
+
+    // Re-decode fresh AnimatedImageDrawable from disk cache on tap replay so Frame-0 playback is guaranteed on every OEM
+    LaunchedEffect(loadResult, replayTrigger, reduceMotion) {
+        if (replayTrigger <= 0 || reduceMotion || !supportsAnimatedImageDrawable) return@LaunchedEffect
+        val webpReady = loadResult as? TelegramEmojiLoadResult.WebpReady ?: return@LaunchedEffect
+        val fresh = decodeAnimatedWebp(webpReady.file)
+        if (fresh != null) {
+            decodedWebpDrawable = fresh
         }
     }
 
@@ -663,9 +674,9 @@ private fun AnimatedTelegramEmojiGlyph(
     }
 
     val nativeFontSp = when {
-        sizeDp >= 64.dp -> 50.sp
-        sizeDp >= 48.dp -> 38.sp
-        else -> 31.sp
+        sizeDp >= 90.dp -> 76.sp
+        sizeDp >= 60.dp -> 50.sp
+        else -> 38.sp
     }
 
     val currentResult = loadResult
@@ -836,7 +847,7 @@ private fun AnimatedTelegramEmojiGlyph(
             TelegramParticleBurstOverlay(
                 emoji = emoji,
                 progress = burstProgress.value,
-                modifier = Modifier.matchParentSize()
+                modifier = Modifier.requiredSize(sizeDp * 2.1f)
             )
         }
     }
@@ -1085,7 +1096,7 @@ private fun TelegramEffectLottieOverlay(
             composition = effectComposition,
             progress = { effectAnimatable.progress },
             safeMode = true,
-            modifier = Modifier.size(sizeDp * 1.25f)
+            modifier = Modifier.requiredSize(sizeDp * 2.1f)
         )
     }
 }
@@ -1245,9 +1256,9 @@ private fun TelegramLottieEmojiPlayer(
             }
         } else {
             val fallbackSp = when {
-                sizeDp >= 64.dp -> 50.sp
-                sizeDp >= 48.dp -> 38.sp
-                else -> 31.sp
+                sizeDp >= 90.dp -> 76.sp
+                sizeDp >= 60.dp -> 50.sp
+                else -> 38.sp
             }
             Text(
                 text = emoji,
