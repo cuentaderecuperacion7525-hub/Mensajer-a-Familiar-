@@ -423,19 +423,20 @@ private fun AnimatedTelegramEmojiGlyph(
         } else {
             TelegramAnimatedEmojiLoader.loadAnimatedEmoji(context, emoji)
         }
-        loadResult = fetched
 
         if (fetched is TelegramEmojiLoadResult.WebpReady && !reduceMotion && supportsAnimatedImageDrawable) {
             val drawable = decodeAnimatedWebp(fetched.file)
             if (drawable != null) {
                 decodedWebpDrawable = drawable
+                loadResult = fetched
             } else {
                 runCatching { fetched.file.delete() }
-                loadResult = TelegramEmojiLoadResult.NetworkError
                 decodedWebpDrawable = null
+                loadResult = TelegramEmojiLoadResult.NetworkError
             }
         } else {
             decodedWebpDrawable = null
+            loadResult = fetched
         }
     }
 
@@ -507,8 +508,8 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Trigger Telegram squash-and-stretch + expressive one-shot fallback + particle burst on send/receive/tap
-    LaunchedEffect(loadResult, decodedWebpDrawable, reduceMotion, replayTrigger) {
+    // Trigger Telegram squash-and-stretch + expressive one-shot fallback + thematic burst on send/receive/tap
+    LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
         if (reduceMotion) {
             scaleXAnim.snapTo(1f)
             scaleYAnim.snapTo(1f)
@@ -533,7 +534,14 @@ private fun AnimatedTelegramEmojiGlyph(
         if (usesFallbackGlyph) {
             TelegramAnimatedEmojiSession.markPlayed(messageId)
         }
-        val showParticles = (isTapReplay || EmojiMessageHelper.hasInteractiveEffect(emoji)) &&
+        val hasRealLottieEffect = when (current) {
+            is TelegramEmojiLoadResult.LottieReady -> !(asyncEffectJson ?: current.effectJson).isNullOrBlank()
+            is TelegramEmojiLoadResult.WebpReady -> !(asyncEffectJson ?: current.effectJson).isNullOrBlank()
+            else -> !asyncEffectJson.isNullOrBlank()
+        }
+        val showParticles = !hasRealLottieEffect &&
+            particleKindForEmoji(emoji) != null &&
+            (isTapReplay || EmojiMessageHelper.hasInteractiveEffect(emoji)) &&
             current != TelegramEmojiLoadResult.NetworkError
 
         coroutineScope {
@@ -675,17 +683,22 @@ private fun AnimatedTelegramEmojiGlyph(
                 }
             }
 
-            // Particle burst overlay (hearts, confetti, embers, sparkles)
+            // Particle burst overlay (hearts, confetti, embers, sparkles) - always clears in finally even if cancelled
             if (showParticles) {
                 launch {
                     burstActive = true
-                    burstProgress.snapTo(0f)
-                    burstProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 720, easing = LinearEasing)
-                    )
-                    burstActive = false
+                    try {
+                        burstProgress.snapTo(0f)
+                        burstProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 720, easing = LinearEasing)
+                        )
+                    } finally {
+                        burstActive = false
+                    }
                 }
+            } else {
+                burstActive = false
             }
         }
     }
@@ -1312,18 +1325,17 @@ private enum class TelegramParticleKind {
     HEARTS,
     CONFETTI,
     EMBERS,
-    SPARKLES,
-    CELEBRATION
+    SPARKLES
 }
 
-private fun particleKindForEmoji(emoji: String): TelegramParticleKind {
+private fun particleKindForEmoji(emoji: String): TelegramParticleKind? {
     val clean = EmojiMessageHelper.stripVariationSelectors(emoji)
     return when {
-        clean in setOf("❤", "💖", "💕", "💘", "💝", "😘", "😍", "🥰") -> TelegramParticleKind.HEARTS
-        clean in setOf("🎉", "🥳", "🎊") -> TelegramParticleKind.CONFETTI
-        clean in setOf("🔥", "❤‍🔥") -> TelegramParticleKind.EMBERS
-        clean in setOf("✨", "⭐", "🌟", "⚡", "🤩") -> TelegramParticleKind.SPARKLES
-        else -> TelegramParticleKind.CELEBRATION
+        clean in setOf("❤", "💖", "💕", "💘", "💝", "🫶", "💋", "😘", "😍", "🥰") -> TelegramParticleKind.HEARTS
+        clean in setOf("🎉", "🥳", "🎊", "🎈", "🍾", "🥂", "🎇", "🎆") -> TelegramParticleKind.CONFETTI
+        clean in setOf("🔥", "❤‍🔥", "🌶") -> TelegramParticleKind.EMBERS
+        clean in setOf("✨", "⭐", "🌟", "⚡", "🤩", "💯") -> TelegramParticleKind.SPARKLES
+        else -> null
     }
 }
 
@@ -1333,7 +1345,7 @@ private fun TelegramParticleBurstOverlay(
     progress: Float,
     modifier: Modifier = Modifier
 ) {
-    val kind = remember(emoji) { particleKindForEmoji(emoji) }
+    val kind = remember(emoji) { particleKindForEmoji(emoji) } ?: return
     Canvas(modifier = modifier) {
         val t = FastOutSlowInEasing.transform(progress.coerceIn(0f, 1f))
         val alpha = (1f - progress).coerceIn(0f, 1f)
@@ -1341,17 +1353,18 @@ private fun TelegramParticleBurstOverlay(
 
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val baseRadius = size.minDimension * 0.68f
+        val emojiSpan = size.minDimension / 2.1f
+        val baseRadius = emojiSpan * 0.68f
 
         when (kind) {
             TelegramParticleKind.HEARTS -> {
                 val colors = listOf(Color(0xFFFF3B5C), Color(0xFFFF6B8B), Color(0xFFFF92B2))
                 for (i in 0 until 8) {
                     val angle = (-150.0 + i * (120.0 / 7.0)) * PI / 180.0
-                    val dist = baseRadius * (0.35f + t * 0.95f)
+                    val dist = baseRadius * (0.35f + t * 0.90f)
                     val px = cx + (cos(angle) * dist * 0.85f).toFloat()
                     val py = cy + (sin(angle) * dist).toFloat() - t * baseRadius * 0.35f
-                    val heartSize = (size.minDimension * 0.14f) * (1f - progress * 0.35f)
+                    val heartSize = (emojiSpan * 0.14f) * (1f - progress * 0.35f)
                     drawMiniHeart(
                         center = Offset(px, py),
                         heartSize = heartSize,
@@ -1370,11 +1383,11 @@ private fun TelegramParticleBurstOverlay(
                 )
                 for (i in 0 until 12) {
                     val angle = (i * 30.0 + 15.0) * PI / 180.0
-                    val dist = baseRadius * (0.28f + t * 1.15f)
+                    val dist = baseRadius * (0.28f + t * 1.05f)
                     val px = cx + (cos(angle) * dist).toFloat()
                     val py = cy + (sin(angle) * dist).toFloat() + (progress * progress * baseRadius * 0.32f)
-                    val ribbonW = size.minDimension * 0.10f
-                    val ribbonH = size.minDimension * 0.055f
+                    val ribbonW = emojiSpan * 0.10f
+                    val ribbonH = emojiSpan * 0.055f
                     rotate(degrees = i * 36f + progress * 180f, pivot = Offset(px, py)) {
                         drawRect(
                             color = colors[i % colors.size].copy(alpha = alpha),
@@ -1390,9 +1403,9 @@ private fun TelegramParticleBurstOverlay(
                 for (i in 0 until 10) {
                     val spread = ((i - 4.5f) / 4.5f)
                     val px = cx + spread * baseRadius * (0.45f + t * 0.45f) +
-                        sin(progress * 6f + i) * (size.minDimension * 0.05f)
+                        sin(progress * 6f + i) * (emojiSpan * 0.05f)
                     val py = cy - t * baseRadius * (0.65f + (i % 3) * 0.25f)
-                    val radius = (size.minDimension * 0.065f) * (1f - progress * 0.5f)
+                    val radius = (emojiSpan * 0.05f) * (1f - progress * 0.5f)
                     drawCircle(
                         color = colors[i % colors.size].copy(alpha = alpha),
                         radius = radius,
@@ -1405,29 +1418,14 @@ private fun TelegramParticleBurstOverlay(
                 val colors = listOf(Color(0xFFFFD166), Color(0xFFFFF3B0), Color(0xFF72EFDD))
                 for (i in 0 until 8) {
                     val angle = (i * 45.0) * PI / 180.0
-                    val dist = baseRadius * (0.38f + t * 0.92f)
+                    val dist = baseRadius * (0.38f + t * 0.88f)
                     val px = cx + (cos(angle) * dist).toFloat()
                     val py = cy + (sin(angle) * dist).toFloat()
-                    val starSize = (size.minDimension * 0.13f) * (1f - progress * 0.25f)
+                    val starSize = (emojiSpan * 0.12f) * (1f - progress * 0.25f)
                     drawFourPointSparkle(
                         center = Offset(px, py),
                         radius = starSize,
                         color = colors[i % colors.size].copy(alpha = alpha)
-                    )
-                }
-            }
-
-            TelegramParticleKind.CELEBRATION -> {
-                val colors = listOf(Color(0xFF3A86FF), Color(0xFFFFBE0B), Color(0xFF06D6A0), Color(0xFFFF6B6B))
-                for (i in 0 until 8) {
-                    val angle = (i * 45.0 + 22.5) * PI / 180.0
-                    val dist = baseRadius * (0.35f + t * 0.90f)
-                    val px = cx + (cos(angle) * dist).toFloat()
-                    val py = cy + (sin(angle) * dist).toFloat()
-                    drawCircle(
-                        color = colors[i % colors.size].copy(alpha = alpha),
-                        radius = (size.minDimension * 0.06f) * (1f - progress * 0.35f),
-                        center = Offset(px, py)
                     )
                 }
             }

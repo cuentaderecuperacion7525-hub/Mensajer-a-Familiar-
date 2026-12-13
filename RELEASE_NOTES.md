@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.46
+- **Sin círculos ni frames congelados al terminar la animación**: Se corrigió un problema donde la recarga del archivo animado cancelaba a mitad de vuelo el efecto de partículas, dejando círculos de colores congelados alrededor del emoji y la animación deformada.
+- **Efectos limpios y fieles a Telegram**: Ahora la decodificación termina antes de disparar la reproducción y las explosiones de partículas siempre se limpian al terminar o interrumpirse, mostrando únicamente destellos temáticos (corazones, confeti, chispas y llamas) sin puntos genéricos sobre emojis de caras o gestos.
+
 ## 2.9.45
 - **Movimiento inmediato al enviar y recibir emojis**: Se corrigió la reproducción automática inicial para que las animaciones de Telegram comiencen a moverse al instante al enviarse o recibirse (sin esperar a tocar el emoji ni perder el arranque durante el acomodo en pantalla).
 - **Carga real del catálogo completo de Telegram y precarga inteligente**: Se corrigió la lectura del catálogo oficial de más de 1,100 emojis animados de Telegram (WebP y Lottie) con enlaces directos sin archivos vacíos ni tiempos de espera cortos, y se agregó precarga automática desde que tocas un emoji en el selector para que al enviarlo ya esté listo al momento.
