@@ -1941,7 +1941,7 @@ fun AdminDiagnosticsScreen(
                         )
                         Text(
                             text = if (isCustomTurnSaved) {
-                                "TURN propio activo en este dispositivo"
+                                "TURN propio activo y sincronizado con tu familia"
                             } else {
                                 "Usando OpenRelay público gratuito (puede saturarse en llamadas largas)"
                             },

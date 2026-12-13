@@ -194,6 +194,9 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
                 "masterPin" to masterPinStored,
                 "switchPin" to switchPinStored,
                 "updateRepoSlug" to "",
+                "turnUrl" to "",
+                "turnUsername" to "",
+                "turnCredential" to "",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )

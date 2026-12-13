@@ -1482,4 +1482,51 @@ class ExampleUnitTest {
     val merged = com.example.util.RecentEmojiStore.mergeRecent(listOf("😂", "❤️", "🎉"), "🎉")
     assertEquals(listOf("🎉", "😂", "❤️"), merged)
   }
+
+  @Test
+  fun `webrtc openrelay turn builder prioritizes port 80 and tcp 443 while preserving custom turn servers`() {
+    val openRelayUris = com.example.calls.WebRtcCallManager.buildTurnServerUris(
+      com.example.data.local.PreferencesManager.DEFAULT_TURN_URL
+    )
+    assertTrue(openRelayUris.contains("turn:openrelay.metered.ca:80"))
+    assertTrue(openRelayUris.contains("turn:openrelay.metered.ca:80?transport=tcp"))
+    assertTrue(openRelayUris.contains("turn:openrelay.metered.ca:443?transport=tcp"))
+    assertTrue(openRelayUris.contains("turns:openrelay.metered.ca:443?transport=tcp"))
+    assertEquals("turn:openrelay.metered.ca:80", openRelayUris.first())
+
+    val customUris = com.example.calls.WebRtcCallManager.buildTurnServerUris(
+      "global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp"
+    )
+    assertEquals(
+      listOf("turn:global.relay.metered.ca:80", "turns:global.relay.metered.ca:443?transport=tcp"),
+      customUris
+    )
+  }
+
+  @Test
+  fun `resolveCallTargetMemberIds isolates virtual direct chats instead of ringing entire family`() {
+    val papa = FamilyMemberEntity("m_papa", "Papá", "Papá", true, "#1A73E8", "👨🏽")
+    val mama = FamilyMemberEntity("m_mama", "Mamá", "Mamá", false, "#6B4FD8", "👩🏽")
+    val hijo1 = FamilyMemberEntity("m_hijo1", "Cristopher", "Hijo", false, "#C94521", "🧑🏽")
+    val hijo2 = FamilyMemberEntity("m_hijo2", "Mateo", "Hijo", false, "#0E7C66", "👦🏽")
+    val all = listOf(papa, mama, hijo1, hijo2)
+
+    val targets = com.example.ui.viewmodel.FamilyViewModel.resolveCallTargetMemberIds(
+      chatId = "virtual_direct_m_mama",
+      meId = "m_hijo1",
+      chat = null,
+      allMembers = all
+    )
+    assertEquals(listOf("m_mama"), targets)
+
+    val familyCloudTurn = com.example.data.model.FamilySpace(
+      id = "fam_1",
+      turnUrl = "turn:global.relay.metered.ca:80",
+      turnUsername = "u_fam",
+      turnCredential = "p_fam"
+    )
+    assertEquals("turn:global.relay.metered.ca:80", familyCloudTurn.turnUrl)
+    assertEquals("u_fam", familyCloudTurn.turnUsername)
+    assertEquals("p_fam", familyCloudTurn.turnCredential)
+  }
 }

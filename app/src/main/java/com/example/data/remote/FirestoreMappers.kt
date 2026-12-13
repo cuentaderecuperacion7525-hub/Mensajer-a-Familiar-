@@ -38,7 +38,10 @@ internal object FirestoreMappers {
             adminUids = adminUids,
             masterPin = doc.getString("masterPin") ?: "7525",
             switchPin = doc.getString("switchPin") ?: "2580",
-            updateRepoSlug = doc.getString("updateRepoSlug") ?: ""
+            updateRepoSlug = doc.getString("updateRepoSlug") ?: "",
+            turnUrl = doc.getString("turnUrl") ?: "",
+            turnUsername = doc.getString("turnUsername") ?: "",
+            turnCredential = doc.getString("turnCredential") ?: ""
         )
     }
 

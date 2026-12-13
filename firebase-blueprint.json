@@ -28,6 +28,9 @@
         "masterPin": { "type": "string", "description": "4-digit password protecting Admin profile." },
         "switchPin": { "type": "string", "description": "4-digit key to unlock Switch profile action." },
         "updateRepoSlug": { "type": "string", "description": "Optional GitHub owner/repo slug for app updates." },
+        "turnUrl": { "type": "string", "description": "Optional family-wide WebRTC TURN/TURNS relay URL(s)." },
+        "turnUsername": { "type": "string", "description": "Optional family-wide TURN username." },
+        "turnCredential": { "type": "string", "description": "Optional family-wide TURN credential/password." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },

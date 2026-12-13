@@ -847,14 +847,25 @@ class FamilyViewModel(
     val fcmToken: StateFlow<String?> = prefs.fcmTokenFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val turnUrl: StateFlow<String> = prefs.turnUrlFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_URL)
+    val turnUrl: StateFlow<String> = combine(activeFamily, prefs.turnUrlFlow) { fam, localUrl ->
+        fam?.turnUrl?.takeIf { it.isNotBlank() } ?: localUrl
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_URL)
 
-    val turnUsername: StateFlow<String> = prefs.turnUsernameFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_USERNAME)
+    val turnUsername: StateFlow<String> = combine(activeFamily, prefs.turnUsernameFlow) { fam, localUser ->
+        if (fam != null && fam.turnUrl.isNotBlank()) {
+            fam.turnUsername.ifBlank { PreferencesManager.DEFAULT_TURN_USERNAME }
+        } else {
+            localUser
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_USERNAME)
 
-    val turnCredential: StateFlow<String> = prefs.turnCredentialFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_CREDENTIAL)
+    val turnCredential: StateFlow<String> = combine(activeFamily, prefs.turnCredentialFlow) { fam, localCred ->
+        if (fam != null && fam.turnUrl.isNotBlank()) {
+            fam.turnCredential.ifBlank { PreferencesManager.DEFAULT_TURN_CREDENTIAL }
+        } else {
+            localCred
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesManager.DEFAULT_TURN_CREDENTIAL)
 
     private val _pendingNotificationChatId = MutableStateFlow<String?>(null)
     val pendingNotificationChatId: StateFlow<String?> = _pendingNotificationChatId.asStateFlow()
@@ -5096,16 +5107,35 @@ class FamilyViewModel(
             showMessage(validation.errorMessage ?: "Configuración TURN inválida")
             return
         }
-        val cleanUser = username.trim()
-        val cleanCred = credential.trim()
+        val cleanUser = username.trim().ifBlank { PreferencesManager.DEFAULT_TURN_USERNAME }
+        val cleanCred = credential.trim().ifBlank { PreferencesManager.DEFAULT_TURN_CREDENTIAL }
+        val famId = _activeFamilyId.value
+        val canSyncCloud = famId != null && isCallerAuthorizedAdmin(activeFamily.value)
         viewModelScope.launch {
             prefs.saveTurnConfig(validation.normalizedUrl, cleanUser, cleanCred)
             webRtcCallManager.setCustomTurnConfig(validation.normalizedUrl, cleanUser, cleanCred)
+            val cloudSynced = if (canSyncCloud && famId != null) {
+                cloudRepo.updateFamilySettings(
+                    famId,
+                    mapOf(
+                        "turnUrl" to validation.normalizedUrl,
+                        "turnUsername" to cleanUser,
+                        "turnCredential" to cleanCred
+                    )
+                ).isSuccess
+            } else {
+                false
+            }
             showMessage(
-                if (validation.isCustomServer) {
-                    "Servidor TURN propio guardado para llamadas 4G/5G"
-                } else {
-                    "Servidor TURN OpenRelay restaurado"
+                when {
+                    validation.isCustomServer && cloudSynced ->
+                        "Servidor TURN propio guardado y sincronizado con toda tu familia"
+                    validation.isCustomServer ->
+                        "Servidor TURN propio guardado para llamadas 4G/5G"
+                    cloudSynced ->
+                        "Servidor TURN OpenRelay restaurado para toda tu familia"
+                    else ->
+                        "Servidor TURN OpenRelay restaurado"
                 }
             )
         }
@@ -5208,7 +5238,8 @@ class FamilyViewModel(
         famId: String,
         callId: String,
         meId: String,
-        iceScope: CoroutineScope? = callIceScope
+        iceScope: CoroutineScope? = callIceScope,
+        callMemberUids: List<String> = currentMemberUids()
     ) {
         (iceScope ?: return).launch {
             cloudRepo.addCallIceCandidate(
@@ -5223,7 +5254,7 @@ class FamilyViewModel(
                     createdAtMs = System.currentTimeMillis(),
                     authorUid = currentUserId
                 ),
-                memberUids = currentMemberUids(),
+                memberUids = (callMemberUids + listOf(currentUserId)).distinct(),
                 callerUid = currentUserId
             )
         }
@@ -5239,10 +5270,14 @@ class FamilyViewModel(
         val famId = _activeFamilyId.value ?: return
         val meId = _activeMemberId.value ?: return
         val chat = rawChats.value.find { it.id == chatId }
-        val participants = chat?.let { JsonHelpers.decodeStringList(it.participantIdsJson) } ?: emptyList()
-        val targets = participants.filterNot { it == meId }.ifEmpty {
-            members.value.map { it.id }.filterNot { it == meId }
-        }
+        val isVirtualDirect = chat == null && chatId.startsWith("virtual_direct_")
+        val isDirectCall = chat?.type == ChatType.DIRECT || isVirtualDirect
+        val targets = resolveCallTargetMemberIds(
+            chatId = chatId,
+            meId = meId,
+            chat = chat,
+            allMembers = members.value
+        )
         val meMember = members.value.find { it.id == meId }
         if (meMember != null && MemberVisibilityHelper.isMemberRestricted(meMember)) {
             val allowedId = meMember.restrictedToMemberId.trim()
@@ -5251,11 +5286,11 @@ class FamilyViewModel(
                 return
             }
         }
-        if (chat?.type == ChatType.DIRECT && targets.any { blockedMemberIds.value.contains(it) }) {
+        if (isDirectCall && targets.any { blockedMemberIds.value.contains(it) }) {
             showMessage("Desbloquea este contacto para poder llamarlo")
             return
         }
-        val otherPhone = if (chat?.type == ChatType.DIRECT) {
+        val otherPhone = if (isDirectCall) {
             members.value.find { it.id == targets.firstOrNull() }?.phoneNumber ?: ""
         } else ""
 
@@ -5265,9 +5300,18 @@ class FamilyViewModel(
             showMessage("Este contacto no está disponible para llamadas")
             return
         }
+        val famMemberUids = activeFamily.value?.memberUids.orEmpty()
+        val targetLinkedUids = targetMembers.mapNotNull { m ->
+            m.linkedAuthUid.takeIf { uid -> uid.isNotBlank() && (famMemberUids.isEmpty() || uid in famMemberUids) }
+        }
+        val callMemberUids = (currentMemberUids() + listOf(currentUserId) + targetLinkedUids).distinct()
         val scopedParticipantUids = if (
             targetMembers.size == resolvedTargets.size &&
-            targetMembers.all { it.linkedAuthUid.isNotBlank() }
+            targetMembers.all {
+                it.linkedAuthUid.isNotBlank() &&
+                    it.activeDeviceId.isNotBlank() &&
+                    (famMemberUids.isEmpty() || it.linkedAuthUid in famMemberUids)
+            }
         ) {
             (listOf(currentUserId) + targetMembers.map { it.linkedAuthUid }).distinct()
         } else {
@@ -5297,11 +5341,7 @@ class FamilyViewModel(
         val isGroupCall = chat?.type == ChatType.GROUP
         val resolvedPhotoData = when {
             isGroupCall -> ""
-            chat?.type == ChatType.DIRECT -> targetMembers.firstOrNull()?.avatarPhotoData.orEmpty()
-            chat == null && chatId.startsWith("virtual_direct_") -> {
-                val partnerId = chatId.removePrefix("virtual_direct_")
-                members.value.find { it.id == partnerId }?.avatarPhotoData.orEmpty()
-            }
+            isDirectCall -> targetMembers.firstOrNull()?.avatarPhotoData.orEmpty()
             else -> chatPreviews.value.find { it.chat.id == chatId }?.displayPhotoData.orEmpty()
         }
         webRtcCallManager.ensureFactoryReady()
@@ -5328,7 +5368,7 @@ class FamilyViewModel(
 
         val activeIceScope = resetCallIceScope()
         viewModelScope.launch {
-            val createRes = cloudRepo.createCall(famId, record, currentMemberUids(), currentUserId)
+            val createRes = cloudRepo.createCall(famId, record, callMemberUids, currentUserId)
             if (createRes.isFailure) {
                 cancelCallIceScope()
                 voiceAudio.stopRingtone()
@@ -5365,7 +5405,7 @@ class FamilyViewModel(
                                 createdAtMs = System.currentTimeMillis(),
                                 authorUid = currentUserId
                             ),
-                            memberUids = currentMemberUids(),
+                            memberUids = callMemberUids,
                             callerUid = currentUserId
                         )
                     }
@@ -5384,6 +5424,15 @@ class FamilyViewModel(
         FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
         FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
         val caller = members.value.find { it.id == call.callerId }
+        val callMemberUids = (
+            currentMemberUids() +
+                listOfNotNull(
+                    currentUserId.takeIf { it.isNotBlank() },
+                    call.authorUid.takeIf { it.isNotBlank() },
+                    caller?.linkedAuthUid?.takeIf { it.isNotBlank() }
+                ) +
+                call.participantUids.filter { it.isNotBlank() }
+            ).distinct()
         val canUseCamera = call.callType == CallType.VIDEO && hasCameraPermission()
         webRtcCallManager.ensureFactoryReady()
         callMonitorJob?.cancel()
@@ -5461,13 +5510,13 @@ class FamilyViewModel(
                                         createdAtMs = System.currentTimeMillis(),
                                         authorUid = currentUserId
                                     ),
-                                    memberUids = currentMemberUids(),
+                                    memberUids = callMemberUids,
                                     callerUid = currentUserId
                                 )
                             }
                         },
                         onIceRestartRequested = {
-                            sendCalleeIceRestartRequest(famId, call.id, meId, activeIceScope)
+                            sendCalleeIceRestartRequest(famId, call.id, meId, activeIceScope, callMemberUids)
                         },
                         onIceConnected = { markCallMediaConnected(call.id) },
                         onCallError = { errMsg -> handleCallSetupError(famId, call.id, errMsg) }
@@ -5635,7 +5684,7 @@ class FamilyViewModel(
 
             // Observe remote state transitions & SDP offer/answer
             val watcher = launch {
-                calls.collect { list ->
+                rawCalls.collect { list ->
                     val remote = list.find { it.id == callId } ?: return@collect
                     if (_activeCall.value == null) return@collect
                     if (!isOutgoing && !remote.offerSdp.isNullOrBlank()) {
@@ -6825,6 +6874,25 @@ class FamilyViewModel(
                 if (msg.timestamp < cutoffMs) return false
             }
             return true
+        }
+
+        fun resolveCallTargetMemberIds(
+            chatId: String,
+            meId: String,
+            chat: ChatThreadEntity?,
+            allMembers: List<FamilyMemberEntity>
+        ): List<String> {
+            val participants = when {
+                chat != null -> JsonHelpers.decodeStringList(chat.participantIdsJson)
+                chatId.startsWith("virtual_direct_") -> {
+                    val partnerId = chatId.removePrefix("virtual_direct_").trim()
+                    if (partnerId.isNotBlank()) listOf(meId, partnerId) else emptyList()
+                }
+                else -> emptyList()
+            }
+            return participants.filterNot { it == meId }.ifEmpty {
+                allMembers.map { it.id }.filterNot { it == meId }
+            }
         }
 
         fun isNonRetryableFirestoreCode(

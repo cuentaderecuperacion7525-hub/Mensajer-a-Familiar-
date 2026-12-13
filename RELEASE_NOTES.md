@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.48
+- **Llamadas y videollamadas entre todos los familiares**: Se corrigieron bloqueos de señalización y resolución de destinatarios para que cualquier integrante pueda llamar a otro o al administrador en voz y video, priorizando puertos compatibles con redes móviles (80 UDP/TCP y 443 TCP/TLS) en OpenRelay y sincronizando automáticamente en la nube el servidor TURN de la familia.
+- **Sin cuadro negro al conectar videollamadas**: Ahora el avatar y el nombre del familiar permanecen visibles mientras termina de enlazar el video real, evitando pantallas negras intermedias.
+- **Controles de videollamada alineados**: Se ajustó la barra inferior para que los botones `Girar` y `Colgar` nunca se encimen ni corten texto en pantallas compactas.
+
 ## 2.9.47
 - **Animación al subir por conversaciones antiguas**: Ahora cada emoji enviado anteriormente vuelve a reproducir su animación una sola vez cada vez que entra de nuevo en pantalla al desplazarte por el historial del chat, quedando en reposo mientras sigues viéndolo fijo.
 - **Desplazamiento suave**: Los emojis antiguos aparecen en su tamaño completo sin encogerse al entrar por el borde superior y se mantienen guardados en caché para reproducirse al instante sin usar datos de nuevo.

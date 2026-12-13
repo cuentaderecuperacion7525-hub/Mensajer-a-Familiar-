@@ -103,6 +103,9 @@ class WebRtcCallManager(
     private val _hasRemoteVideo = MutableStateFlow(false)
     val hasRemoteVideo: StateFlow<Boolean> = _hasRemoteVideo.asStateFlow()
 
+    private val _hasRemoteVideoFrame = MutableStateFlow(false)
+    val hasRemoteVideoFrame: StateFlow<Boolean> = _hasRemoteVideoFrame.asStateFlow()
+
     private val _iceStateText = MutableStateFlow("Conectando red...")
     val iceStateText: StateFlow<String> = _iceStateText.asStateFlow()
 
@@ -136,6 +139,27 @@ class WebRtcCallManager(
 
         fun isIceRestartRequestSignal(sdpMid: String, candidate: String): Boolean =
             sdpMid == ICE_RESTART_SIGNAL_MID && candidate.startsWith(ICE_RESTART_SIGNAL_CMD)
+
+        /**
+         * Builds the ordered TURN/TURNS server URI list.
+         * When using the default public OpenRelay service, includes port 80 (UDP/TCP)
+         * and port 443 TCP/TLS upfront because many mobile carriers block UDP on port 443.
+         */
+        fun buildTurnServerUris(customTurnUrl: String): List<String> {
+            val parsed = TurnServerHelper.normalizeTurnUrls(customTurnUrl)
+            val isOpenRelay = parsed.isEmpty() ||
+                parsed.all { it.contains("openrelay.metered.ca", ignoreCase = true) }
+            if (!isOpenRelay) return parsed
+            return buildList {
+                add("turn:openrelay.metered.ca:80")
+                add("turn:openrelay.metered.ca:80?transport=tcp")
+                add("turn:openrelay.metered.ca:443?transport=tcp")
+                add("turns:openrelay.metered.ca:443?transport=tcp")
+                parsed.forEach { uri ->
+                    if (uri !in this) add(uri)
+                }
+            }
+        }
 
         private val STUN_SERVERS = listOf(
             "stun:stun.l.google.com:19302",
@@ -327,7 +351,18 @@ class WebRtcCallManager(
     private fun initRenderer(renderer: SurfaceViewRenderer, egl: EglBase, isLocal: Boolean) {
         if (!initializedRenderers.contains(renderer)) {
             try {
-                renderer.init(egl.eglBaseContext, null)
+                val events = if (!isLocal) {
+                    object : RendererCommon.RendererEvents {
+                        override fun onFirstFrameRendered() {
+                            _hasRemoteVideoFrame.value = true
+                        }
+
+                        override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {}
+                    }
+                } else {
+                    null
+                }
+                renderer.init(egl.eglBaseContext, events)
                 renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
                 renderer.setEnableHardwareScaler(true)
                 if (isLocal) {
@@ -470,6 +505,7 @@ class WebRtcCallManager(
     }
 
     private fun scheduleIceRestartIfNeeded(immediate: Boolean) {
+        if (!remoteDescriptionSet) return
         if (iceRestartCount >= MAX_ICE_RESTARTS) return
         val now = System.currentTimeMillis()
         if (now - lastIceRestartAtMs < ICE_RESTART_COOLDOWN_MS) return
@@ -477,6 +513,7 @@ class WebRtcCallManager(
         cancelPendingDisconnectRecovery()
         val runnable = Runnable {
             val pc = peerConnection ?: return@Runnable
+            if (!remoteDescriptionSet) return@Runnable
             val state = pc.iceConnectionState()
             if (state != PeerConnection.IceConnectionState.DISCONNECTED &&
                 state != PeerConnection.IceConnectionState.FAILED
@@ -485,6 +522,7 @@ class WebRtcCallManager(
             }
             if (iceRestartCount >= MAX_ICE_RESTARTS) return@Runnable
             if (isCallerRole) {
+                if (pc.signalingState() != PeerConnection.SignalingState.STABLE) return@Runnable
                 executeCallerIceRestart(pc)
             } else {
                 iceRestartCount++
@@ -494,17 +532,15 @@ class WebRtcCallManager(
             }
         }
         pendingDisconnectRestartRunnable = runnable
-        if (immediate) {
-            mainHandler.post(runnable)
-        } else {
-            mainHandler.postDelayed(runnable, DISCONNECT_RECOVERY_DELAY_MS)
-        }
+        val delayMs = if (immediate) 1_500L else DISCONNECT_RECOVERY_DELAY_MS
+        mainHandler.postDelayed(runnable, delayMs)
     }
 
     fun performCallerIceRestartFromRemoteRequest() {
         mainHandler.post {
-            if (!isCallerRole) return@post
+            if (!isCallerRole || !remoteDescriptionSet) return@post
             val pc = peerConnection ?: return@post
+            if (pc.signalingState() != PeerConnection.SignalingState.STABLE) return@post
             if (iceRestartCount >= MAX_ICE_RESTARTS) return@post
             val now = System.currentTimeMillis()
             if (now - lastIceRestartAtMs < REMOTE_RESTART_REQUEST_COOLDOWN_MS) return@post
@@ -513,6 +549,7 @@ class WebRtcCallManager(
     }
 
     private fun executeCallerIceRestart(pc: PeerConnection) {
+        if (!remoteDescriptionSet || pc.signalingState() != PeerConnection.SignalingState.STABLE) return
         iceRestartCount++
         lastIceRestartAtMs = System.currentTimeMillis()
         _iceStateText.value = "Reconectando red..."
@@ -566,15 +603,7 @@ class WebRtcCallManager(
             STUN_SERVERS.forEach { stun ->
                 add(PeerConnection.IceServer.builder(stun).createIceServer())
             }
-            val turnUrls = TurnServerHelper.normalizeTurnUrls(customTurnUrl)
-                .ifEmpty {
-                    listOf(
-                        "turn:openrelay.metered.ca:443",
-                        "turn:openrelay.metered.ca:443?transport=tcp",
-                        "turns:openrelay.metered.ca:443?transport=tcp",
-                        "turn:openrelay.metered.ca:80"
-                    )
-                }
+            val turnUrls = buildTurnServerUris(customTurnUrl)
             turnUrls.forEach { turnUri ->
                 add(
                     PeerConnection.IceServer.builder(turnUri)
@@ -582,26 +611,6 @@ class WebRtcCallManager(
                         .setPassword(customTurnCredential)
                         .createIceServer()
                 )
-            }
-            val isUsingPublicOpenRelay = customTurnUrl.isBlank() ||
-                turnUrls.all { it.contains("openrelay.metered.ca", ignoreCase = true) }
-            if (isUsingPublicOpenRelay) {
-                if (!turnUrls.any { it.contains("openrelay.metered.ca:443?transport=tcp") }) {
-                    add(
-                        PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443?transport=tcp")
-                            .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)
-                            .setPassword(PreferencesManager.DEFAULT_TURN_CREDENTIAL)
-                            .createIceServer()
-                    )
-                }
-                if (!turnUrls.any { it.startsWith("turns:openrelay.metered.ca:443") }) {
-                    add(
-                        PeerConnection.IceServer.builder("turns:openrelay.metered.ca:443?transport=tcp")
-                            .setUsername(PreferencesManager.DEFAULT_TURN_USERNAME)
-                            .setPassword(PreferencesManager.DEFAULT_TURN_CREDENTIAL)
-                            .createIceServer()
-                    )
-                }
             }
         }
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -1246,6 +1255,7 @@ class WebRtcCallManager(
             pendingRemoteCandidates.clear()
         }
         _hasRemoteVideo.value = false
+        _hasRemoteVideoFrame.value = false
         _isScreenSharing.value = false
         cameraEnabledBeforeScreenShare = true
         _iceStateText.value = "Conectando red..."

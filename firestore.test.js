@@ -1660,5 +1660,39 @@ test("Legacy member docs missing linkedAuthUid/activeDeviceId or with empty auth
   );
 });
 
+test("Family owner/admin can configure cloud TURN settings while non-admin cannot", async () => {
+  const aliceDb = await seedFamilyAsAlice();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(bobDb.collection("families").doc("fam_1").update({ memberUids: arrayUnion(BOB_UID), updatedAt: serverTs() }));
+
+  // Owner Alice can save family-wide TURN config
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").update({
+      turnUrl: "turn:global.relay.metered.ca:80, turns:global.relay.metered.ca:443?transport=tcp",
+      turnUsername: "fam_user",
+      turnCredential: "fam_secret",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Non-admin Bob cannot overwrite family-wide TURN config
+  await assertFails(
+    bobDb.collection("families").doc("fam_1").update({
+      turnUrl: "turn:attacker.example.com:3478",
+      updatedAt: serverTs(),
+    })
+  );
+
+  // Oversized TURN URL (>400 chars) is rejected even for owner
+  await assertFails(
+    aliceDb.collection("families").doc("fam_1").update({
+      turnUrl: "turn:" + "a".repeat(400),
+      updatedAt: serverTs(),
+    })
+  );
+});
+
+
 
 

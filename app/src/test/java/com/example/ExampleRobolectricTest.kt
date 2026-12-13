@@ -6746,6 +6746,49 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("record_voice_button").assertIsDisplayed()
   }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w360dp-h800dp")
+  fun `video call overlay aligns switch camera and hangup buttons without overlap on 360dp width`() {
+    val activeVideoCall = com.example.ui.viewmodel.ActiveCallUiState(
+      callId = "call_vid_compact",
+      chatId = "chat_cris",
+      title = "Cristopher",
+      avatarEmoji = "🧑🏽",
+      avatarColorHex = "#C94521",
+      callType = com.example.data.model.CallType.VIDEO,
+      isOutgoing = true,
+      isAccepted = true,
+      isConnected = false,
+      isSpeakerOn = true,
+      isCameraOn = true
+    )
+
+    composeTestRule.setContent {
+      com.example.ui.screens.CallOverlayScreen(
+        callState = activeVideoCall,
+        webRtcCallManager = null,
+        onToggleMute = {},
+        onToggleSpeaker = {},
+        onToggleCamera = {},
+        onSwitchCamera = {},
+        onRequestStartScreenShare = { _, _ -> },
+        onEndCall = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Cristopher").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Conectando audio/video...").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Colgar").assertIsDisplayed()
+
+    val switchBounds = composeTestRule.onNodeWithTag("call_switch_camera_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val hangupBounds = composeTestRule.onNodeWithTag("call_hangup_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+    assertTrue(
+      "El botón Girar no debe encimarse con el botón Colgar (switchRight=${switchBounds.right}, hangupLeft=${hangupBounds.left})",
+      switchBounds.right <= hangupBounds.left + 1.dp || switchBounds.bottom <= hangupBounds.top + 1.dp
+    )
+  }
 }
 
 

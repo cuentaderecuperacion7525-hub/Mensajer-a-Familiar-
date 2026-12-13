@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -95,6 +97,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.webrtc.SurfaceViewRenderer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallOverlayScreen(
     callState: ActiveCallUiState,
@@ -147,6 +150,9 @@ fun CallOverlayScreen(
     val hasRemoteVideo by remember(webRtcCallManager) {
         webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
     }.collectAsState()
+    val hasRemoteVideoFrame by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideoFrame ?: MutableStateFlow(false)
+    }.collectAsState()
     val isCameraStreaming by remember(webRtcCallManager) {
         webRtcCallManager?.isCameraStreaming ?: MutableStateFlow(false)
     }.collectAsState()
@@ -169,24 +175,26 @@ fun CallOverlayScreen(
     )
     val density = LocalDensity.current
 
+    val backdropBrush = Brush.verticalGradient(
+        colors = if (callState.callType == CallType.VIDEO && callState.isCameraOn) {
+            listOf(Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0B1120))
+        } else {
+            listOf(Color(0xFF0B1120), Color(0xFF172133), Color(0xFF090D16))
+        }
+    )
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = if (callState.callType == CallType.VIDEO && callState.isCameraOn) {
-                        listOf(Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0B1120))
-                    } else {
-                        listOf(Color(0xFF0B1120), Color(0xFF172133), Color(0xFF090D16))
-                    }
-                )
-            )
+            .background(backdropBrush)
     ) {
-        val maxDragLeftPx = with(density) { (maxWidth - 118.dp - 48.dp).toPx().coerceAtLeast(0f) }
+        val availableWidth = maxWidth
+        val maxDragLeftPx = with(density) { (maxWidth - 118.dp - 32.dp).toPx().coerceAtLeast(0f) }
         val maxDragUpPx = with(density) { (maxHeight * 0.55f).toPx().coerceAtLeast(0f) }
         val maxDragDownPx = with(density) { 24.dp.toPx() }
 
-        // Remote full-screen WebRTC Video Renderer when video is active
+        // Remote full-screen WebRTC Video Renderer when video track is attached;
+        // keeps an opaque backdrop over the SurfaceView punch-hole until the first real frame renders.
         if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
             AndroidView(
                 factory = { ctx ->
@@ -204,18 +212,21 @@ fun CallOverlayScreen(
                     .fillMaxSize()
                     .testTag("remote_video_renderer")
             )
-            // Subtle gradient scrims so header and controls remain readable
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.65f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.72f)
+                        if (hasRemoteVideoFrame) {
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.65f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.72f)
+                                )
                             )
-                        )
+                        } else {
+                            backdropBrush
+                        }
                     )
             )
         }
@@ -224,7 +235,7 @@ fun CallOverlayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp),
+                .padding(horizontal = 16.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -297,8 +308,8 @@ fun CallOverlayScreen(
                 }
             }
 
-            // Center Avatar (shown for voice calls or before remote video arrives)
-            if (callState.callType == CallType.VOICE || !hasRemoteVideo) {
+            // Center Avatar (shown for voice calls or until first decoded remote video frame renders)
+            if (callState.callType == CallType.VOICE || !hasRemoteVideoFrame) {
                 Box(contentAlignment = Alignment.Center) {
                     if (!callState.isConnected) {
                         Box(
@@ -437,23 +448,34 @@ fun CallOverlayScreen(
             }
 
             // Bottom Controls
+            val showCameraBtn = callState.callType == CallType.VIDEO
+            val showScreenShareBtn = showCameraBtn && onRequestStartScreenShare != null &&
+                (callState.isScreenSharing || webRtcCallManager?.hasLocalVideoTrack() != false)
+            val showSwitchCamBtn = showCameraBtn && callState.isCameraOn && !callState.isScreenSharing
+            val showCarrierBtn = callState.targetPhoneNumber.isNotBlank()
+            val controlCount = 3 + // Mic, Altavoz, Colgar
+                (if (showCameraBtn) 1 else 0) +
+                (if (showScreenShareBtn) 1 else 0) +
+                (if (showSwitchCamBtn) 1 else 0) +
+                (if (showCarrierBtn) 1 else 0)
+            val useTwoRowFlow = controlCount >= 7 || availableWidth < 340.dp
+            val compactButtons = controlCount >= 6
+            val actionButtonSize = if (compactButtons) 48.dp else 52.dp
+            val hangupButtonSize = if (compactButtons) 52.dp else 60.dp
+
             Surface(
                 shape = RoundedCornerShape(32.dp),
                 color = Color.White.copy(alpha = 0.14f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp, horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                val renderButtons: @Composable () -> Unit = {
                     CallControlButton(
                         icon = if (callState.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
                         label = if (callState.isMuted) "Silencio" else "Mic",
                         active = callState.isMuted,
                         tag = "call_mute_button",
+                        compact = compactButtons,
+                        buttonSize = actionButtonSize,
                         onClick = onToggleMute
                     )
                     CallControlButton(
@@ -461,62 +483,70 @@ fun CallOverlayScreen(
                         label = "Altavoz",
                         active = callState.isSpeakerOn,
                         tag = "call_speaker_button",
+                        compact = compactButtons,
+                        buttonSize = actionButtonSize,
                         onClick = onToggleSpeaker
                     )
-                    if (callState.callType == CallType.VIDEO) {
+                    if (showCameraBtn) {
                         CallControlButton(
                             icon = if (callState.isCameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
                             label = "Cámara",
                             active = !callState.isCameraOn,
                             tag = "call_camera_button",
+                            compact = compactButtons,
+                            buttonSize = actionButtonSize,
                             onClick = onToggleCamera
                         )
-                        if (onRequestStartScreenShare != null &&
-                            (callState.isScreenSharing || webRtcCallManager?.hasLocalVideoTrack() != false)
-                        ) {
-                            CallControlButton(
-                                icon = if (callState.isScreenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
-                                label = if (callState.isScreenSharing) "Dejar" else "Pantalla",
-                                active = callState.isScreenSharing,
-                                tag = "call_screen_share_button",
-                                onClick = {
-                                    if (callState.isScreenSharing) {
-                                        onStopScreenShare()
-                                    } else {
-                                        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-                                        if (mpm != null) {
-                                            runCatching {
-                                                val captureIntent = mpm.createScreenCaptureIntent()
-                                                onBeforeLaunchSystemPrompt()
-                                                screenShareLauncher.launch(captureIntent)
-                                            }.onFailure {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "No se pudo solicitar permiso para compartir pantalla",
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
+                    }
+                    if (showScreenShareBtn) {
+                        CallControlButton(
+                            icon = if (callState.isScreenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+                            label = if (callState.isScreenSharing) "Dejar" else "Pantalla",
+                            active = callState.isScreenSharing,
+                            tag = "call_screen_share_button",
+                            compact = compactButtons,
+                            buttonSize = actionButtonSize,
+                            onClick = {
+                                if (callState.isScreenSharing) {
+                                    onStopScreenShare()
+                                } else {
+                                    val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                                    if (mpm != null) {
+                                        runCatching {
+                                            val captureIntent = mpm.createScreenCaptureIntent()
+                                            onBeforeLaunchSystemPrompt()
+                                            screenShareLauncher.launch(captureIntent)
+                                        }.onFailure {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "No se pudo solicitar permiso para compartir pantalla",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
                                         }
                                     }
                                 }
-                            )
-                        }
-                        if (callState.isCameraOn && !callState.isScreenSharing) {
-                            CallControlButton(
-                                icon = Icons.Filled.Cameraswitch,
-                                label = "Girar",
-                                active = false,
-                                tag = "call_switch_camera_button",
-                                onClick = onSwitchCamera
-                            )
-                        }
+                            }
+                        )
                     }
-                    if (callState.targetPhoneNumber.isNotBlank()) {
+                    if (showSwitchCamBtn) {
+                        CallControlButton(
+                            icon = Icons.Filled.Cameraswitch,
+                            label = "Girar",
+                            active = false,
+                            tag = "call_switch_camera_button",
+                            compact = compactButtons,
+                            buttonSize = actionButtonSize,
+                            onClick = onSwitchCamera
+                        )
+                    }
+                    if (showCarrierBtn) {
                         CallControlButton(
                             icon = Icons.Filled.Call,
                             label = "Teléfono",
                             active = false,
                             tag = "call_carrier_button",
+                            compact = compactButtons,
+                            buttonSize = actionButtonSize,
                             onClick = {
                                 try {
                                     com.example.util.SystemPromptSuppression.suppressNextBiometricRelock()
@@ -528,11 +558,14 @@ fun CallOverlayScreen(
                             }
                         )
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.widthIn(min = hangupButtonSize)
+                    ) {
                         IconButton(
                             onClick = onEndCall,
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(hangupButtonSize)
                                 .clip(CircleShape)
                                 .background(DangerRed)
                                 .testTag("call_hangup_button")
@@ -541,11 +574,43 @@ fun CallOverlayScreen(
                                 Icons.Filled.CallEnd,
                                 contentDescription = "Colgar llamada",
                                 tint = Color.White,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(if (compactButtons) 24.dp else 28.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("Colgar", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        Text(
+                            text = "Colgar",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = if (compactButtons) 10.sp else 11.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (useTwoRowFlow) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        maxItemsInEachRow = 4
+                    ) {
+                        renderButtons()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderButtons()
                     }
                 }
             }
@@ -569,6 +634,9 @@ fun InAppFloatingCallOverlay(
 ) {
     val hasRemoteVideo by remember(webRtcCallManager) {
         webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
+    }.collectAsState()
+    val hasRemoteVideoFrame by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideoFrame ?: MutableStateFlow(false)
     }.collectAsState()
     val density = LocalDensity.current
 
@@ -628,7 +696,8 @@ fun InAppFloatingCallOverlay(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
-                    } else {
+                    }
+                    if (!hasRemoteVideoFrame || webRtcCallManager == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -856,13 +925,18 @@ private fun CallControlButton(
     label: String,
     active: Boolean,
     tag: String,
+    compact: Boolean = false,
+    buttonSize: androidx.compose.ui.unit.Dp = 52.dp,
     onClick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.widthIn(min = buttonSize)
+    ) {
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(52.dp)
+                .size(buttonSize)
                 .clip(CircleShape)
                 .background(if (active) Color.White else Color.White.copy(alpha = 0.16f))
                 .testTag(tag)
@@ -870,11 +944,21 @@ private fun CallControlButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) Color(0xFF1A73E8) else Color.White
+                tint = if (active) Color(0xFF1A73E8) else Color.White,
+                modifier = Modifier.size(if (compact) 21.dp else 24.dp)
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = if (compact) 10.sp else 11.sp
+            ),
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -890,15 +974,17 @@ fun CallPictureInPictureView(
     val hasRemoteVideo by remember(webRtcCallManager) {
         webRtcCallManager?.hasRemoteVideo ?: MutableStateFlow(false)
     }.collectAsState()
+    val hasRemoteVideoFrame by remember(webRtcCallManager) {
+        webRtcCallManager?.hasRemoteVideoFrame ?: MutableStateFlow(false)
+    }.collectAsState()
 
+    val pipBackdrop = Brush.verticalGradient(
+        listOf(Color(0xFF0B1120), Color(0xFF1E293B))
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0B1120), Color(0xFF1E293B))
-                )
-            )
+            .background(pipBackdrop)
             .testTag("system_pip_call_view")
     ) {
         if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
@@ -916,6 +1002,8 @@ fun CallPictureInPictureView(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        if (callState.callType == CallType.VIDEO && hasRemoteVideoFrame && webRtcCallManager != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -954,6 +1042,7 @@ fun CallPictureInPictureView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(pipBackdrop)
                     .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center

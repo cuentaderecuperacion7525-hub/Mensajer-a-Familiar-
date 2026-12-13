@@ -32,7 +32,10 @@ data class FamilySpace(
     val adminUids: List<String> = emptyList(),
     val masterPin: String = "7525",
     val switchPin: String = "2580",
-    val updateRepoSlug: String = ""
+    val updateRepoSlug: String = "",
+    val turnUrl: String = "",
+    val turnUsername: String = "",
+    val turnCredential: String = ""
 )
 
 data class FamilyMemberEntity(

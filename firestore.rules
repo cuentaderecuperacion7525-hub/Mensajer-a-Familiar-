@@ -132,6 +132,9 @@ service cloud.firestore {
              isValidPin(data.masterPin) &&
              isValidPin(data.switchPin) &&
              (!('updateRepoSlug' in data) || data.updateRepoSlug == null || (data.updateRepoSlug is string && data.updateRepoSlug.size() <= 120)) &&
+             (!('turnUrl' in data) || data.turnUrl == null || (data.turnUrl is string && data.turnUrl.size() <= 400)) &&
+             (!('turnUsername' in data) || data.turnUsername == null || (data.turnUsername is string && data.turnUsername.size() <= 128)) &&
+             (!('turnCredential' in data) || data.turnCredential == null || (data.turnCredential is string && data.turnCredential.size() <= 128)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -441,7 +444,7 @@ service cloud.firestore {
                        incoming().ownerUid == request.auth.uid &&
                        request.auth.uid in incoming().memberUids &&
                        incoming().keys().hasAll(['ownerUid', 'name', 'inviteCode', 'memberUids', 'masterPin', 'switchPin', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'name', 'inviteCode', 'memberUids', 'adminUids', 'masterPin', 'switchPin', 'updateRepoSlug', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'name', 'inviteCode', 'memberUids', 'adminUids', 'masterPin', 'switchPin', 'updateRepoSlug', 'turnUrl', 'turnUsername', 'turnCredential', 'createdAt', 'updatedAt']) &&
                        isValidFamily(incoming());
       allow update: if isSignedIn() &&
                        isValidId(familyId) &&
@@ -459,7 +462,7 @@ service cloud.firestore {
                           exists(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)) &&
                           get(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)).data.active == true &&
                           get(/databases/$(database)/documents/familyInvites/$(existing().inviteCode)).data.familyId == familyId) ||
-                         // Action 2: Owner or authorized admin updates sensitive family configuration (PINs, name, repo, inviteCode, adminUids)
+                         // Action 2: Owner or authorized admin updates sensitive family configuration (PINs, name, repo, TURN, inviteCode, adminUids)
                          (isFamilyAdminDoc(existing()) &&
                           incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 50 &&
                           isValidInviteCode(incoming().inviteCode) &&
@@ -467,7 +470,10 @@ service cloud.firestore {
                           (!('masterPin' in incoming().diff(existing()).affectedKeys()) || isValidPin(incoming().masterPin)) &&
                           (!('switchPin' in incoming().diff(existing()).affectedKeys()) || isValidPin(incoming().switchPin)) &&
                           (!('updateRepoSlug' in incoming()) || incoming().updateRepoSlug == null || (incoming().updateRepoSlug is string && incoming().updateRepoSlug.size() <= 120)) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'memberUids', 'adminUids', 'masterPin', 'switchPin', 'updateRepoSlug', 'updatedAt']))
+                          (!('turnUrl' in incoming()) || incoming().turnUrl == null || (incoming().turnUrl is string && incoming().turnUrl.size() <= 400)) &&
+                          (!('turnUsername' in incoming()) || incoming().turnUsername == null || (incoming().turnUsername is string && incoming().turnUsername.size() <= 128)) &&
+                          (!('turnCredential' in incoming()) || incoming().turnCredential == null || (incoming().turnCredential is string && incoming().turnCredential.size() <= 128)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'memberUids', 'adminUids', 'masterPin', 'switchPin', 'updateRepoSlug', 'turnUrl', 'turnUsername', 'turnCredential', 'updatedAt']))
                        );
       allow delete: if isSignedIn() && isValidId(familyId) && existing().ownerUid == request.auth.uid;
 
