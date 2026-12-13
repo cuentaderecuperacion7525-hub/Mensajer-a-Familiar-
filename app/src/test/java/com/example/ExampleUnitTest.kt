@@ -1456,4 +1456,29 @@ class ExampleUnitTest {
     assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(unclaimed, null, myUid))
     assertFalse(com.example.ui.viewmodel.canWriteMemberProfileDoc(claimedBySelf, null, myUid))
   }
+
+  @Test
+  fun `emoji catalog covers all standard categories searches bilingual tags and deletes grapheme clusters cleanly`() {
+    assertTrue("Catalog must contain hundreds of emojis", com.example.util.EmojiCatalog.totalCount >= 700)
+    assertEquals(8, com.example.util.EmojiCatalog.sections.size)
+    assertTrue(com.example.util.EmojiCatalog.sections.all { it.items.isNotEmpty() })
+
+    val heartResults = com.example.util.EmojiCatalog.search("corazon").map { it.emoji }
+    assertTrue("Accent-insensitive search for corazon must find ❤️", "❤️" in heartResults)
+
+    val flagResults = com.example.util.EmojiCatalog.search("mexico").map { it.emoji }
+    assertTrue("Search for mexico must find 🇲🇽", "🇲🇽" in flagResults)
+
+    val familyText = "Hola 👨‍👩‍👧‍👦"
+    val (afterFamilyDelete, nextCursor) = com.example.util.EmojiCatalog.deleteGraphemeBeforeCursor(
+      text = familyText,
+      selectionStart = familyText.length,
+      selectionEnd = familyText.length
+    )
+    assertEquals("Hola ", afterFamilyDelete)
+    assertEquals(5, nextCursor)
+
+    val merged = com.example.util.RecentEmojiStore.mergeRecent(listOf("😂", "❤️", "🎉"), "🎉")
+    assertEquals(listOf("🎉", "😂", "❤️"), merged)
+  }
 }

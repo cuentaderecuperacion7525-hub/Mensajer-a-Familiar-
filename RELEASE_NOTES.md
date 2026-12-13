@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.43
+- **Selector completo de emojis estilo Telegram**: Se amplió el panel de emojis del chat con cientos de emojis organizados por categorías (`Recientes`, `Caras y personas`, `Animales y naturaleza`, `Comida y bebida`, `Actividades`, `Viajes y lugares`, `Objetos`, `Símbolos` y `Banderas`).
+- **Buscador, recientes y botón de borrar integrados**: Ahora puedes buscar cualquier emoji por nombre en español o inglés desde la barra `Buscar`, saltar entre categorías con los íconos superiores, mantener tus emojis recientes guardados y borrar emojis o texto con el botón de retroceso dentro del panel.
+
 ## 2.9.42
 - **Emojis siempre visibles y con movimiento inmediato al enviarse**: Se corrigió el problema donde algunas animaciones Lottie incompatibles o superposiciones transparentes ocultaban el emoji dejando el espacio vacío hasta tocarlo. Ahora cada animación vectorial valida que tenga contenido visible en reposo y durante todo el movimiento; si no, cambia automáticamente al formato animado WebP o al emoji expresivo visible.
 - **Limpieza automática de caché anterior**: Se renovó el almacenamiento temporal de emojis para descartar animaciones vacías guardadas en versiones previas y reproducir el movimiento de entrada al instante justo al mandar el mensaje.

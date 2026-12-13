@@ -151,6 +151,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -197,8 +200,8 @@ import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.MessageActionsBottomSheet
 import com.example.ui.components.MessageInfoDialog
-import com.example.ui.components.PickerEmojis
 import com.example.ui.components.PollCreatorDialog
+import com.example.ui.components.TelegramEmojiPickerDrawer
 import com.example.ui.components.VideoPreviewSendDialog
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.LocalDarkTheme
@@ -208,7 +211,9 @@ import com.example.ui.viewmodel.VoiceRecordingState
 import com.example.util.CameraCaptureHelper
 import com.example.util.ChatDateGrouper
 import com.example.util.ChatSoundHelper
+import com.example.util.EmojiCatalog
 import com.example.util.MessageFormatter
+import com.example.util.RecentEmojiStore
 import com.example.util.StatusReplyCodec
 import com.example.util.TimeFormatters
 import java.io.File
@@ -322,6 +327,9 @@ fun ChatRoomScreen(
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
 
     var showEmojiDrawer by remember { mutableStateOf(false) }
+    var isEmojiSearchFocused by remember { mutableStateOf(false) }
+    var recentEmojis by remember { mutableStateOf(RecentEmojiStore.load(context)) }
+    val messageInputFocusRequester = remember { FocusRequester() }
     var showAttachmentMenu by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
     var showLocationDialog by remember { mutableStateOf(false) }
@@ -555,7 +563,9 @@ fun ChatRoomScreen(
     }
 
     LaunchedEffect(showEmojiDrawer) {
-        if (showEmojiDrawer && stickToBottom && visibleMessages.isNotEmpty() && !isSearchOpen) {
+        if (!showEmojiDrawer) {
+            isEmojiSearchFocused = false
+        } else if (stickToBottom && visibleMessages.isNotEmpty() && !isSearchOpen) {
             suppressDatePillForProgrammaticScroll = true
             try {
                 kotlinx.coroutines.delay(60L)
@@ -571,7 +581,9 @@ fun ChatRoomScreen(
 
     LaunchedEffect(isImeVisible) {
         if (isImeVisible) {
-            showEmojiDrawer = false
+            if (!isEmojiSearchFocused) {
+                showEmojiDrawer = false
+            }
             if (visibleMessages.isNotEmpty() && !isSearchOpen) {
                 suppressDatePillForProgrammaticScroll = true
                 try {
@@ -1570,7 +1582,10 @@ fun ChatRoomScreen(
                                             val nextOpen = !showEmojiDrawer
                                             if (nextOpen) {
                                                 if (isNearBottom) stickToBottom = true
+                                                focusManager.clearFocus()
                                                 keyboardController?.hide()
+                                            } else {
+                                                isEmojiSearchFocused = false
                                             }
                                             showEmojiDrawer = nextOpen
                                         },
@@ -1640,6 +1655,8 @@ fun ChatRoomScreen(
                                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .focusRequester(messageInputFocusRequester)
+                                                    .onFocusChanged { if (it.isFocused) isEmojiSearchFocused = false }
                                                     .testTag("chat_message_input")
                                             )
                                         }
@@ -1872,41 +1889,36 @@ fun ChatRoomScreen(
                     }
 
                     AnimatedVisibility(visible = showEmojiDrawer && !(isContactBlocked && chatUi.chat.type == ChatType.DIRECT)) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chat_emoji_drawer")
-                        ) {
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                PickerEmojis.forEach { emoji ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                val nextValue = insertTextAtSelection(inputTextValue, emoji)
-                                                inputTextValue = nextValue
-                                                onTypingChange(nextValue.text.isNotBlank())
-                                            }
-                                            .testTag("emoji_picker_item_$emoji"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(emoji, fontSize = 22.sp)
-                                    }
-                                }
+                        TelegramEmojiPickerDrawer(
+                            recentEmojis = recentEmojis,
+                            onSelectEmoji = { emoji ->
+                                val nextValue = insertTextAtSelection(inputTextValue, emoji)
+                                inputTextValue = nextValue
+                                onTypingChange(nextValue.text.isNotBlank())
+                                recentEmojis = RecentEmojiStore.record(context, emoji)
+                            },
+                            onBackspace = {
+                                val (nextText, nextCursor) = EmojiCatalog.deleteGraphemeBeforeCursor(
+                                    text = inputTextValue.text,
+                                    selectionStart = inputTextValue.selection.start,
+                                    selectionEnd = inputTextValue.selection.end
+                                )
+                                inputTextValue = TextFieldValue(
+                                    text = nextText,
+                                    selection = TextRange(nextCursor)
+                                )
+                                onTypingChange(nextText.isNotBlank())
+                            },
+                            onSwitchToKeyboard = {
+                                isEmojiSearchFocused = false
+                                showEmojiDrawer = false
+                                messageInputFocusRequester.requestFocus()
+                                keyboardController?.show()
+                            },
+                            onSearchFocusChanged = { focused ->
+                                isEmojiSearchFocused = focused
                             }
-                        }
+                        )
                     }
                 }
             }

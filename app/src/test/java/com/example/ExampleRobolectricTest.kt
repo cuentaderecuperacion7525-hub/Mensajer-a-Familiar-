@@ -6566,6 +6566,96 @@ class ExampleRobolectricTest {
     com.example.util.TelegramAnimatedEmojiLoader.clearSessionFailuresForTest()
     cacheDir.deleteRecursively()
   }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w411dp-h891dp")
+  fun `telegram emoji drawer displays category tabs filters by search inserts and deletes with backspace`() {
+    val me = sampleMember(id = "m_me", name = "José", isAdmin = true)
+    val contact = sampleMember(id = "m_other", name = "Cristopher")
+    val chatUi = com.example.ui.viewmodel.ChatThreadUi(
+      chat = com.example.data.model.ChatThreadEntity(
+        id = "direct_cris",
+        type = com.example.data.model.ChatType.DIRECT,
+        title = contact.name,
+        avatarColorHex = contact.avatarColorHex,
+        avatarEmoji = contact.avatarEmoji,
+        participantIdsJson = "[\"${me.id}\",\"${contact.id}\"]"
+      ),
+      displayTitle = contact.name,
+      displayEmoji = contact.avatarEmoji,
+      displayColorHex = contact.avatarColorHex,
+      isOnline = true,
+      subtitleStatus = "En línea",
+      lastMessagePreview = "Hola",
+      lastMessageTime = "08:45",
+      unreadCount = 0,
+      lastMessageStatus = com.example.data.model.MessageStatus.READ,
+      isLastMessageFromMe = true,
+      participants = listOf(me, contact)
+    )
+
+    composeTestRule.setContent {
+      com.example.ui.screens.ChatRoomScreen(
+        chatUi = chatUi,
+        activeMember = me,
+        allMembers = listOf(me, contact),
+        messages = emptyList(),
+        voiceRecording = com.example.ui.viewmodel.VoiceRecordingState(),
+        playingVoiceMessageId = null,
+        playingVoiceProgress = 0f,
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onBack = {},
+        onSendText = { _, _ -> },
+        onSendImage = { _, _, _ -> },
+        onSendLocation = { _, _, _, _, _, _ -> },
+        onSendPoll = { _, _ -> },
+        onVotePoll = { _, _ -> },
+        onEditMessage = { _, _ -> },
+        onToggleReaction = { _, _ -> },
+        onTogglePin = {},
+        onDeleteForMe = {},
+        onDeleteForEveryone = {},
+        onStartVoiceRecording = {},
+        onCancelVoiceRecording = {},
+        onSendVoiceRecording = {},
+        onToggleVoicePlay = {},
+        onStartCall = {},
+        onTypingChange = {},
+        onToggleTheme = {},
+        onGoToHomePanel = {},
+        onSwitchProfile = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    // Open Telegram-style emoji drawer
+    composeTestRule.onNodeWithTag("toggle_emoji_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(400L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chat_emoji_drawer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("emoji_category_tab_recents").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("emoji_category_tab_smileys_people").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("emoji_category_tab_flags").assertIsDisplayed()
+
+    // Jump to Flags category
+    composeTestRule.onNodeWithTag("emoji_category_tab_flags").performClick()
+    composeTestRule.mainClock.advanceTimeBy(100L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("emoji_picker_item_🇲🇽").assertIsDisplayed()
+
+    // Search by Spanish keyword "pizza"
+    composeTestRule.onNodeWithTag("emoji_search_input").performTextInput("pizza")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("emoji_picker_item_🍕").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    // Inserted emoji enables send button; backspace removes it cleanly
+    composeTestRule.onNodeWithTag("send_message_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("emoji_drawer_backspace_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("record_voice_button").assertIsDisplayed()
+  }
 }
 
 
