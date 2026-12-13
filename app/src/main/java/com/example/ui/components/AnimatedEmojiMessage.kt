@@ -344,27 +344,33 @@ fun EmojiOnlyMessageContent(
 
 private class WebpPlaybackTracker(val messageId: String) {
     var pendingInitialStart: Boolean = false
+    var initialStarted: Boolean = false
     var pendingReplayTrigger: Int = 0
     var lastHandledReplayTrigger: Int = 0
     var activeDrawable: AnimatedImageDrawable? = null
 }
 
 private fun triggerWebpOnceIfAttached(imageView: View, tracker: WebpPlaybackTracker) {
-    if (!imageView.isAttachedToWindow) return
+    if (!imageView.isAttachedToWindow || !imageView.isLaidOut || imageView.width <= 0 || imageView.height <= 0) {
+        return
+    }
     val anim = tracker.activeDrawable ?: return
     anim.repeatCount = 0
     if (tracker.pendingReplayTrigger > tracker.lastHandledReplayTrigger) {
         tracker.lastHandledReplayTrigger = tracker.pendingReplayTrigger
         tracker.pendingInitialStart = false
+        tracker.initialStarted = true
         TelegramAnimatedEmojiSession.markPlayed(tracker.messageId)
         anim.stop()
         anim.start()
+        imageView.invalidate()
     } else if (tracker.pendingInitialStart) {
         tracker.pendingInitialStart = false
+        tracker.initialStarted = true
         TelegramAnimatedEmojiSession.markPlayed(tracker.messageId)
-        if (!anim.isRunning) {
-            anim.start()
-        }
+        anim.stop()
+        anim.start()
+        imageView.invalidate()
     }
 }
 
@@ -461,12 +467,14 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Immediate spring entrance pop when newly sent or received so motion is visible right away
+    // Immediate spring entrance pop + playful tilt at 0ms when newly sent/received so motion starts right away
     LaunchedEffect(messageId, emoji, shouldAutoPlay, reduceMotion) {
         if (!reduceMotion && shouldAutoPlay && !didEntrancePop) {
             didEntrancePop = true
+            val dir = if (index % 2 == 0) 1f else -1f
             scaleXAnim.snapTo(0.62f)
             scaleYAnim.snapTo(0.62f)
+            rotationAnim.snapTo(6f * dir)
             coroutineScope {
                 launch {
                     scaleXAnim.animateTo(
@@ -486,12 +494,21 @@ private fun AnimatedTelegramEmojiGlyph(
                         )
                     )
                 }
+                launch {
+                    rotationAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
             }
         }
     }
 
     // Trigger Telegram squash-and-stretch + expressive one-shot fallback + particle burst on send/receive/tap
-    LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
+    LaunchedEffect(loadResult, decodedWebpDrawable, reduceMotion, replayTrigger) {
         if (reduceMotion) {
             scaleXAnim.snapTo(1f)
             scaleYAnim.snapTo(1f)
@@ -747,7 +764,7 @@ private fun AnimatedTelegramEmojiGlyph(
                 val isStaticWebp = activeWebp !is AnimatedImageDrawable
                 if (activeWebp is AnimatedImageDrawable) {
                     webpTracker.activeDrawable = activeWebp
-                    if (shouldAutoPlay && webpTracker.lastHandledReplayTrigger == 0 && !webpTracker.pendingInitialStart) {
+                    if (shouldAutoPlay && webpTracker.lastHandledReplayTrigger == 0 && !webpTracker.initialStarted && !webpTracker.pendingInitialStart) {
                         webpTracker.pendingInitialStart = true
                     }
                     if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
@@ -764,7 +781,9 @@ private fun AnimatedTelegramEmojiGlyph(
                             importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO
                             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                                 override fun onViewAttachedToWindow(v: View) {
-                                    triggerWebpOnceIfAttached(v, webpTracker)
+                                    v.postOnAnimation {
+                                        triggerWebpOnceIfAttached(v, webpTracker)
+                                    }
                                 }
 
                                 override fun onViewDetachedFromWindow(v: View) {
@@ -772,6 +791,13 @@ private fun AnimatedTelegramEmojiGlyph(
                                     anim?.stop()
                                 }
                             })
+                            addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                                if (right > left && bottom > top) {
+                                    v.postOnAnimation {
+                                        triggerWebpOnceIfAttached(v, webpTracker)
+                                    }
+                                }
+                            }
                         }
                     },
                     update = { imageView ->
@@ -783,7 +809,7 @@ private fun AnimatedTelegramEmojiGlyph(
                             if (reduceMotion) {
                                 if (activeWebp.isRunning) activeWebp.stop()
                             } else {
-                                imageView.post {
+                                imageView.postOnAnimation {
                                     triggerWebpOnceIfAttached(imageView, webpTracker)
                                 }
                             }

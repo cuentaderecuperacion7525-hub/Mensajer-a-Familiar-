@@ -215,6 +215,7 @@ import com.example.util.EmojiCatalog
 import com.example.util.MessageFormatter
 import com.example.util.RecentEmojiStore
 import com.example.util.StatusReplyCodec
+import com.example.util.TelegramAnimatedEmojiLoader
 import com.example.util.TimeFormatters
 import java.io.File
 import kotlinx.coroutines.launch
@@ -464,6 +465,10 @@ fun ChatRoomScreen(
     val currentVisibleMessages by rememberUpdatedState(visibleMessages)
     val isListScrollable by remember {
         derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
+
+    LaunchedEffect(chatUi.chat.id) {
+        TelegramAnimatedEmojiLoader.prewarmRegistry(context)
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -1896,6 +1901,9 @@ fun ChatRoomScreen(
                                 inputTextValue = nextValue
                                 onTypingChange(nextValue.text.isNotBlank())
                                 recentEmojis = RecentEmojiStore.record(context, emoji)
+                                scope.launch {
+                                    TelegramAnimatedEmojiLoader.prefetchEmoji(context, emoji)
+                                }
                             },
                             onBackspace = {
                                 val (nextText, nextCursor) = EmojiCatalog.deleteGraphemeBeforeCursor(

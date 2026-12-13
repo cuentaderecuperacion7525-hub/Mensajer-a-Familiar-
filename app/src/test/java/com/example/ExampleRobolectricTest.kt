@@ -1681,6 +1681,36 @@ class ExampleRobolectricTest {
     assertEquals(listOf("tgs/animated/U+1F600.tgs"), grinEntry?.tgsPaths)
     assertEquals(listOf("webp/animated/U+1F600.webp"), grinEntry?.webpPaths)
 
+    // Verify real telemoji emojis.json schema (file_webp, file_lottie, file_tgs, emoji_code) and animated > topic_icons priority
+    val realTelemojiSample = """
+      [
+        {
+          "emoji": "🔥",
+          "type": "animated",
+          "file_tgs": "tgs/animated/U+1F525_1.tgs",
+          "file_webp": "webp/animated/U+1F525_1.webp",
+          "emoji_code": "U+1F525",
+          "variant": 1,
+          "file_lottie": "lottie/animated/U+1F525_1.json"
+        },
+        {
+          "emoji": "🔥",
+          "type": "topic_icons",
+          "file_tgs": "tgs/topic_icons/U+1F525_1.tgs",
+          "file_webp": "webp/topic_icons/U+1F525_1.webp",
+          "emoji_code": "U+1F525",
+          "variant": 1,
+          "file_lottie": "lottie/topic_icons/U+1F525_1.json"
+        }
+      ]
+    """.trimIndent()
+    val realParsed = mutableMapOf<String, com.example.util.TelegramRegistryPaths>()
+    com.example.util.TelegramAnimatedEmojiLoader.parseRegistryJsonInto(realTelemojiSample, realParsed)
+    val fireEntry = realParsed["🔥"] ?: realParsed["U+1F525"]
+    assertEquals("webp/animated/U+1F525_1.webp", fireEntry?.webpPaths?.firstOrNull())
+    assertEquals("lottie/animated/U+1F525_1.json", fireEntry?.lottiePaths?.firstOrNull())
+    assertEquals("tgs/animated/U+1F525_1.tgs", fireEntry?.tgsPaths?.firstOrNull())
+
     val effectsSample = """
       {
         "U+1F389": [
@@ -6525,7 +6555,7 @@ class ExampleRobolectricTest {
   @Config(sdk = [36])
   fun `telegram animated emoji loader prioritizes rlottie WebP on Android 9 plus and falls back cleanly from Lottie error`() = kotlinx.coroutines.test.runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v5").apply {
+    val cacheDir = java.io.File(context.cacheDir, "telegram_animated_emoji_v6").apply {
       deleteRecursively()
       mkdirs()
     }

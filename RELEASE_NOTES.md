@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.45
+- **Movimiento inmediato al enviar y recibir emojis**: Se corrigió la reproducción automática inicial para que las animaciones de Telegram comiencen a moverse al instante al enviarse o recibirse (sin esperar a tocar el emoji ni perder el arranque durante el acomodo en pantalla).
+- **Carga real del catálogo completo de Telegram y precarga inteligente**: Se corrigió la lectura del catálogo oficial de más de 1,100 emojis animados de Telegram (WebP y Lottie) con enlaces directos sin archivos vacíos ni tiempos de espera cortos, y se agregó precarga automática desde que tocas un emoji en el selector para que al enviarlo ya esté listo al momento.
+
 ## 2.9.44
 - **Gestos y movimientos exactos estilo Telegram en el chat**: En Android 9 y superior ahora se priorizan las animaciones oficiales pre-renderizadas desde el motor de Telegram (WebP animado), conservando al 100% sus expresiones faciales, gestos, capas y suavidad sin que el motor estándar de Lottie recorte efectos ni caiga antes en otro estilo.
 - **Tamaño grande, efectos expansivos y repetición precisa al tocar**: Los emojis enviados solos ahora se muestran más grandes y expresivos (como en Telegram), sus efectos interactivos de corazones, chispas, llamas y confeti se expanden fuera del contorno sin recortarse, y cada toque reinicia la animación desde el primer fotograma con respuesta háptica.
