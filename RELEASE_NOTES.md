@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.47
+- **Animación al subir por conversaciones antiguas**: Ahora cada emoji enviado anteriormente vuelve a reproducir su animación una sola vez cada vez que entra de nuevo en pantalla al desplazarte por el historial del chat, quedando en reposo mientras sigues viéndolo fijo.
+- **Desplazamiento suave**: Los emojis antiguos aparecen en su tamaño completo sin encogerse al entrar por el borde superior y se mantienen guardados en caché para reproducirse al instante sin usar datos de nuevo.
+
 ## 2.9.46
 - **Sin círculos ni frames congelados al terminar la animación**: Se corrigió un problema donde la recarga del archivo animado cancelaba a mitad de vuelo el efecto de partículas, dejando círculos de colores congelados alrededor del emoji y la animación deformada.
 - **Efectos limpios y fieles a Telegram**: Ahora la decodificación termina antes de disparar la reproducción y las explosiones de partículas siempre se limpian al terminar o interrumpirse, mostrando únicamente destellos temáticos (corazones, confeti, chispas y llamas) sin puntos genéricos sobre emojis de caras o gestos.

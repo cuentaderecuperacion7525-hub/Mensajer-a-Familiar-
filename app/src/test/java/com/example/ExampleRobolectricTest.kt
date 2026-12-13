@@ -1598,6 +1598,64 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(qualifiers = "w411dp-h891dp")
+  fun `older emoji messages auto play once again when re-entering composition while scrolling history`() {
+    com.example.util.TelegramAnimatedEmojiSession.clearForTest()
+    com.example.util.TelegramAnimatedEmojiSession.markPlayed("e_old_scroll")
+    var loaderCalls = 0
+    val visible = androidx.compose.runtime.mutableStateOf(true)
+    val oldMsg = com.example.data.model.ChatMessageEntity(
+      id = "e_old_scroll",
+      chatId = "c1",
+      senderId = "other",
+      type = com.example.data.model.MessageType.TEXT,
+      text = "😂",
+      status = com.example.data.model.MessageStatus.READ,
+      timestamp = System.currentTimeMillis() - 86_400_000L
+    )
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(
+        com.example.ui.components.LocalTelegramEmojiLoaderOverride provides { _, _ ->
+          loaderCalls++
+          com.example.util.TelegramEmojiLoadResult.LottieReady(
+            """{"v":"5.5.2","fr":60,"ip":0,"op":60,"w":512,"h":512,"ddd":0,"assets":[],"layers":[]}"""
+          )
+        }
+      ) {
+        if (visible.value) {
+          com.example.ui.components.EmojiOnlyMessageContent(
+            message = oldMsg,
+            emojis = listOf("😂"),
+            isMine = false,
+            isGroupChat = false,
+            sender = null,
+            repliedMessage = null,
+            repliedSenderName = null,
+            isMultiSelectMode = false,
+            onToggleSelect = {},
+            onLongPress = {},
+            onReplyClick = {}
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(1, loaderCalls)
+    composeTestRule.onNodeWithTag("emoji_only_message_e_old_scroll").assertIsDisplayed()
+
+    // Simulate scrolling away (leaving viewport/composition) and scrolling back up
+    visible.value = false
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("emoji_only_message_e_old_scroll").assertDoesNotExist()
+
+    visible.value = true
+    composeTestRule.waitForIdle()
+    assertEquals(2, loaderCalls)
+    composeTestRule.onNodeWithTag("emoji_only_message_e_old_scroll").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
   fun `emoji only messages render statically on offline error and reduce motion across all wallpapers`() {
     com.example.util.TelegramAnimatedEmojiSession.clearForTest()
     val msgOffline = com.example.data.model.ChatMessageEntity(

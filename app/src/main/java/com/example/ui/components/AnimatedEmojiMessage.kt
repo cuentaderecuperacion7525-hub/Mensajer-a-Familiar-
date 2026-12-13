@@ -146,8 +146,9 @@ fun EmojiOnlyMessageContent(
         reduceMotionOverride ?: EmojiMessageHelper.isReduceMotionEnabled(context)
     }
 
-    val shouldAutoPlayOnce = remember(message.id) {
-        TelegramAnimatedEmojiSession.shouldAutoPlay(message.id)
+    val shouldAutoPlayOnAppear = !reduceMotion
+    val isFreshMessage = remember(message.id) {
+        kotlin.math.abs(System.currentTimeMillis() - message.timestamp) < 15_000L
     }
     var replayTrigger by remember(message.id) { mutableIntStateOf(0) }
 
@@ -299,7 +300,8 @@ fun EmojiOnlyMessageContent(
                     index = index,
                     sizeDp = emojiSizeDp,
                     reduceMotion = reduceMotion,
-                    shouldAutoPlay = shouldAutoPlayOnce,
+                    shouldAutoPlay = shouldAutoPlayOnAppear,
+                    showEntrancePop = isFreshMessage,
                     replayTrigger = replayTrigger,
                     modifier = Modifier.testTag("emoji_only_glyph_${message.id}_$index")
                 )
@@ -345,9 +347,11 @@ fun EmojiOnlyMessageContent(
 private class WebpPlaybackTracker(val messageId: String) {
     var pendingInitialStart: Boolean = false
     var initialStarted: Boolean = false
+    var wasDetachedAfterStart: Boolean = false
     var pendingReplayTrigger: Int = 0
     var lastHandledReplayTrigger: Int = 0
     var activeDrawable: AnimatedImageDrawable? = null
+    var onReattachAfterDetach: (() -> Unit)? = null
 }
 
 private fun triggerWebpOnceIfAttached(imageView: View, tracker: WebpPlaybackTracker) {
@@ -382,6 +386,7 @@ private fun AnimatedTelegramEmojiGlyph(
     sizeDp: Dp,
     reduceMotion: Boolean,
     shouldAutoPlay: Boolean,
+    showEntrancePop: Boolean = true,
     replayTrigger: Int,
     modifier: Modifier = Modifier
 ) {
@@ -401,7 +406,17 @@ private fun AnimatedTelegramEmojiGlyph(
     var decodedWebpDrawable by remember(messageId, emoji, reduceMotion) {
         mutableStateOf<Drawable?>(null)
     }
-    val webpTracker = remember(messageId, emoji, reduceMotion) { WebpPlaybackTracker(messageId) }
+    var reattachTrigger by remember(messageId, emoji) { mutableIntStateOf(0) }
+    val effectiveReplayTrigger = replayTrigger + reattachTrigger
+    val webpTracker = remember(messageId, emoji, reduceMotion) {
+        WebpPlaybackTracker(messageId)
+    }.apply {
+        onReattachAfterDetach = {
+            if (!reduceMotion) {
+                reattachTrigger++
+            }
+        }
+    }
 
     // Telegram-style elastic squash & stretch + slight playful tilt + one-shot gesture fallback
     val scaleXAnim = remember(messageId, emoji) { Animatable(1f) }
@@ -413,6 +428,7 @@ private fun AnimatedTelegramEmojiGlyph(
     var hasPlayedInitialMotion by remember(messageId, emoji) { mutableStateOf(false) }
     var didEntrancePop by remember(messageId, emoji) { mutableStateOf(false) }
     var lastHandledMotionReplay by remember(messageId, emoji) { mutableIntStateOf(0) }
+    var lastHandledUserTap by remember(messageId, emoji) { mutableIntStateOf(0) }
 
     val supportsAnimatedImageDrawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
@@ -440,9 +456,9 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Re-decode fresh AnimatedImageDrawable from disk cache on tap replay so Frame-0 playback is guaranteed on every OEM
-    LaunchedEffect(loadResult, replayTrigger, reduceMotion) {
-        if (replayTrigger <= 0 || reduceMotion || !supportsAnimatedImageDrawable) return@LaunchedEffect
+    // Re-decode fresh AnimatedImageDrawable from disk cache on tap replay or scroll re-attach so Frame-0 playback is guaranteed on every OEM
+    LaunchedEffect(loadResult, effectiveReplayTrigger, reduceMotion) {
+        if (effectiveReplayTrigger <= 0 || reduceMotion || !supportsAnimatedImageDrawable) return@LaunchedEffect
         val webpReady = loadResult as? TelegramEmojiLoadResult.WebpReady ?: return@LaunchedEffect
         val fresh = decodeAnimatedWebp(webpReady.file)
         if (fresh != null) {
@@ -469,8 +485,8 @@ private fun AnimatedTelegramEmojiGlyph(
     }
 
     // Immediate spring entrance pop + playful tilt at 0ms when newly sent/received so motion starts right away
-    LaunchedEffect(messageId, emoji, shouldAutoPlay, reduceMotion) {
-        if (!reduceMotion && shouldAutoPlay && !didEntrancePop) {
+    LaunchedEffect(messageId, emoji, shouldAutoPlay, showEntrancePop, reduceMotion) {
+        if (!reduceMotion && shouldAutoPlay && showEntrancePop && !didEntrancePop) {
             didEntrancePop = true
             val dir = if (index % 2 == 0) 1f else -1f
             scaleXAnim.snapTo(0.62f)
@@ -508,8 +524,8 @@ private fun AnimatedTelegramEmojiGlyph(
         }
     }
 
-    // Trigger Telegram squash-and-stretch + expressive one-shot fallback + thematic burst on send/receive/tap
-    LaunchedEffect(loadResult, reduceMotion, replayTrigger) {
+    // Trigger Telegram squash-and-stretch + expressive one-shot fallback + thematic burst on send/receive/scroll/tap
+    LaunchedEffect(loadResult, reduceMotion, effectiveReplayTrigger) {
         if (reduceMotion) {
             scaleXAnim.snapTo(1f)
             scaleYAnim.snapTo(1f)
@@ -521,12 +537,16 @@ private fun AnimatedTelegramEmojiGlyph(
         }
 
         val current = loadResult ?: return@LaunchedEffect
-        val isTapReplay = replayTrigger > lastHandledMotionReplay
+        val isTapReplay = replayTrigger > lastHandledUserTap
+        val isReattachReplay = effectiveReplayTrigger > lastHandledMotionReplay
         val shouldRunInitial = !hasPlayedInitialMotion && shouldAutoPlay
-        if (!isTapReplay && !shouldRunInitial) return@LaunchedEffect
+        if (!isTapReplay && !isReattachReplay && !shouldRunInitial) return@LaunchedEffect
 
         if (isTapReplay) {
-            lastHandledMotionReplay = replayTrigger
+            lastHandledUserTap = replayTrigger
+        }
+        if (isReattachReplay) {
+            lastHandledMotionReplay = effectiveReplayTrigger
         }
         hasPlayedInitialMotion = true
         val usesFallbackGlyph = current !is TelegramEmojiLoadResult.LottieReady &&
@@ -741,7 +761,7 @@ private fun AnimatedTelegramEmojiGlyph(
                     sizeDp = sizeDp,
                     reduceMotion = reduceMotion,
                     shouldAutoPlay = shouldAutoPlay,
-                    replayTrigger = replayTrigger,
+                    replayTrigger = effectiveReplayTrigger,
                     effectTrigger = effectiveEffectTrigger,
                     idleMotion = idleMotion,
                     verifyVisiblePixels = (customLoader == null),
@@ -780,8 +800,8 @@ private fun AnimatedTelegramEmojiGlyph(
                     if (shouldAutoPlay && webpTracker.lastHandledReplayTrigger == 0 && !webpTracker.initialStarted && !webpTracker.pendingInitialStart) {
                         webpTracker.pendingInitialStart = true
                     }
-                    if (replayTrigger > webpTracker.lastHandledReplayTrigger) {
-                        webpTracker.pendingReplayTrigger = replayTrigger
+                    if (effectiveReplayTrigger > webpTracker.lastHandledReplayTrigger) {
+                        webpTracker.pendingReplayTrigger = effectiveReplayTrigger
                     }
                 }
                 AndroidView(
@@ -794,14 +814,22 @@ private fun AnimatedTelegramEmojiGlyph(
                             importantForAccessibility = ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO
                             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                                 override fun onViewAttachedToWindow(v: View) {
-                                    v.postOnAnimation {
-                                        triggerWebpOnceIfAttached(v, webpTracker)
+                                    if (webpTracker.wasDetachedAfterStart) {
+                                        webpTracker.wasDetachedAfterStart = false
+                                        webpTracker.onReattachAfterDetach?.invoke()
+                                    } else {
+                                        v.postOnAnimation {
+                                            triggerWebpOnceIfAttached(v, webpTracker)
+                                        }
                                     }
                                 }
 
                                 override fun onViewDetachedFromWindow(v: View) {
                                     val anim = (v as? ImageView)?.drawable as? AnimatedImageDrawable
                                     anim?.stop()
+                                    if (webpTracker.initialStarted) {
+                                        webpTracker.wasDetachedAfterStart = true
+                                    }
                                 }
                             })
                             addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
