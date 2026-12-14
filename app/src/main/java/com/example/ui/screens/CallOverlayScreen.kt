@@ -183,6 +183,11 @@ fun CallOverlayScreen(
         }
     )
 
+    val showLiveRemoteVideo = callState.callType == CallType.VIDEO &&
+        callState.isConnected &&
+        hasRemoteVideo &&
+        hasRemoteVideoFrame
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -194,7 +199,7 @@ fun CallOverlayScreen(
         val maxDragDownPx = with(density) { 24.dp.toPx() }
 
         // Remote full-screen WebRTC Video Renderer when video track is attached;
-        // keeps an opaque backdrop over the SurfaceView punch-hole until the first real frame renders.
+        // keeps an opaque backdrop over the SurfaceView punch-hole until the call connects and a valid remote frame renders.
         if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
             AndroidView(
                 factory = { ctx ->
@@ -216,7 +221,7 @@ fun CallOverlayScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        if (hasRemoteVideoFrame) {
+                        if (showLiveRemoteVideo) {
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Black.copy(alpha = 0.65f),
@@ -308,8 +313,8 @@ fun CallOverlayScreen(
                 }
             }
 
-            // Center Avatar (shown for voice calls or until first decoded remote video frame renders)
-            if (callState.callType == CallType.VOICE || !hasRemoteVideoFrame) {
+            // Center Avatar (shown for voice calls or until live remote video renders while connected)
+            if (!showLiveRemoteVideo) {
                 Box(contentAlignment = Alignment.Center) {
                     if (!callState.isConnected) {
                         Box(
@@ -458,8 +463,8 @@ fun CallOverlayScreen(
                 (if (showScreenShareBtn) 1 else 0) +
                 (if (showSwitchCamBtn) 1 else 0) +
                 (if (showCarrierBtn) 1 else 0)
-            val useTwoRowFlow = controlCount >= 7 || availableWidth < 340.dp
-            val compactButtons = controlCount >= 6
+            val useTwoRowFlow = controlCount >= 6 || availableWidth < 340.dp
+            val compactButtons = controlCount >= 7
             val actionButtonSize = if (compactButtons) 48.dp else 52.dp
             val hangupButtonSize = if (compactButtons) 52.dp else 60.dp
 
@@ -596,9 +601,9 @@ fun CallOverlayScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 14.dp, horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        maxItemsInEachRow = 4
+                        maxItemsInEachRow = if (controlCount == 6) 3 else 4
                     ) {
                         renderButtons()
                     }
@@ -680,6 +685,7 @@ fun InAppFloatingCallOverlay(
                     .clickable(onClick = onMaximize)
                     .testTag("in_app_floating_call_card")
             ) {
+                val showFloatingLiveVideo = callState.isConnected && hasRemoteVideo && hasRemoteVideoFrame
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (hasRemoteVideo && webRtcCallManager != null) {
                         AndroidView(
@@ -697,7 +703,7 @@ fun InAppFloatingCallOverlay(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    if (!hasRemoteVideoFrame || webRtcCallManager == null) {
+                    if (!showFloatingLiveVideo || webRtcCallManager == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -987,6 +993,10 @@ fun CallPictureInPictureView(
             .background(pipBackdrop)
             .testTag("system_pip_call_view")
     ) {
+        val showPipLiveVideo = callState.callType == CallType.VIDEO &&
+            callState.isConnected &&
+            hasRemoteVideo &&
+            hasRemoteVideoFrame
         if (callState.callType == CallType.VIDEO && hasRemoteVideo && webRtcCallManager != null) {
             AndroidView(
                 factory = { ctx ->
@@ -1003,7 +1013,7 @@ fun CallPictureInPictureView(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        if (callState.callType == CallType.VIDEO && hasRemoteVideoFrame && webRtcCallManager != null) {
+        if (showPipLiveVideo && webRtcCallManager != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

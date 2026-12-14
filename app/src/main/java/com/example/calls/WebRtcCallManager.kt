@@ -86,9 +86,16 @@ class WebRtcCallManager(
     )
 
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
+    private val sdpLock = Any()
     private var remoteDescriptionSet = false
     private var lastAppliedAnswerSdp: String? = null
+    private var pendingRemoteAnswerSdp: String? = null
     private var lastAppliedOfferSdp: String? = null
+    private var inFlightOfferSdp: String? = null
+    @Volatile
+    private var pendingRemoteRestartRequest: Boolean = false
+    @Volatile
+    private var remoteVideoHasValidDimensions: Boolean = false
 
     private var isCallerRole: Boolean = false
     private var currentIsVideoCall: Boolean = false
@@ -99,6 +106,7 @@ class WebRtcCallManager(
     private var iceRestartCount: Int = 0
     private var lastIceRestartAtMs: Long = 0L
     private var pendingDisconnectRestartRunnable: Runnable? = null
+    private var pendingCheckingRecoveryRunnable: Runnable? = null
 
     private val _hasRemoteVideo = MutableStateFlow(false)
     val hasRemoteVideo: StateFlow<Boolean> = _hasRemoteVideo.asStateFlow()
@@ -133,12 +141,16 @@ class WebRtcCallManager(
         private const val ICE_RESTART_COOLDOWN_MS = 6_000L
         private const val REMOTE_RESTART_REQUEST_COOLDOWN_MS = 4_000L
         private const val DISCONNECT_RECOVERY_DELAY_MS = 2_500L
+        private const val CHECKING_RECOVERY_DELAY_MS = 8_000L
 
         const val ICE_RESTART_SIGNAL_MID = "__FAMICHAT_CMD__"
         const val ICE_RESTART_SIGNAL_CMD = "ICE_RESTART_REQUEST"
 
         fun isIceRestartRequestSignal(sdpMid: String, candidate: String): Boolean =
             sdpMid == ICE_RESTART_SIGNAL_MID && candidate.startsWith(ICE_RESTART_SIGNAL_CMD)
+
+        fun isValidRemoteVideoFrameSize(width: Int, height: Int): Boolean =
+            width > 0 && height > 0
 
         /**
          * Builds the ordered TURN/TURNS server URI list.
@@ -354,10 +366,16 @@ class WebRtcCallManager(
                 val events = if (!isLocal) {
                     object : RendererCommon.RendererEvents {
                         override fun onFirstFrameRendered() {
-                            _hasRemoteVideoFrame.value = true
+                            if (remoteVideoHasValidDimensions) {
+                                _hasRemoteVideoFrame.value = true
+                            }
                         }
 
-                        override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {}
+                        override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+                            val valid = isValidRemoteVideoFrameSize(videoWidth, videoHeight)
+                            remoteVideoHasValidDimensions = valid
+                            _hasRemoteVideoFrame.value = valid
+                        }
                     }
                 } else {
                     null
@@ -504,6 +522,41 @@ class WebRtcCallManager(
         pendingDisconnectRestartRunnable = null
     }
 
+    private fun cancelPendingCheckingRecovery() {
+        pendingCheckingRecoveryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingCheckingRecoveryRunnable = null
+    }
+
+    private fun scheduleCheckingRecoveryIfNeeded() {
+        if (iceRestartCount >= MAX_ICE_RESTARTS) return
+        cancelPendingCheckingRecovery()
+        val runnable = Runnable {
+            val pc = peerConnection ?: return@Runnable
+            if (pc.iceConnectionState() != PeerConnection.IceConnectionState.CHECKING) return@Runnable
+            if (!remoteDescriptionSet) {
+                if (isCallerRole) pendingRemoteRestartRequest = true
+                return@Runnable
+            }
+            if (iceRestartCount >= MAX_ICE_RESTARTS) return@Runnable
+            val now = System.currentTimeMillis()
+            if (now - lastIceRestartAtMs < ICE_RESTART_COOLDOWN_MS) return@Runnable
+            if (isCallerRole) {
+                if (pc.signalingState() == PeerConnection.SignalingState.STABLE) {
+                    executeCallerIceRestart(pc)
+                } else {
+                    pendingRemoteRestartRequest = true
+                }
+            } else {
+                iceRestartCount++
+                lastIceRestartAtMs = now
+                _iceStateText.value = "Solicitando reconexión..."
+                onIceRestartRequestedCallback?.invoke()
+            }
+        }
+        pendingCheckingRecoveryRunnable = runnable
+        mainHandler.postDelayed(runnable, CHECKING_RECOVERY_DELAY_MS)
+    }
+
     private fun scheduleIceRestartIfNeeded(immediate: Boolean) {
         if (!remoteDescriptionSet) return
         if (iceRestartCount >= MAX_ICE_RESTARTS) return
@@ -522,7 +575,10 @@ class WebRtcCallManager(
             }
             if (iceRestartCount >= MAX_ICE_RESTARTS) return@Runnable
             if (isCallerRole) {
-                if (pc.signalingState() != PeerConnection.SignalingState.STABLE) return@Runnable
+                if (pc.signalingState() != PeerConnection.SignalingState.STABLE) {
+                    pendingRemoteRestartRequest = true
+                    return@Runnable
+                }
                 executeCallerIceRestart(pc)
             } else {
                 iceRestartCount++
@@ -538,14 +594,26 @@ class WebRtcCallManager(
 
     fun performCallerIceRestartFromRemoteRequest() {
         mainHandler.post {
-            if (!isCallerRole || !remoteDescriptionSet) return@post
-            val pc = peerConnection ?: return@post
-            if (pc.signalingState() != PeerConnection.SignalingState.STABLE) return@post
+            if (!isCallerRole) return@post
+            val pc = peerConnection
+            if (pc == null || !remoteDescriptionSet || pc.signalingState() != PeerConnection.SignalingState.STABLE) {
+                pendingRemoteRestartRequest = true
+                return@post
+            }
             if (iceRestartCount >= MAX_ICE_RESTARTS) return@post
             val now = System.currentTimeMillis()
             if (now - lastIceRestartAtMs < REMOTE_RESTART_REQUEST_COOLDOWN_MS) return@post
+            pendingRemoteRestartRequest = false
             executeCallerIceRestart(pc)
         }
+    }
+
+    private fun drainPendingRemoteRestartRequest() {
+        if (!pendingRemoteRestartRequest || !isCallerRole) return
+        val pc = peerConnection ?: return
+        if (!remoteDescriptionSet || pc.signalingState() != PeerConnection.SignalingState.STABLE) return
+        pendingRemoteRestartRequest = false
+        performCallerIceRestartFromRemoteRequest()
     }
 
     private fun executeCallerIceRestart(pc: PeerConnection) {
@@ -573,6 +641,10 @@ class WebRtcCallManager(
                             object : SimpleSdpObserver() {
                                 override fun onSetSuccess() {
                                     onOfferCreatedCallback?.invoke(tuned.description)
+                                    val queuedAnswer = synchronized(sdpLock) { pendingRemoteAnswerSdp }
+                                    if (!queuedAnswer.isNullOrBlank()) {
+                                        applyRemoteAnswerIfNeeded(queuedAnswer)
+                                    }
                                 }
                             },
                             tuned
@@ -590,7 +662,7 @@ class WebRtcCallManager(
         onLocalIceCandidate: (IceCandidate) -> Unit,
         onIceConnected: () -> Unit
     ): PeerConnection? {
-        closeSessionInternal(clearRenderers = false)
+        closeSessionInternal(clearRenderers = false, clearPendingSignalState = false)
         if (!ensureFactoryReady()) return null
         val factory = peerConnectionFactory ?: return null
         val egl = eglBase ?: return null
@@ -631,20 +703,27 @@ class WebRtcCallManager(
                     when (state) {
                         PeerConnection.IceConnectionState.CHECKING -> {
                             _iceStateText.value = "Estableciendo audio/video HD..."
+                            scheduleCheckingRecoveryIfNeeded()
                         }
                         PeerConnection.IceConnectionState.CONNECTED,
                         PeerConnection.IceConnectionState.COMPLETED -> {
                             cancelPendingDisconnectRecovery()
+                            cancelPendingCheckingRecovery()
                             iceRestartCount = 0
+                            pendingRemoteRestartRequest = false
                             applyAdaptiveMediaBitrates()
                             _iceStateText.value = if (currentIsVideoCall) "Video HD en vivo" else "Voz HD en vivo"
                             mainHandler.post { onIceConnected() }
                         }
                         PeerConnection.IceConnectionState.DISCONNECTED -> {
+                            cancelPendingCheckingRecovery()
                             _iceStateText.value = "Reconectando señal..."
                             scheduleIceRestartIfNeeded(immediate = false)
                         }
                         PeerConnection.IceConnectionState.FAILED -> {
+                            cancelPendingCheckingRecovery()
+                            remoteVideoHasValidDimensions = false
+                            _hasRemoteVideoFrame.value = false
                             _iceStateText.value = "Reintentando conexión..."
                             scheduleIceRestartIfNeeded(immediate = true)
                         }
@@ -814,6 +893,10 @@ class WebRtcCallManager(
                             object : SimpleSdpObserver() {
                                 override fun onSetSuccess() {
                                     onOfferCreated(tuned.description)
+                                    val queuedAnswer = synchronized(sdpLock) { pendingRemoteAnswerSdp }
+                                    if (!queuedAnswer.isNullOrBlank()) {
+                                        applyRemoteAnswerIfNeeded(queuedAnswer)
+                                    }
                                 }
 
                                 override fun onSetFailure(error: String?) {
@@ -852,11 +935,17 @@ class WebRtcCallManager(
             }
             isCallerRole = false
             onIceRestartRequestedCallback = onIceRestartRequested
-            lastAppliedOfferSdp = offerSdp
+            synchronized(sdpLock) {
+                inFlightOfferSdp = offerSdp
+            }
             val remoteOffer = SessionDescription(SessionDescription.Type.OFFER, tuneSdpForHdQuality(offerSdp))
             pc.setRemoteDescription(
                 object : SimpleSdpObserver() {
                     override fun onSetSuccess() {
+                        synchronized(sdpLock) {
+                            lastAppliedOfferSdp = offerSdp
+                            inFlightOfferSdp = null
+                        }
                         remoteDescriptionSet = true
                         drainPendingCandidates()
                         val constraints = MediaConstraints().apply {
@@ -900,12 +989,18 @@ class WebRtcCallManager(
                     }
 
                     override fun onSetFailure(error: String?) {
+                        synchronized(sdpLock) {
+                            if (inFlightOfferSdp == offerSdp) inFlightOfferSdp = null
+                        }
                         onCallError("Error de señalización en la llamada.")
                     }
                 },
                 remoteOffer
             )
         } catch (_: Throwable) {
+            synchronized(sdpLock) {
+                if (inFlightOfferSdp == offerSdp) inFlightOfferSdp = null
+            }
             onCallError("No se pudo conectar la llamada.")
         }
     }
@@ -918,14 +1013,23 @@ class WebRtcCallManager(
         onAnswerCreated: (String) -> Unit,
         onCallError: (String) -> Unit = {}
     ) {
-        if (offerSdp.isBlank() || offerSdp == lastAppliedOfferSdp) return
+        if (offerSdp.isBlank()) return
+        synchronized(sdpLock) {
+            if (offerSdp == lastAppliedOfferSdp || offerSdp == inFlightOfferSdp) return
+        }
         val pc = peerConnection ?: return
         try {
-            lastAppliedOfferSdp = offerSdp
+            synchronized(sdpLock) {
+                inFlightOfferSdp = offerSdp
+            }
             val remoteOffer = SessionDescription(SessionDescription.Type.OFFER, tuneSdpForHdQuality(offerSdp))
             pc.setRemoteDescription(
                 object : SimpleSdpObserver() {
                     override fun onSetSuccess() {
+                        synchronized(sdpLock) {
+                            lastAppliedOfferSdp = offerSdp
+                            inFlightOfferSdp = null
+                        }
                         remoteDescriptionSet = true
                         drainPendingCandidates()
                         val constraints = MediaConstraints().apply {
@@ -966,28 +1070,59 @@ class WebRtcCallManager(
                     }
 
                     override fun onSetFailure(error: String?) {
+                        synchronized(sdpLock) {
+                            if (inFlightOfferSdp == offerSdp) inFlightOfferSdp = null
+                        }
                         onCallError("Se perdió la reconexión de la llamada.")
                     }
                 },
                 remoteOffer
             )
         } catch (_: Throwable) {
+            synchronized(sdpLock) {
+                if (inFlightOfferSdp == offerSdp) inFlightOfferSdp = null
+            }
             onCallError("Se perdió la reconexión de la llamada.")
         }
     }
 
     fun applyRemoteAnswerIfNeeded(answerSdp: String) {
-        if (answerSdp.isBlank() || answerSdp == lastAppliedAnswerSdp) return
-        val pc = peerConnection ?: return
+        if (answerSdp.isBlank()) return
+        val pc = peerConnection
+        synchronized(sdpLock) {
+            if (answerSdp == lastAppliedAnswerSdp) return
+            if (pc == null || pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                pendingRemoteAnswerSdp = answerSdp
+                return
+            }
+            if (pendingRemoteAnswerSdp == answerSdp) {
+                pendingRemoteAnswerSdp = null
+            }
+        }
+        val activePc = pc ?: return
         try {
-            lastAppliedAnswerSdp = answerSdp
             val remoteAnswer = SessionDescription(SessionDescription.Type.ANSWER, tuneSdpForHdQuality(answerSdp))
-            pc.setRemoteDescription(
+            activePc.setRemoteDescription(
                 object : SimpleSdpObserver() {
                     override fun onSetSuccess() {
+                        synchronized(sdpLock) {
+                            lastAppliedAnswerSdp = answerSdp
+                            if (pendingRemoteAnswerSdp == answerSdp) {
+                                pendingRemoteAnswerSdp = null
+                            }
+                        }
                         remoteDescriptionSet = true
                         drainPendingCandidates()
                         applyAdaptiveMediaBitrates()
+                        mainHandler.post { drainPendingRemoteRestartRequest() }
+                    }
+
+                    override fun onSetFailure(error: String?) {
+                        synchronized(sdpLock) {
+                            if (lastAppliedAnswerSdp == answerSdp) {
+                                lastAppliedAnswerSdp = null
+                            }
+                        }
                     }
                 },
                 remoteAnswer
@@ -1229,8 +1364,11 @@ class WebRtcCallManager(
     fun unbindRemoteVideoRenderer(renderer: SurfaceViewRenderer) {
         mainHandler.post {
             runCatching { remoteVideoTrack?.removeSink(renderer) }
+            runCatching { renderer.clearImage() }
             if (boundRemoteRenderer === renderer) {
                 boundRemoteRenderer = null
+                remoteVideoHasValidDimensions = false
+                _hasRemoteVideoFrame.value = false
             }
             if (initializedRenderers.remove(renderer)) {
                 runCatching { renderer.release() }
@@ -1238,9 +1376,17 @@ class WebRtcCallManager(
         }
     }
 
-    private fun closeSessionInternal(clearRenderers: Boolean = true) {
+    fun prepareNewCallSession() {
+        closeSessionInternal(clearRenderers = false, clearPendingSignalState = true)
+    }
+
+    private fun closeSessionInternal(
+        clearRenderers: Boolean = true,
+        clearPendingSignalState: Boolean = true
+    ) {
         releaseLocks()
         cancelPendingDisconnectRecovery()
+        cancelPendingCheckingRecovery()
         isCallerRole = false
         currentIsVideoCall = false
         _isCameraStreaming.value = false
@@ -1249,11 +1395,21 @@ class WebRtcCallManager(
         iceRestartCount = 0
         lastIceRestartAtMs = 0L
         remoteDescriptionSet = false
-        lastAppliedAnswerSdp = null
-        lastAppliedOfferSdp = null
-        synchronized(pendingRemoteCandidates) {
-            pendingRemoteCandidates.clear()
+        synchronized(sdpLock) {
+            lastAppliedAnswerSdp = null
+            lastAppliedOfferSdp = null
+            inFlightOfferSdp = null
+            if (clearPendingSignalState) {
+                pendingRemoteAnswerSdp = null
+            }
         }
+        if (clearPendingSignalState) {
+            pendingRemoteRestartRequest = false
+            synchronized(pendingRemoteCandidates) {
+                pendingRemoteCandidates.clear()
+            }
+        }
+        remoteVideoHasValidDimensions = false
         _hasRemoteVideo.value = false
         _hasRemoteVideoFrame.value = false
         _isScreenSharing.value = false

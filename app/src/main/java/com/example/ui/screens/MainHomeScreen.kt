@@ -134,6 +134,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.CallDirection
 import com.example.data.model.CallRecordEntity
 import com.example.data.model.CallType
+import com.example.data.model.ChatThreadEntity
 import com.example.data.model.ChatType
 import com.example.data.model.FamilyEventEntity
 import com.example.data.model.FamilyMemberEntity
@@ -152,6 +153,7 @@ import com.example.ui.components.UserProfileOptionsDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ChatThreadUi
+import com.example.ui.viewmodel.FamilyViewModel
 import com.example.ui.viewmodel.GlobalMessageSearchHit
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.StatusComposerMode
@@ -690,8 +692,17 @@ fun MainHomeScreen(
                             )
                             MainTab.CALLS -> CallsListSection(
                                 calls = calls,
-                                onCallBack = { call, type ->
-                                    onStartCall(call.chatId, call.title, call.avatarEmoji, call.avatarColorHex, type)
+                                activeMemberId = activeMember.id,
+                                chats = chatPreviews.map { it.chat },
+                                allMembers = allMembers,
+                                onCallBack = { target, type ->
+                                    onStartCall(
+                                        target.chatId,
+                                        target.title,
+                                        target.avatarEmoji,
+                                        target.avatarColorHex,
+                                        type
+                                    )
                                 }
                             )
                             MainTab.UPDATES -> UpdatesTabScreen(
@@ -1555,7 +1566,10 @@ private fun ChatRowItem(
 @Composable
 private fun CallsListSection(
     calls: List<CallRecordEntity>,
-    onCallBack: (CallRecordEntity, CallType) -> Unit
+    activeMemberId: String,
+    chats: List<ChatThreadEntity>,
+    allMembers: List<FamilyMemberEntity>,
+    onCallBack: (FamilyViewModel.Companion.CallBackTarget, CallType) -> Unit
 ) {
     if (calls.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1572,6 +1586,9 @@ private fun CallsListSection(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items(calls, key = { it.id }) { call ->
+            val resolvedTarget = remember(call, activeMemberId, chats, allMembers) {
+                FamilyViewModel.resolveCallBackTarget(call, activeMemberId, chats, allMembers)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1580,14 +1597,14 @@ private fun CallsListSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MemberAvatar(
-                    emoji = call.avatarEmoji,
-                    colorHex = call.avatarColorHex,
+                    emoji = resolvedTarget.avatarEmoji,
+                    colorHex = resolvedTarget.avatarColorHex,
                     size = 48.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = call.title,
+                        text = resolvedTarget.title,
                         style = MaterialTheme.typography.titleMedium,
                         color = if (call.direction == CallDirection.MISSED) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface
@@ -1616,7 +1633,7 @@ private fun CallsListSection(
                     }
                 }
                 IconButton(
-                    onClick = { onCallBack(call, CallType.VOICE) },
+                    onClick = { onCallBack(resolvedTarget, CallType.VOICE) },
                     modifier = Modifier.testTag("callback_voice_${call.id}")
                 ) {
                     Icon(
@@ -1626,7 +1643,7 @@ private fun CallsListSection(
                     )
                 }
                 IconButton(
-                    onClick = { onCallBack(call, CallType.VIDEO) },
+                    onClick = { onCallBack(resolvedTarget, CallType.VIDEO) },
                     modifier = Modifier.testTag("callback_video_${call.id}")
                 ) {
                     Icon(

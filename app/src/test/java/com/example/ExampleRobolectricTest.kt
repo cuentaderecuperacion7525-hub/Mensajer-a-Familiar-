@@ -6782,11 +6782,16 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Conectando audio/video...").assertIsDisplayed()
     composeTestRule.onNodeWithText("Colgar").assertIsDisplayed()
 
+    val cameraBounds = composeTestRule.onNodeWithTag("call_camera_button").assertIsDisplayed().getUnclippedBoundsInRoot()
     val switchBounds = composeTestRule.onNodeWithTag("call_switch_camera_button").assertIsDisplayed().getUnclippedBoundsInRoot()
     val hangupBounds = composeTestRule.onNodeWithTag("call_hangup_button").assertIsDisplayed().getUnclippedBoundsInRoot()
     assertTrue(
       "El botón Girar no debe encimarse con el botón Colgar (switchRight=${switchBounds.right}, hangupLeft=${hangupBounds.left})",
       switchBounds.right <= hangupBounds.left + 1.dp || switchBounds.bottom <= hangupBounds.top + 1.dp
+    )
+    assertTrue(
+      "En videollamada de 6 botones los controles deben distribuirse en 2 filas limpias (cameraBottom=${cameraBounds.bottom}, hangupTop=${hangupBounds.top})",
+      cameraBounds.bottom <= hangupBounds.top + 1.dp
     )
   }
 }

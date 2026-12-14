@@ -1,5 +1,13 @@
 # Novedades de FamiChat
 
+## 2.9.50
+- **Llamadas y videollamadas corregidas entre todos los familiares**: Se eliminaron bloqueos de permisos y pérdidas de señalización WebRTC (ICE y SDP) para que cualquier familiar pueda llamar al administrador o entre ellos con audio y video en tiempo real, incluyendo la devolución de llamada correcta desde la pestaña `Llamadas`.
+- **Sin pantalla negra ni reconexión atorada**: El fondo con el avatar del contacto se mantiene visible hasta enlazar una imagen real y la conexión se recupera automáticamente si la señal de red tarda en responder.
+- **Botón Colgar siempre legible**: Los controles de videollamada se organizan en dos filas equilibradas en pantallas compactas para evitar saltos de línea o cortes en `Colgar`.
+
+## 2.9.49
+- **Llamadas y videollamadas entre familiares habilitadas de inmediato**: Se optimizó el flujo de recepción de llamadas (`rawCalls`) para que los miembros de la familia reciban notificaciones y alertas de llamada en tiempo real sin requerir retrasos de inicio, permitiendo que cualquier familiar marque a otros o al administrador sin restricciones de canal.
+
 ## 2.9.48
 - **Llamadas y videollamadas entre todos los familiares**: Se corrigieron bloqueos de señalización y resolución de destinatarios para que cualquier integrante pueda llamar a otro o al administrador en voz y video, priorizando puertos compatibles con redes móviles (80 UDP/TCP y 443 TCP/TLS) en OpenRelay y sincronizando automáticamente en la nube el servidor TURN de la familia.
 - **Sin cuadro negro al conectar videollamadas**: Ahora el avatar y el nombre del familiar permanecen visibles mientras termina de enlazar el video real, evitando pantallas negras intermedias.

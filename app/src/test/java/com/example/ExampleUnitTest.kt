@@ -1529,4 +1529,53 @@ class ExampleUnitTest {
     assertEquals("u_fam", familyCloudTurn.turnUsername)
     assertEquals("p_fam", familyCloudTurn.turnCredential)
   }
+
+  @Test
+  fun `resolveCallBackTarget resolves real remote member instead of calling self or whole family`() {
+    val papa = FamilyMemberEntity("m_papa", "Papá", "Papá", true, "#1A73E8", "👨🏽")
+    val mama = FamilyMemberEntity("m_mama", "Mamá", "Mamá", false, "#6B4FD8", "👩🏽")
+    val hijo1 = FamilyMemberEntity("m_hijo1", "Cristopher", "Hijo", false, "#C94521", "🧑🏽")
+    val all = listOf(papa, mama, hijo1)
+
+    // When Papá called Cristopher using Cristopher's virtual_direct chatId,
+    // Cristopher calling back from Calls tab must resolve Papá, not self!
+    val incomingFromPapa = com.example.data.model.CallRecordEntity(
+      id = "call_1",
+      chatId = "virtual_direct_m_hijo1",
+      title = "Cristopher",
+      callerId = "m_papa",
+      avatarColorHex = "#C94521",
+      avatarEmoji = "🧑🏽",
+      callType = com.example.data.model.CallType.VIDEO,
+      direction = com.example.data.model.CallDirection.INCOMING,
+      durationSec = 0,
+      timestamp = 1_700_000_000_000L,
+      targetMemberIdsJson = "[\"m_hijo1\"]"
+    )
+    val backToPapa = com.example.ui.viewmodel.FamilyViewModel.resolveCallBackTarget(
+      call = incomingFromPapa,
+      meId = "m_hijo1",
+      chats = emptyList(),
+      allMembers = all
+    )
+    assertEquals("virtual_direct_m_papa", backToPapa.chatId)
+    assertEquals("Papá", backToPapa.title)
+
+    // Guard: dialing a virtual_direct pointing to self must return emptyList instead of entire family
+    val selfVirtual = com.example.ui.viewmodel.FamilyViewModel.resolveCallTargetMemberIds(
+      chatId = "virtual_direct_m_hijo1",
+      meId = "m_hijo1",
+      chat = null,
+      allMembers = all
+    )
+    assertEquals(emptyList<String>(), selfVirtual)
+  }
+
+  @Test
+  fun `webrtc validates positive remote video frame dimensions before dismissing placeholder`() {
+    assertFalse(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(0, 0))
+    assertFalse(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(1280, 0))
+    assertFalse(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(0, 720))
+    assertTrue(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(1280, 720))
+  }
 }

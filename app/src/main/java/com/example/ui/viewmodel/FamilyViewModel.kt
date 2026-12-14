@@ -658,7 +658,7 @@ class FamilyViewModel(
         if (ready) fid else null
     }.distinctUntilChanged()
 
-    private val rawCalls: StateFlow<List<CallRecordEntity>> = secondaryFamilyIdFlow
+    private val rawCalls: StateFlow<List<CallRecordEntity>> = _activeFamilyId
         .flatMapLatest { fid ->
             if (fid.isNullOrBlank()) flowOf(emptyList())
             else cloudRepo.observeCalls(fid, currentUserId).safeFirestoreFlow(emptyList())
@@ -5294,38 +5294,32 @@ class FamilyViewModel(
             members.value.find { it.id == targets.firstOrNull() }?.phoneNumber ?: ""
         } else ""
 
-        val resolvedTargets = targets.ifEmpty { listOf(meId) }
+        val resolvedTargets = targets
+        if (resolvedTargets.isEmpty()) {
+            showMessage("No se encontró el contacto para iniciar la llamada")
+            return
+        }
         val targetMembers = resolvedTargets.mapNotNull { tId -> members.value.find { it.id == tId } }
         if (meMember != null && targetMembers.any { !MemberVisibilityHelper.canMembersInteract(meMember, it) }) {
             showMessage("Este contacto no está disponible para llamadas")
             return
         }
-        val famMemberUids = activeFamily.value?.memberUids.orEmpty()
-        val targetLinkedUids = targetMembers.mapNotNull { m ->
-            m.linkedAuthUid.takeIf { uid -> uid.isNotBlank() && (famMemberUids.isEmpty() || uid in famMemberUids) }
-        }
-        val callMemberUids = (currentMemberUids() + listOf(currentUserId) + targetLinkedUids).distinct()
-        val scopedParticipantUids = if (
-            targetMembers.size == resolvedTargets.size &&
-            targetMembers.all {
-                it.linkedAuthUid.isNotBlank() &&
-                    it.activeDeviceId.isNotBlank() &&
-                    (famMemberUids.isEmpty() || it.linkedAuthUid in famMemberUids)
-            }
-        ) {
-            (listOf(currentUserId) + targetMembers.map { it.linkedAuthUid }).distinct()
-        } else {
-            emptyList()
-        }
+        val safeTitle = title.trim().ifBlank {
+            targetMembers.firstOrNull()?.name ?: "Llamada"
+        }.take(60)
+        val safeEmoji = avatarEmoji.ifBlank { "📞" }.take(16)
+        val safeColorHex = avatarColorHex.ifBlank { "#1A73E8" }.take(16)
+        val isRestrictedCall = (meMember != null && MemberVisibilityHelper.isMemberRestricted(meMember)) ||
+            targetMembers.any { MemberVisibilityHelper.isMemberRestricted(it) }
 
         val callId = "call_${UUID.randomUUID().toString().replace("-", "").take(10)}"
         val record = CallRecordEntity(
             id = callId,
             chatId = chatId,
-            title = title,
+            title = safeTitle,
             callerId = meId,
-            avatarColorHex = avatarColorHex,
-            avatarEmoji = avatarEmoji,
+            avatarColorHex = safeColorHex,
+            avatarEmoji = safeEmoji,
             callType = callType,
             direction = CallDirection.OUTGOING,
             durationSec = 0,
@@ -5334,7 +5328,7 @@ class FamilyViewModel(
             targetMemberIdsJson = JsonHelpers.encodeStringList(resolvedTargets),
             connectedAt = 0L,
             authorUid = currentUserId,
-            participantUids = scopedParticipantUids
+            participantUids = emptyList()
         )
 
         val canUseCamera = callType == CallType.VIDEO && hasCameraPermission()
@@ -5345,13 +5339,14 @@ class FamilyViewModel(
             else -> chatPreviews.value.find { it.chat.id == chatId }?.displayPhotoData.orEmpty()
         }
         webRtcCallManager.ensureFactoryReady()
+        webRtcCallManager.prepareNewCallSession()
         callMonitorJob?.cancel()
         _activeCall.value = ActiveCallUiState(
             callId = callId,
             chatId = chatId,
-            title = title,
-            avatarEmoji = avatarEmoji,
-            avatarColorHex = avatarColorHex,
+            title = safeTitle,
+            avatarEmoji = safeEmoji,
+            avatarColorHex = safeColorHex,
             avatarPhotoData = resolvedPhotoData,
             isGroupCall = isGroupCall,
             callType = callType,
@@ -5364,10 +5359,29 @@ class FamilyViewModel(
             targetPhoneNumber = otherPhone
         )
         voiceAudio.startRingtone(isIncoming = false)
-        FamiChatCallService.start(appContext, title, callType == CallType.VIDEO)
+        FamiChatCallService.start(appContext, safeTitle, callType == CallType.VIDEO)
 
         val activeIceScope = resetCallIceScope()
         viewModelScope.launch {
+            val freshFamUids = withTimeoutOrNull(1_500L) { cloudRepo.fetchFamilyUidsOnce(famId) }.orEmpty()
+            val allFamUids = (currentMemberUids() + freshFamUids + listOf(currentUserId))
+                .filter { it.isNotBlank() }
+                .distinct()
+            val targetLinkedUids = targetMembers.mapNotNull { it.linkedAuthUid.takeIf(String::isNotBlank) }
+            val callMemberUids = if (isRestrictedCall) {
+                (
+                    listOf(currentUserId) +
+                        targetLinkedUids +
+                        listOfNotNull(activeFamily.value?.ownerUid?.takeIf(String::isNotBlank))
+                    ).filter { it.isNotBlank() }.distinct().ifEmpty { allFamUids }
+            } else {
+                (allFamUids + targetLinkedUids).distinct()
+            }
+
+            if (_activeCall.value?.callId != callId) {
+                cancelCallIceScope()
+                return@launch
+            }
             val createRes = cloudRepo.createCall(famId, record, callMemberUids, currentUserId)
             if (createRes.isFailure) {
                 cancelCallIceScope()
@@ -5388,7 +5402,7 @@ class FamilyViewModel(
                 isVideoCall = callType == CallType.VIDEO,
                 onOfferCreated = { offerSdp ->
                     activeIceScope.launch {
-                        cloudRepo.updateCallSdpOffer(famId, callId, offerSdp)
+                        updateCallOfferWithRetry(famId, callId, offerSdp)
                     }
                 },
                 onLocalIceCandidate = { cand ->
@@ -5417,6 +5431,28 @@ class FamilyViewModel(
         }
     }
 
+    private suspend fun updateCallOfferWithRetry(famId: String, callId: String, offerSdp: String) {
+        repeat(3) { attempt ->
+            if (_activeCall.value?.callId != callId) return
+            val res = cloudRepo.updateCallSdpOffer(famId, callId, offerSdp)
+            if (res.isSuccess) return
+            val code = res.exceptionOrNull()?.unwrapFirestoreException()?.code
+            if (isNonRetryableFirestoreCode(code) || attempt == 2) return
+            delay(350L * (attempt + 1))
+        }
+    }
+
+    private suspend fun updateCallAnswerWithRetry(famId: String, callId: String, answerSdp: String) {
+        repeat(3) { attempt ->
+            if (_activeCall.value?.callId != callId) return
+            val res = cloudRepo.updateCallSdpAnswer(famId, callId, answerSdp)
+            if (res.isSuccess) return
+            val code = res.exceptionOrNull()?.unwrapFirestoreException()?.code
+            if (isNonRetryableFirestoreCode(code) || attempt == 2) return
+            delay(350L * (attempt + 1))
+        }
+    }
+
     fun acceptIncomingCall(call: CallRecordEntity) {
         val famId = _activeFamilyId.value ?: return
         val meId = _activeMemberId.value ?: return
@@ -5424,7 +5460,7 @@ class FamilyViewModel(
         FamiChatNotificationHelper.cancelCallNotification(appContext, call.id)
         FamiChatNotificationHelper.cancelAllIncomingCallNotifications(appContext)
         val caller = members.value.find { it.id == call.callerId }
-        val callMemberUids = (
+        val baseMemberUids = (
             currentMemberUids() +
                 listOfNotNull(
                     currentUserId.takeIf { it.isNotBlank() },
@@ -5435,6 +5471,7 @@ class FamilyViewModel(
             ).distinct()
         val canUseCamera = call.callType == CallType.VIDEO && hasCameraPermission()
         webRtcCallManager.ensureFactoryReady()
+        webRtcCallManager.prepareNewCallSession()
         callMonitorJob?.cancel()
         val activeIceScope = resetCallIceScope()
         val incomingChat = rawChats.value.find { it.id == call.chatId }
@@ -5460,6 +5497,15 @@ class FamilyViewModel(
         )
         FamiChatCallService.start(appContext, resolvedTitle, call.callType == CallType.VIDEO)
         viewModelScope.launch {
+            val freshFamUids = withTimeoutOrNull(1_200L) { cloudRepo.fetchFamilyUidsOnce(famId) }.orEmpty()
+            val meMember = members.value.find { it.id == meId }
+            val isRestrictedCall = MemberVisibilityHelper.isMemberRestricted(meMember) ||
+                MemberVisibilityHelper.isMemberRestricted(caller)
+            val callMemberUids = if (isRestrictedCall) {
+                baseMemberUids
+            } else {
+                (baseMemberUids + freshFamUids).filter { it.isNotBlank() }.distinct()
+            }
             val statusRes = cloudRepo.updateCallStatus(
                 familyId = famId,
                 callId = call.id,
@@ -5493,7 +5539,7 @@ class FamilyViewModel(
                         offerSdp = offerSdp,
                         onAnswerCreated = { answerSdp ->
                             activeIceScope.launch {
-                                cloudRepo.updateCallSdpAnswer(famId, call.id, answerSdp)
+                                updateCallAnswerWithRetry(famId, call.id, answerSdp)
                             }
                         },
                         onLocalIceCandidate = { cand ->
@@ -5526,7 +5572,7 @@ class FamilyViewModel(
                         offerSdp = offerSdp,
                         onAnswerCreated = { answerSdp ->
                             activeIceScope.launch {
-                                cloudRepo.updateCallSdpAnswer(famId, call.id, answerSdp)
+                                updateCallAnswerWithRetry(famId, call.id, answerSdp)
                             }
                         },
                         onCallError = { errMsg -> handleCallSetupError(famId, call.id, errMsg) }
@@ -6876,6 +6922,63 @@ class FamilyViewModel(
             return true
         }
 
+        data class CallBackTarget(
+            val chatId: String,
+            val title: String,
+            val avatarEmoji: String,
+            val avatarColorHex: String
+        )
+
+        fun resolveCallBackTarget(
+            call: CallRecordEntity,
+            meId: String,
+            chats: List<ChatThreadEntity>,
+            allMembers: List<FamilyMemberEntity>
+        ): CallBackTarget {
+            val matchingChat = chats.find { it.id == call.chatId }
+            if (matchingChat?.type == ChatType.GROUP) {
+                return CallBackTarget(
+                    chatId = matchingChat.id,
+                    title = matchingChat.title.ifBlank { call.title },
+                    avatarEmoji = matchingChat.avatarEmoji.ifBlank { call.avatarEmoji },
+                    avatarColorHex = matchingChat.avatarColorHex.ifBlank { call.avatarColorHex }
+                )
+            }
+            val recordedTargets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
+            val partnerId = when {
+                call.callerId.isNotBlank() && call.callerId != meId -> call.callerId
+                else -> recordedTargets.firstOrNull { it.isNotBlank() && it != meId }
+                    ?: if (call.chatId.startsWith("virtual_direct_")) {
+                        call.chatId.removePrefix("virtual_direct_").trim().takeIf { it.isNotBlank() && it != meId }
+                    } else null
+            }
+            if (!partnerId.isNullOrBlank()) {
+                val partner = allMembers.find { it.id == partnerId }
+                val directChat = matchingChat?.takeIf { c ->
+                    c.type == ChatType.DIRECT && JsonHelpers.decodeStringList(c.participantIdsJson).let {
+                        meId in it && partnerId in it
+                    }
+                } ?: chats.find { c ->
+                    c.type == ChatType.DIRECT && JsonHelpers.decodeStringList(c.participantIdsJson).let {
+                        meId in it && partnerId in it
+                    }
+                }
+                val resolvedChatId = directChat?.id ?: "virtual_direct_$partnerId"
+                return CallBackTarget(
+                    chatId = resolvedChatId,
+                    title = partner?.name?.ifBlank { null } ?: call.title.ifBlank { "Llamada" },
+                    avatarEmoji = partner?.avatarEmoji?.ifBlank { null } ?: call.avatarEmoji.ifBlank { "📞" },
+                    avatarColorHex = partner?.avatarColorHex?.ifBlank { null } ?: call.avatarColorHex.ifBlank { "#1A73E8" }
+                )
+            }
+            return CallBackTarget(
+                chatId = call.chatId,
+                title = call.title,
+                avatarEmoji = call.avatarEmoji,
+                avatarColorHex = call.avatarColorHex
+            )
+        }
+
         fun resolveCallTargetMemberIds(
             chatId: String,
             meId: String,
@@ -6886,13 +6989,14 @@ class FamilyViewModel(
                 chat != null -> JsonHelpers.decodeStringList(chat.participantIdsJson)
                 chatId.startsWith("virtual_direct_") -> {
                     val partnerId = chatId.removePrefix("virtual_direct_").trim()
-                    if (partnerId.isNotBlank()) listOf(meId, partnerId) else emptyList()
+                    if (partnerId.isNotBlank() && partnerId != meId) listOf(meId, partnerId) else emptyList()
                 }
                 else -> emptyList()
             }
-            return participants.filterNot { it == meId }.ifEmpty {
-                allMembers.map { it.id }.filterNot { it == meId }
-            }
+            val filtered = participants.filterNot { it == meId }
+            if (filtered.isNotEmpty()) return filtered
+            if (chatId.startsWith("virtual_direct_")) return emptyList()
+            return allMembers.map { it.id }.filterNot { it == meId }
         }
 
         fun isNonRetryableFirestoreCode(
