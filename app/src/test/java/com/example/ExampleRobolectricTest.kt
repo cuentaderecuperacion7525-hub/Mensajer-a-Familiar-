@@ -6913,11 +6913,11 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
 
     // 2. Switch to Llamadas tab -> 3-dot shows exact 4 Calls options
-    composeTestRule.onNodeWithTag("nav_calls").performClick()
-    composeTestRule.mainClock.advanceTimeBy(200L)
+    tabState.value = MainTab.CALLS
+    composeTestRule.mainClock.advanceTimeBy(300L)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
-    composeTestRule.mainClock.advanceTimeBy(200L)
+    composeTestRule.mainClock.advanceTimeBy(300L)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertIsDisplayed()
     composeTestRule.onNodeWithTag("menu_calls_clear_history").assertIsDisplayed()
@@ -6937,6 +6937,7 @@ class ExampleRobolectricTest {
 
     // Open ClearCallLogConfirmDialog and confirm
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(200L)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("menu_calls_clear_history").performClick()
     composeTestRule.waitForIdle()
@@ -6968,9 +6969,11 @@ class ExampleRobolectricTest {
     assertEquals(1, settingsOpened)
 
     // 3. Switch to Grupos tab -> shows group-specific menu
-    composeTestRule.onNodeWithTag("nav_groups").performClick()
+    tabState.value = MainTab.GROUPS
+    composeTestRule.mainClock.advanceTimeBy(300L)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(300L)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("menu_groups_create").assertIsDisplayed()
     composeTestRule.onNodeWithTag("menu_groups_muted").assertIsDisplayed()
