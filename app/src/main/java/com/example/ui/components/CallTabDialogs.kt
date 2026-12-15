@@ -5,11 +5,10 @@ import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +35,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.calls.CallPrivacyMode
 import com.example.calls.CallPrivacyPolicy
 import com.example.calls.ScheduledCallItem
@@ -308,7 +309,6 @@ fun ClearCallLogConfirmDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScheduledCallsDialog(
     scheduledCalls: List<ScheduledCallItem>,
@@ -362,171 +362,209 @@ fun ScheduledCallsDialog(
     var note by remember { mutableStateOf("") }
     val dateFormat = remember { SimpleDateFormat("EEE dd MMM · h:mm a", Locale.forLanguageTag("es-MX")) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("scheduled_calls_dialog"),
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(if (showCreateForm) "Programar llamada" else "Llamadas programadas")
-                if (!showCreateForm && targetOptions.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            scheduledAtMs = System.currentTimeMillis() + 60 * 60 * 1000L
-                            note = ""
-                            showCreateForm = true
-                        },
-                        modifier = Modifier.testTag("scheduled_calls_add_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "Nueva llamada programada",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
+    if (showCreateForm) {
+        Dialog(
+            onDismissRequest = { showCreateForm = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 420.dp)
+                    .testTag("scheduled_calls_dialog")
             ) {
-                if (showCreateForm) {
+                Column(modifier = Modifier.padding(24.dp)) {
                     Text(
-                        text = "¿Con quién deseas hablar?",
-                        style = MaterialTheme.typography.labelLarge
+                        text = "Programar llamada",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        targetOptions.forEach { option ->
-                            val isSelected = selectedTarget?.chatId == option.chatId
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedTarget = option },
-                                label = { Text("${option.emoji} ${option.title}") },
-                                modifier = Modifier.testTag("schedule_target_${option.chatId}")
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Tipo de llamada",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = selectedCallType == CallType.VOICE,
-                            onClick = { selectedCallType = CallType.VOICE },
-                            label = { Text("Voz") },
-                            leadingIcon = { Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("schedule_type_voice")
-                        )
-                        FilterChip(
-                            selected = selectedCallType == CallType.VIDEO,
-                            onClick = { selectedCallType = CallType.VIDEO },
-                            label = { Text("Video") },
-                            leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("schedule_type_video")
-                        )
-                    }
-
-                    Text(
-                        text = "Fecha y hora del recordatorio",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                val cal = Calendar.getInstance().apply { timeInMillis = scheduledAtMs }
-                                DatePickerDialog(
-                                    context,
-                                    { _, year, month, day ->
-                                        cal.set(Calendar.YEAR, year)
-                                        cal.set(Calendar.MONTH, month)
-                                        cal.set(Calendar.DAY_OF_MONTH, day)
-                                        TimePickerDialog(
-                                            context,
-                                            { _, hour, minute ->
-                                                cal.set(Calendar.HOUR_OF_DAY, hour)
-                                                cal.set(Calendar.MINUTE, minute)
-                                                cal.set(Calendar.SECOND, 0)
-                                                scheduledAtMs = maxOf(cal.timeInMillis, System.currentTimeMillis() + 60_000L)
-                                            },
-                                            cal.get(Calendar.HOUR_OF_DAY),
-                                            cal.get(Calendar.MINUTE),
-                                            false
-                                        ).show()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "¿Con quién deseas hablar?",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            targetOptions.forEach { option ->
+                                val isSelected = selectedTarget?.chatId == option.chatId
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                     },
-                                    cal.get(Calendar.YEAR),
-                                    cal.get(Calendar.MONTH),
-                                    cal.get(Calendar.DAY_OF_MONTH)
-                                ).apply {
-                                    datePicker.minDate = System.currentTimeMillis() - 60_000L
-                                }.show()
-                            }
-                            .testTag("schedule_datetime_picker")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Schedule,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = dateFormat.format(Date(scheduledAtMs)),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { scheduledAtMs = System.currentTimeMillis() + 60 * 60 * 1000L }
-                        ) { Text("En 1 hora") }
-                        OutlinedButton(
-                            onClick = {
-                                val cal = Calendar.getInstance().apply {
-                                    add(Calendar.DAY_OF_YEAR, 1)
-                                    set(Calendar.HOUR_OF_DAY, 10)
-                                    set(Calendar.MINUTE, 0)
-                                    set(Calendar.SECOND, 0)
+                                    border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedTarget = option }
+                                        .testTag("schedule_target_${option.chatId}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${option.emoji} ${option.title}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        )
+                                    }
                                 }
-                                scheduledAtMs = cal.timeInMillis
                             }
-                        ) { Text("Mañana 10 a. m.") }
+                        }
+
+                        Text(
+                            text = "Tipo de llamada",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple(CallType.VOICE, "Voz", "schedule_type_voice"),
+                                Triple(CallType.VIDEO, "Video", "schedule_type_video")
+                            ).forEach { (type, label, tag) ->
+                                val isSelected = selectedCallType == type
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedCallType = type }
+                                        .testTag(tag)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (type == CallType.VIDEO) Icons.Filled.Videocam else Icons.Filled.Call,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Fecha y hora del recordatorio",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val cal = Calendar.getInstance().apply { timeInMillis = scheduledAtMs }
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, day ->
+                                            cal.set(Calendar.YEAR, year)
+                                            cal.set(Calendar.MONTH, month)
+                                            cal.set(Calendar.DAY_OF_MONTH, day)
+                                            TimePickerDialog(
+                                                context,
+                                                { _, hour, minute ->
+                                                    cal.set(Calendar.HOUR_OF_DAY, hour)
+                                                    cal.set(Calendar.MINUTE, minute)
+                                                    cal.set(Calendar.SECOND, 0)
+                                                    scheduledAtMs = maxOf(cal.timeInMillis, System.currentTimeMillis() + 60_000L)
+                                                },
+                                                cal.get(Calendar.HOUR_OF_DAY),
+                                                cal.get(Calendar.MINUTE),
+                                                false
+                                            ).show()
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).apply {
+                                        datePicker.minDate = System.currentTimeMillis() - 60_000L
+                                    }.show()
+                                }
+                                .testTag("schedule_datetime_picker")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = dateFormat.format(Date(scheduledAtMs)),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { scheduledAtMs = System.currentTimeMillis() + 60 * 60 * 1000L },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("En 1 hora", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = {
+                                    val cal = Calendar.getInstance().apply {
+                                        add(Calendar.DAY_OF_YEAR, 1)
+                                        set(Calendar.HOUR_OF_DAY, 10)
+                                        set(Calendar.MINUTE, 0)
+                                        set(Calendar.SECOND, 0)
+                                    }
+                                    scheduledAtMs = cal.timeInMillis
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Mañana 10h", maxLines = 1) }
+                        }
+
+                        OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it.take(120) },
+                            label = { Text("Nota opcional") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("schedule_note_input")
+                        )
                     }
-
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it.take(120) },
-                        label = { Text("Nota opcional") },
-                        placeholder = { Text("Ej. Platicar sobre la cena") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("schedule_note_input")
-                    )
-
+                    Spacer(modifier = Modifier.height(20.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
@@ -555,7 +593,63 @@ fun ScheduledCallsDialog(
                             Text("Guardar")
                         }
                     }
-                } else {
+                }
+            }
+        }
+        return
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp)
+                .testTag("scheduled_calls_dialog")
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Llamadas programadas",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (targetOptions.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                scheduledAtMs = System.currentTimeMillis() + 60 * 60 * 1000L
+                                note = ""
+                                showCreateForm = true
+                            },
+                            modifier = Modifier.testTag("scheduled_calls_add_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Nueva llamada programada",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (scheduledCalls.isEmpty()) {
                         Column(
                             modifier = Modifier
@@ -670,16 +764,18 @@ fun ScheduledCallsDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            if (!showCreateForm) {
-                TextButton(onClick = onDismiss) {
-                    Text("Cerrar")
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cerrar")
+                    }
                 }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -694,10 +790,7 @@ fun MutedGroupsDialog(
         title = { Text("Grupos silenciados") },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (groupChats.isEmpty()) {
@@ -758,7 +851,6 @@ fun MutedGroupsDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickCreateGroupDialog(
     activeMemberId: String,
@@ -786,10 +878,7 @@ fun QuickCreateGroupDialog(
         title = { Text("Crear grupo familiar") },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
@@ -802,16 +891,29 @@ fun QuickCreateGroupDialog(
                         .fillMaxWidth()
                         .testTag("quick_create_group_name_input")
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     emojis.forEach { emoji ->
-                        FilterChip(
-                            selected = selectedEmoji == emoji,
-                            onClick = { selectedEmoji = emoji },
-                            label = { Text(emoji) }
-                        )
+                        val isSelected = selectedEmoji == emoji
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selectedEmoji = emoji }
+                        ) {
+                            Text(
+                                text = emoji,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 Text(

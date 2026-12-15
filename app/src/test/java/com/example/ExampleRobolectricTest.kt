@@ -6909,9 +6909,84 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("menu_switch_profile").assertIsDisplayed()
     composeTestRule.onNodeWithTag("menu_admin_panel").assertIsDisplayed()
     composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_more_menu_backdrop").performClick()
+    composeTestRule.onNodeWithTag("home_more_menu_backdrop").performTouchInput {
+      click(androidx.compose.ui.geometry.Offset(24f, 200f))
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_more_menu").assertDoesNotExist()
+
+    // 2. In Calls tab: call-specific menu options appear and work end-to-end
+    composeTestRule.onNodeWithTag("nav_calls").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_clear_history").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_scheduled").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_switch_profile").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("menu_admin_panel").assertDoesNotExist()
+
+    // Test "Who can call me" dialog
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("who_can_call_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("who_can_call_admins").performClick()
+    composeTestRule.onNodeWithTag("who_can_call_save").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.calls.CallPrivacyMode.ADMINS_ONLY, privacyState.value.mode)
+
+    // Test "Clear call log" dialog
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_clear_history").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("clear_call_log_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("clear_call_log_confirm").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, clearCallsCount)
+
+    // Test "Scheduled calls" dialog
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_scheduled").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scheduled_calls_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("scheduled_calls_empty_add_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_note_input").performTextInput("Llamada dominical")
+    composeTestRule.onNodeWithTag("schedule_save_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, scheduledState.value.size)
+    assertEquals("Llamada dominical", scheduledState.value.first().note)
+    composeTestRule.onNodeWithText("Cerrar").performClick()
     composeTestRule.waitForIdle()
 
+    // 3. In Groups tab: group-specific menu options appear and work end-to-end
+    composeTestRule.onNodeWithTag("nav_groups").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_groups_create").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_groups_muted").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_profile_options").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertDoesNotExist()
+
+    // Test "Muted groups" dialog
+    composeTestRule.onNodeWithTag("menu_groups_muted").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("muted_groups_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("muted_group_row_chat_familia").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Listo").performClick()
+    composeTestRule.waitForIdle()
+
+    // Test "Settings" from overflow menu
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_settings").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, settingsOpened)
   }
 }
 

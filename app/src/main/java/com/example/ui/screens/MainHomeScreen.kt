@@ -341,6 +341,10 @@ fun MainHomeScreen(
         }
     }
 
+    LaunchedEffect(selectedTab) {
+        showOverflowMenu = false
+    }
+
     var hasNotifPermission by remember {
         mutableStateOf(FamiChatNotificationHelper.canPostNotifications(context))
     }

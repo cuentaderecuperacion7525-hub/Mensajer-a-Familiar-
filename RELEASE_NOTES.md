@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.52
+- **Cierre automático y diseño estable en el menú por pestaña**: Al cambiar entre `Chats`, `Grupos`, `Llamadas` y `Momentos`, cualquier menú abierto se cierra automáticamente para mostrar de inmediato las opciones correctas de la pestaña actual.
+- **Ventana fluida de Llamadas programadas**: Se corrigió el diálogo para agendar recordatorios de llamada eliminando bloqueos de diseño al abrir el formulario de programación.
+
 ## 2.9.51
 - **Menú de 3 puntos personalizado por pestaña**: Ahora el menú superior cambia según la sección que estás viendo en lugar de mostrar siempre las opciones del perfil principal.
 - **Nuevas opciones en Llamadas**: Incluye `¿Quién puede llamarme?` (todos, solo administradores o familiares elegidos), `Borrar registro de llamadas`, `Llamadas programadas` con recordatorios por fecha y hora, y acceso directo a `Ajustes`.
