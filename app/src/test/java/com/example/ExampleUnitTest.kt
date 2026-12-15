@@ -1621,5 +1621,85 @@ class ExampleUnitTest {
     val schedDecoded = com.example.calls.CallPrivacyAndScheduleCodec.decodeScheduledCalls(schedJson)
     assertEquals(listOf(scheduleItem), schedDecoded)
   }
+
+  @Test
+  fun `moments privacy policy and muted members codec roundtrip and filter unviewed statuses`() {
+    val everyone = com.example.util.MomentsPrivacyPolicy(mode = com.example.util.MomentsPrivacyMode.EVERYONE)
+    assertEquals(null, everyone.toAudienceMemberIdsOrNull("m_me"))
+    assertEquals("Toda la familia", everyone.summaryLabel())
+
+    val selected = com.example.util.MomentsPrivacyPolicy(
+      mode = com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = setOf("m_mama", "m_me", "m_hijo")
+    )
+    assertEquals(listOf("m_hijo", "m_mama"), selected.toAudienceMemberIdsOrNull("m_me"))
+
+    val onlyOne = com.example.util.MomentsPrivacyPolicy(
+      mode = com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = setOf("m_mama")
+    )
+    assertEquals("1 familiar elegido", onlyOne.summaryLabel())
+
+    val solo = com.example.util.MomentsPrivacyPolicy(
+      mode = com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = emptySet()
+    )
+    assertEquals("Solo yo", solo.summaryLabel())
+
+    val encodedPrivacy = com.example.util.MomentsPreferencesCodec.encodePrivacyMap(
+      mapOf("m_me" to selected, "m_mama" to everyone)
+    )
+    val decodedPrivacy = com.example.util.MomentsPreferencesCodec.decodePrivacyMap(encodedPrivacy)
+    assertEquals(com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS, decodedPrivacy["m_me"]?.mode)
+    assertEquals(setOf("m_mama", "m_me", "m_hijo"), decodedPrivacy["m_me"]?.allowedMemberIds)
+    assertEquals(com.example.util.MomentsPrivacyMode.EVERYONE, decodedPrivacy["m_mama"]?.mode)
+
+    val encodedMuted = com.example.util.MomentsPreferencesCodec.encodeMutedMembersMap(
+      mapOf("m_me" to setOf("m_papa", "m_hijo"))
+    )
+    val decodedMuted = com.example.util.MomentsPreferencesCodec.decodeMutedMembersMap(encodedMuted)
+    assertEquals(setOf("m_papa", "m_hijo"), decodedMuted["m_me"])
+
+    val now = 1_700_000_000_000L
+    val statuses = listOf(
+      com.example.data.model.FamilyStatusEntity(
+        id = "st_mine",
+        memberId = "m_me",
+        text = "Mio",
+        createdAt = now,
+        expiresAt = now + 86_400_000L
+      ),
+      com.example.data.model.FamilyStatusEntity(
+        id = "st_mama",
+        memberId = "m_mama",
+        text = "Hola",
+        createdAt = now,
+        expiresAt = now + 86_400_000L
+      ),
+      com.example.data.model.FamilyStatusEntity(
+        id = "st_papa_muted",
+        memberId = "m_papa",
+        text = "Silenciado",
+        createdAt = now,
+        expiresAt = now + 86_400_000L
+      )
+    )
+    assertEquals(
+      2,
+      com.example.util.MomentsPreferencesCodec.countUnviewedFamilyStatuses(
+        statuses = statuses,
+        activeMemberId = "m_me",
+        mutedAuthorIds = emptySet()
+      )
+    )
+    assertEquals(
+      1,
+      com.example.util.MomentsPreferencesCodec.countUnviewedFamilyStatuses(
+        statuses = statuses,
+        activeMemberId = "m_me",
+        mutedAuthorIds = setOf("m_papa")
+      )
+    )
+  }
 }
 

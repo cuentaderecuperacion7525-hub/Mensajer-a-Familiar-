@@ -125,6 +125,8 @@ class PreferencesManager(private val context: Context) {
         private val KEY_CALL_PRIVACY_MAP_JSON = stringPreferencesKey("call_privacy_map_json")
         private val KEY_CALL_LOG_CLEARED_AT_JSON = stringPreferencesKey("call_log_cleared_at_json")
         private val KEY_SCHEDULED_CALLS_JSON = stringPreferencesKey("scheduled_calls_json")
+        private val KEY_MOMENTS_PRIVACY_MAP_JSON = stringPreferencesKey("moments_privacy_map_json")
+        private val KEY_MUTED_MOMENTS_MEMBERS_MAP_JSON = stringPreferencesKey("muted_moments_members_map_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
         const val MAX_PIN_ATTEMPTS = 5
@@ -691,6 +693,58 @@ class PreferencesManager(private val context: Context) {
             prefs[KEY_SCHEDULED_CALLS_JSON] =
                 com.example.calls.CallPrivacyAndScheduleCodec.encodeScheduledCalls(current)
         }
+    }
+
+    val momentsPrivacyMapFlow: Flow<Map<String, com.example.util.MomentsPrivacyPolicy>> = context.dataStore.data.map { prefs ->
+        com.example.util.MomentsPreferencesCodec.decodePrivacyMap(prefs[KEY_MOMENTS_PRIVACY_MAP_JSON])
+    }
+
+    suspend fun setMomentsPrivacyPolicy(
+        memberId: String,
+        policy: com.example.util.MomentsPrivacyPolicy
+    ) {
+        if (memberId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = com.example.util.MomentsPreferencesCodec
+                .decodePrivacyMap(prefs[KEY_MOMENTS_PRIVACY_MAP_JSON])
+                .toMutableMap()
+            current[memberId] = policy
+            prefs[KEY_MOMENTS_PRIVACY_MAP_JSON] =
+                com.example.util.MomentsPreferencesCodec.encodePrivacyMap(current)
+        }
+    }
+
+    val mutedMomentsMembersMapFlow: Flow<Map<String, Set<String>>> = context.dataStore.data.map { prefs ->
+        com.example.util.MomentsPreferencesCodec.decodeMutedMembersMap(prefs[KEY_MUTED_MOMENTS_MEMBERS_MAP_JSON])
+    }
+
+    suspend fun setMemberMomentsMuted(
+        ownerMemberId: String,
+        targetMemberId: String,
+        muted: Boolean
+    ): Boolean {
+        if (ownerMemberId.isBlank() || targetMemberId.isBlank() || ownerMemberId == targetMemberId) {
+            return false
+        }
+        var resultMuted = muted
+        context.dataStore.edit { prefs ->
+            val current = com.example.util.MomentsPreferencesCodec
+                .decodeMutedMembersMap(prefs[KEY_MUTED_MOMENTS_MEMBERS_MAP_JSON])
+                .mapValues { it.value.toMutableSet() }
+                .toMutableMap()
+            val set = current.getOrPut(ownerMemberId) { mutableSetOf() }
+            if (muted) {
+                set.add(targetMemberId)
+                resultMuted = true
+            } else {
+                set.remove(targetMemberId)
+                if (set.isEmpty()) current.remove(ownerMemberId)
+                resultMuted = false
+            }
+            prefs[KEY_MUTED_MOMENTS_MEMBERS_MAP_JSON] =
+                com.example.util.MomentsPreferencesCodec.encodeMutedMembersMap(current)
+        }
+        return resultMuted
     }
 
     suspend fun migrateLegacyPlaintextPinsIfNeeded() {

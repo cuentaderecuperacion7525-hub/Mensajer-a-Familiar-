@@ -177,6 +177,7 @@ fun StatusComposerScreen(
     musicSearchCatalog: suspend (String) -> Result<List<StatusMusicTrack>> = StatusMusicCatalog::searchTracks,
     allMembers: List<FamilyMemberEntity> = emptyList(),
     activeMemberId: String = "",
+    defaultAudienceMemberIds: List<String>? = null,
     onPublishBatch: ((List<StatusPublishRequest>) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -201,13 +202,14 @@ fun StatusComposerScreen(
     }
 
     var currentMode by rememberSaveable { mutableStateOf(StatusComposerMode.TEXT) }
-    var textStudioDraft by remember {
+    var textStudioDraft by remember(defaultAudienceMemberIds) {
         mutableStateOf(
             StatusStudioDraftItem(
                 id = "text_studio_draft",
                 isVideo = false,
                 isTextStatus = true,
-                backgroundHex = StatusComposerTextColors.first()
+                backgroundHex = StatusComposerTextColors.first(),
+                overlays = StatusOverlayBundle(audienceMemberIds = defaultAudienceMemberIds)
             )
         )
     }

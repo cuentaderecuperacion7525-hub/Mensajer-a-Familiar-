@@ -78,13 +78,14 @@ private val UpdatesNoticeCardBgLight = Color(0xFFF5F7FB)
  */
 fun hasUnviewedFamilyStatuses(
     statuses: List<FamilyStatusEntity>,
-    activeMemberId: String
+    activeMemberId: String,
+    mutedAuthorIds: Set<String> = emptySet()
 ): Boolean {
-    return statuses.any { st ->
-        st.memberId != activeMemberId &&
-            com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, activeMemberId) &&
-            !JsonHelpers.decodeStringList(st.viewedByMemberIdsJson).contains(activeMemberId)
-    }
+    return com.example.util.MomentsPreferencesCodec.countUnviewedFamilyStatuses(
+        statuses = statuses,
+        activeMemberId = activeMemberId,
+        mutedAuthorIds = mutedAuthorIds
+    ) > 0
 }
 
 /**
@@ -168,6 +169,7 @@ fun UpdatesTabScreen(
     notes: List<FamilyNoteEntity>,
     isDarkTheme: Boolean,
     mediaTransferProgress: Map<String, Float> = emptyMap(),
+    mutedStatusMemberIds: Set<String> = emptySet(),
     onAddStatus: () -> Unit,
     onOpenMemberStatuses: (MemberStatusGroup) -> Unit
 ) {
@@ -183,9 +185,15 @@ fun UpdatesTabScreen(
             .sortedBy { it.createdAt }
     }
 
-    val otherGroups = remember(visibleStatuses, membersMap, activeMember.id) {
+    val hasStatusesHiddenByMute = remember(visibleStatuses, activeMember.id, mutedStatusMemberIds) {
+        visibleStatuses.any { st ->
+            st.memberId != activeMember.id && mutedStatusMemberIds.contains(st.memberId)
+        }
+    }
+
+    val otherGroups = remember(visibleStatuses, membersMap, activeMember.id, mutedStatusMemberIds) {
         visibleStatuses
-            .filter { it.memberId != activeMember.id }
+            .filter { it.memberId != activeMember.id && !mutedStatusMemberIds.contains(it.memberId) }
             .groupBy { it.memberId }
             .mapNotNull { (memberId, list) ->
                 val author = membersMap[memberId] ?: return@mapNotNull null
@@ -417,11 +425,15 @@ fun UpdatesTabScreen(
             }
         }
 
-        // Empty state when no other family members have active statuses
+        // Empty state when no other family members have active unmuted statuses
         if (recentGroups.isEmpty() && viewedGroups.isEmpty()) {
             item(key = "updates_empty_state") {
                 Text(
-                    text = "Aún no hay momentos. Toca la cámara para compartir tu día.",
+                    text = if (hasStatusesHiddenByMute) {
+                        "Los momentos de tus familiares silenciados están ocultos. Adminístralos en ⋮."
+                    } else {
+                        "Aún no hay momentos. Toca la cámara para compartir tu día."
+                    },
                     fontFamily = InterFontFamily,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,

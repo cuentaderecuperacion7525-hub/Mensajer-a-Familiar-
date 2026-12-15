@@ -193,6 +193,7 @@ fun FamilyStatusStrip(
     activeMember: FamilyMemberEntity,
     allMembers: List<FamilyMemberEntity>,
     statuses: List<FamilyStatusEntity>,
+    mutedAuthorIds: Set<String> = emptySet(),
     onAddStatus: () -> Unit,
     onOpenMemberStatuses: (MemberStatusGroup) -> Unit
 ) {
@@ -205,9 +206,9 @@ fun FamilyStatusStrip(
     val myStatuses = remember(visibleStatuses, activeMember.id) {
         visibleStatuses.filter { it.memberId == activeMember.id }
     }
-    val otherGroups = remember(visibleStatuses, membersMap, activeMember.id) {
+    val otherGroups = remember(visibleStatuses, membersMap, activeMember.id, mutedAuthorIds) {
         visibleStatuses
-            .filter { it.memberId != activeMember.id }
+            .filter { it.memberId != activeMember.id && !mutedAuthorIds.contains(it.memberId) }
             .groupBy { it.memberId }
             .mapNotNull { (memberId, list) ->
                 val author = membersMap[memberId] ?: return@mapNotNull null

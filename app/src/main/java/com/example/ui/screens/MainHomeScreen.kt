@@ -151,7 +151,10 @@ import com.example.ui.components.HomeOverflowMenuPopup
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.MemberStatusGroup
 import com.example.ui.components.MessageStatusIcon
+import com.example.ui.components.MomentsPrivacyDialog
 import com.example.ui.components.MutedGroupsDialog
+import com.example.ui.components.MutedMomentsDialog
+import com.example.ui.components.MyPublishedMomentsDialog
 import com.example.ui.components.QuickCreateGroupDialog
 import com.example.ui.components.ScheduledCallsDialog
 import com.example.ui.components.StatusComposerScreen
@@ -174,6 +177,9 @@ import com.example.util.AppReleaseInfo
 import com.example.util.AppUpdateUiState
 import com.example.util.FamiChatNotificationHelper
 import com.example.util.MemberVisibilityHelper
+import com.example.util.MomentsPreferencesCodec
+import com.example.util.MomentsPrivacyMode
+import com.example.util.MomentsPrivacyPolicy
 import com.example.util.StatusMusicTrack
 import com.example.util.TimeFormatters
 import kotlinx.coroutines.delay
@@ -250,7 +256,12 @@ fun MainHomeScreen(
     onClearCallHistory: () -> Unit = {},
     onScheduleCall: (targetChatId: String, targetTitle: String, targetEmoji: String, targetColorHex: String, callType: CallType, scheduledAtMs: Long, note: String) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteScheduledCall: (String) -> Unit = {},
-    onCreateGroup: (title: String, colorHex: String, emoji: String, participantIds: List<String>) -> Unit = { _, _, _, _ -> }
+    onCreateGroup: (title: String, colorHex: String, emoji: String, participantIds: List<String>) -> Unit = { _, _, _, _ -> },
+    momentsPrivacyPolicy: MomentsPrivacyPolicy = MomentsPrivacyPolicy(),
+    mutedStatusMemberIds: Set<String> = emptySet(),
+    onUpdateMomentsPrivacy: (MomentsPrivacyMode, Set<String>) -> Unit = { _, _ -> },
+    onToggleMuteMemberMoments: (String) -> Unit = {},
+    onMarkAllStatusesViewed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -267,6 +278,9 @@ fun MainHomeScreen(
     var showScheduledCallsDialog by remember { mutableStateOf(false) }
     var showMutedGroupsDialog by remember { mutableStateOf(false) }
     var showQuickCreateGroupDialog by remember { mutableStateOf(false) }
+    var showMomentsPrivacyDialog by remember { mutableStateOf(false) }
+    var showMyPublishedMomentsDialog by remember { mutableStateOf(false) }
+    var showMutedMomentsDialog by remember { mutableStateOf(false) }
     var viewingStatusMemberId by remember { mutableStateOf<String?>(null) }
     val hasUpdateAvailable = updateState is AppUpdateUiState.UpdateAvailable ||
         updateState is AppUpdateUiState.ReadyToInstall
@@ -292,6 +306,9 @@ fun MainHomeScreen(
         showScheduledCallsDialog,
         showMutedGroupsDialog,
         showQuickCreateGroupDialog,
+        showMomentsPrivacyDialog,
+        showMyPublishedMomentsDialog,
+        showMutedMomentsDialog,
         viewingStatusMemberId,
         isImeVisible
     ) {
@@ -305,6 +322,9 @@ fun MainHomeScreen(
             showScheduledCallsDialog ||
             showMutedGroupsDialog ||
             showQuickCreateGroupDialog ||
+            showMomentsPrivacyDialog ||
+            showMyPublishedMomentsDialog ||
+            showMutedMomentsDialog ||
             viewingStatusMemberId != null ||
             isImeVisible
         ) {
@@ -323,6 +343,9 @@ fun MainHomeScreen(
         !showScheduledCallsDialog &&
         !showMutedGroupsDialog &&
         !showQuickCreateGroupDialog &&
+        !showMomentsPrivacyDialog &&
+        !showMyPublishedMomentsDialog &&
+        !showMutedMomentsDialog &&
         viewingStatusMemberId == null &&
         !isImeVisible
 
@@ -386,8 +409,8 @@ fun MainHomeScreen(
     }
 
     val totalUnread = remember(chatPreviews) { chatPreviews.sumOf { it.unreadCount } }
-    val hasUnviewedStatuses = remember(statuses, activeMember.id) {
-        hasUnviewedFamilyStatuses(statuses, activeMember.id)
+    val hasUnviewedStatuses = remember(statuses, activeMember.id, mutedStatusMemberIds) {
+        hasUnviewedFamilyStatuses(statuses, activeMember.id, mutedStatusMemberIds)
     }
     val brandBlue = if (isDarkTheme) MaterialTheme.colorScheme.primary else Color(0xFF1A5FD4)
     val textPrimary = if (isDarkTheme) MaterialTheme.colorScheme.onSurface else Color(0xFF1B1F2A)
@@ -417,9 +440,34 @@ fun MainHomeScreen(
                                     .testTag("updates_top_title")
                             )
                         },
+                        actions = {
+                            IconButton(
+                                onClick = { showOverflowMenu = !showOverflowMenu },
+                                modifier = Modifier.testTag("home_more_menu_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = "Opciones de momentos",
+                                        tint = textPrimary
+                                    )
+                                    if (hasUpdateAvailable) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(brandBlue)
+                                                .testTag("home_more_menu_update_dot")
+                                        )
+                                    }
+                                }
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = if (isDarkTheme) MaterialTheme.colorScheme.surface else Color.White,
-                            titleContentColor = textPrimary
+                            titleContentColor = textPrimary,
+                            actionIconContentColor = textPrimary
                         )
                     )
                 } else {
@@ -656,6 +704,7 @@ fun MainHomeScreen(
                                     activeMember = activeMember,
                                     allMembers = allMembers,
                                     statuses = statuses,
+                                    mutedAuthorIds = mutedStatusMemberIds,
                                     onAddStatus = { showCreateStatusDialog = true },
                                     onOpenMemberStatuses = { group ->
                                         viewingStatusMemberId = group.member.id
@@ -755,6 +804,7 @@ fun MainHomeScreen(
                                 notes = notes,
                                 isDarkTheme = isDarkTheme,
                                 mediaTransferProgress = mediaTransferProgress,
+                                mutedStatusMemberIds = mutedStatusMemberIds,
                                 onAddStatus = { showCreateStatusDialog = true },
                                 onOpenMemberStatuses = { group ->
                                     viewingStatusMemberId = group.member.id
@@ -767,6 +817,16 @@ fun MainHomeScreen(
                         val mutedGroupsCount = remember(chatPreviews) {
                             chatPreviews.count { it.chat.type == ChatType.GROUP && it.isMuted }
                         }
+                        val myStatusesCount = remember(statuses, activeMember.id) {
+                            statuses.count { it.memberId == activeMember.id }
+                        }
+                        val unviewedMomentsCount = remember(statuses, activeMember.id, mutedStatusMemberIds) {
+                            MomentsPreferencesCodec.countUnviewedFamilyStatuses(
+                                statuses = statuses,
+                                activeMemberId = activeMember.id,
+                                mutedAuthorIds = mutedStatusMemberIds
+                            )
+                        }
                         HomeOverflowMenuPopup(
                             selectedTab = selectedTab,
                             isAdmin = activeMember.isAdmin,
@@ -776,6 +836,10 @@ fun MainHomeScreen(
                             callPrivacySummary = callPrivacyPolicy.summaryLabel(),
                             scheduledCallsCount = scheduledCalls.size,
                             mutedGroupsCount = mutedGroupsCount,
+                            momentsPrivacySummary = momentsPrivacyPolicy.summaryLabel(),
+                            myStatusesCount = myStatusesCount,
+                            mutedMomentsCount = mutedStatusMemberIds.size,
+                            unviewedMomentsCount = unviewedMomentsCount,
                             onDismiss = { showOverflowMenu = false },
                             onOpenProfile = { showProfileOptionsDialog = true },
                             onSwitchProfile = onSwitchProfile,
@@ -785,7 +849,11 @@ fun MainHomeScreen(
                             onClearCallLog = { showClearCallLogDialog = true },
                             onOpenScheduledCalls = { showScheduledCallsDialog = true },
                             onCreateGroup = { showQuickCreateGroupDialog = true },
-                            onOpenMutedGroups = { showMutedGroupsDialog = true }
+                            onOpenMutedGroups = { showMutedGroupsDialog = true },
+                            onOpenMomentsPrivacy = { showMomentsPrivacyDialog = true },
+                            onOpenMyPublishedMoments = { showMyPublishedMomentsDialog = true },
+                            onOpenMutedMoments = { showMutedMomentsDialog = true },
+                            onMarkAllMomentsViewed = onMarkAllStatusesViewed
                         )
                     }
                 }
@@ -869,7 +937,8 @@ fun MainHomeScreen(
                 favoriteMusicTracks = favoriteMusicTracks,
                 onToggleFavoriteMusicTrack = onToggleFavoriteMusicTrack,
                 allMembers = allMembers,
-                activeMemberId = activeMember.id
+                activeMemberId = activeMember.id,
+                defaultAudienceMemberIds = momentsPrivacyPolicy.toAudienceMemberIdsOrNull(activeMember.id)
             )
         }
     }
@@ -976,6 +1045,41 @@ fun MainHomeScreen(
             allMembers = allMembers,
             onCreateGroup = onCreateGroup,
             onDismiss = { showQuickCreateGroupDialog = false }
+        )
+    }
+
+    if (showMomentsPrivacyDialog) {
+        MomentsPrivacyDialog(
+            currentPolicy = momentsPrivacyPolicy,
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            onSave = onUpdateMomentsPrivacy,
+            onDismiss = { showMomentsPrivacyDialog = false }
+        )
+    }
+
+    if (showMyPublishedMomentsDialog) {
+        val myStatuses = remember(statuses, activeMember.id) {
+            statuses.filter { it.memberId == activeMember.id }
+        }
+        MyPublishedMomentsDialog(
+            myStatuses = myStatuses,
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            onOpenMyStatuses = { viewingStatusMemberId = activeMember.id },
+            onDeleteStatus = onDeleteStatus,
+            onAddStatus = { showCreateStatusDialog = true },
+            onDismiss = { showMyPublishedMomentsDialog = false }
+        )
+    }
+
+    if (showMutedMomentsDialog) {
+        MutedMomentsDialog(
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            mutedMemberIds = mutedStatusMemberIds,
+            onToggleMuteMember = onToggleMuteMemberMoments,
+            onDismiss = { showMutedMomentsDialog = false }
         )
     }
 }

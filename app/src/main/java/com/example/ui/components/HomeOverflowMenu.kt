@@ -59,6 +59,10 @@ fun HomeOverflowMenuPopup(
     callPrivacySummary: String = "Todos en la familia",
     scheduledCallsCount: Int = 0,
     mutedGroupsCount: Int = 0,
+    momentsPrivacySummary: String = "Toda la familia",
+    myStatusesCount: Int = 0,
+    mutedMomentsCount: Int = 0,
+    unviewedMomentsCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onSwitchProfile: () -> Unit,
@@ -68,7 +72,11 @@ fun HomeOverflowMenuPopup(
     onClearCallLog: () -> Unit = {},
     onOpenScheduledCalls: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
-    onOpenMutedGroups: () -> Unit = {}
+    onOpenMutedGroups: () -> Unit = {},
+    onOpenMomentsPrivacy: () -> Unit = {},
+    onOpenMyPublishedMoments: () -> Unit = {},
+    onOpenMutedMoments: () -> Unit = {},
+    onMarkAllMomentsViewed: () -> Unit = {}
 ) {
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surface else Color.White
     val cardBorder = if (isDarkTheme) {
@@ -286,6 +294,120 @@ fun HomeOverflowMenuPopup(
                             leadingIcon = {
                                 HomeMenuPersonIcon(
                                     tint = profileIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Ajustes",
+                            subtitle = "Notificaciones, tema y más",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = settingsIconBg,
+                            testTag = "menu_settings",
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                            leadingIcon = {
+                                HomeMenuGearIcon(
+                                    tint = settingsIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    com.example.ui.viewmodel.MainTab.UPDATES -> {
+                        HomeOverflowMenuRow(
+                            title = "Privacidad de mis momentos",
+                            subtitle = momentsPrivacySummary,
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = profileIconBg,
+                            testTag = "menu_moments_privacy",
+                            onClick = {
+                                onDismiss()
+                                onOpenMomentsPrivacy()
+                            },
+                            leadingIcon = {
+                                HomeMenuMomentsPrivacyIcon(
+                                    tint = profileIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Mis momentos publicados",
+                            subtitle = if (myStatusesCount > 0) {
+                                "$myStatusesCount activo(s) · Ver o borrar"
+                            } else {
+                                "Aún no has publicado ninguno"
+                            },
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = adminIconBg,
+                            testTag = "menu_moments_my_statuses",
+                            onClick = {
+                                onDismiss()
+                                onOpenMyPublishedMoments()
+                            },
+                            leadingIcon = {
+                                HomeMenuMomentsStackIcon(
+                                    tint = adminIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Momentos silenciados",
+                            subtitle = if (mutedMomentsCount > 0) {
+                                "$mutedMomentsCount familiar(es) silenciado(s)"
+                            } else {
+                                "Oculta avisos de quien elijas"
+                            },
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = switchIconBg,
+                            testTag = "menu_moments_muted",
+                            onClick = {
+                                onDismiss()
+                                onOpenMutedMoments()
+                            },
+                            leadingIcon = {
+                                HomeMenuBellOffIcon(
+                                    tint = switchIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Marcar todos como vistos",
+                            subtitle = if (unviewedMomentsCount > 0) {
+                                "$unviewedMomentsCount sin ver"
+                            } else {
+                                "Todo al día"
+                            },
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = greenIconBg,
+                            testTag = "menu_moments_mark_all_viewed",
+                            onClick = {
+                                onDismiss()
+                                onMarkAllMomentsViewed()
+                            },
+                            leadingIcon = {
+                                HomeMenuCheckAllIcon(
+                                    tint = greenIconTint,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -832,5 +954,76 @@ private fun HomeMenuBellOffIcon(
         }
         drawPath(bell, tint, style = stroke)
         drawLine(tint, Offset(w * 0.18f, h * 0.20f), Offset(w * 0.82f, h * 0.84f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun HomeMenuMomentsPrivacyIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        val eye = Path().apply {
+            moveTo(w * 0.12f, h * 0.50f)
+            cubicTo(w * 0.28f, h * 0.24f, w * 0.72f, h * 0.24f, w * 0.88f, h * 0.50f)
+            cubicTo(w * 0.72f, h * 0.76f, w * 0.28f, h * 0.76f, w * 0.12f, h * 0.50f)
+            close()
+        }
+        drawPath(eye, tint, style = stroke)
+        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuMomentsStackIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.16f, h * 0.24f),
+            size = Size(w * 0.56f, h * 0.60f),
+            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+            style = stroke
+        )
+        val backFrame = Path().apply {
+            moveTo(w * 0.34f, h * 0.16f)
+            lineTo(w * 0.78f, h * 0.16f)
+            lineTo(w * 0.84f, h * 0.22f)
+            lineTo(w * 0.84f, h * 0.68f)
+        }
+        drawPath(backFrame, tint, style = stroke)
+        drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.44f, h * 0.48f), style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuCheckAllIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        val first = Path().apply {
+            moveTo(w * 0.14f, h * 0.54f)
+            lineTo(w * 0.33f, h * 0.72f)
+            lineTo(w * 0.64f, h * 0.32f)
+        }
+        drawPath(first, tint, style = stroke)
+        val second = Path().apply {
+            moveTo(w * 0.44f, h * 0.64f)
+            lineTo(w * 0.52f, h * 0.72f)
+            lineTo(w * 0.86f, h * 0.30f)
+        }
+        drawPath(second, tint, style = stroke)
     }
 }

@@ -1,5 +1,9 @@
 # Novedades de FamiChat
 
+## 2.9.53
+- **Menú de 3 puntos en Momentos**: Ahora la pestaña `Momentos` incluye su propio menú superior con opciones útiles adaptadas a tus estados familiares.
+- **Privacidad, gestión y silencio de momentos**: Puedes definir quién ve por defecto tus nuevos momentos (`Toda la familia` o `Familiares elegidos`), revisar vistas y eliminar rápidamente en `Mis momentos publicados`, silenciar familiares en `Momentos silenciados`, marcar todos como vistos al instante o abrir `Ajustes`.
+
 ## 2.9.52
 - **Cierre automático y diseño estable en el menú por pestaña**: Al cambiar entre `Chats`, `Grupos`, `Llamadas` y `Momentos`, cualquier menú abierto se cierra automáticamente para mostrar de inmediato las opciones correctas de la pestaña actual.
 - **Ventana fluida de Llamadas programadas**: Se corrigió el diálogo para agendar recordatorios de llamada eliminando bloqueos de diseño al abrir el formulario de programación.

@@ -921,6 +921,8 @@ fun FamiChatApp(
     val incomingCall by vm.incomingCall.collectAsStateWithLifecycle()
     val callPrivacyPolicy by vm.callPrivacyPolicy.collectAsStateWithLifecycle()
     val scheduledCalls by vm.scheduledCalls.collectAsStateWithLifecycle()
+    val momentsPrivacyPolicy by vm.momentsPrivacyPolicy.collectAsStateWithLifecycle()
+    val mutedStatusMemberIds by vm.mutedStatusMemberIds.collectAsStateWithLifecycle()
     LaunchedEffect(currentActivity, activeCall?.callId, activeCall?.callType, activeCall?.isMuted) {
         currentActivity?.updateSystemPipParams(activeCall)
     }
@@ -1285,7 +1287,12 @@ fun FamiChatApp(
                         onDeleteScheduledCall = vm::deleteScheduledCall,
                         onCreateGroup = { title, color, emoji, ids ->
                             vm.saveGroup(null, title, color, emoji, ids)
-                        }
+                        },
+                        momentsPrivacyPolicy = momentsPrivacyPolicy,
+                        mutedStatusMemberIds = mutedStatusMemberIds,
+                        onUpdateMomentsPrivacy = vm::updateMomentsPrivacyPolicy,
+                        onToggleMuteMemberMoments = vm::toggleMuteMemberMoments,
+                        onMarkAllStatusesViewed = vm::markAllVisibleStatusesViewed
                     )
                 }
             }

@@ -2000,9 +2000,9 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(MainTab.UPDATES, tabState.value)
 
-    // Header is "Momentos" with no overflow icon; camera FAB is shown
+    // Header is "Momentos" with Momentos overflow icon; camera FAB is shown
     composeTestRule.onNodeWithTag("updates_top_title").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_more_menu_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_more_menu_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("fab_new_status").assertIsDisplayed()
 
     // Pinned family notices card is visible because notes is non-empty
@@ -6982,6 +6982,165 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
 
     // Test "Settings" from overflow menu
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_settings").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, settingsOpened)
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w411dp-h891dp")
+  fun `tab specific overflow menu shows moments options in Momentos and manages privacy statuses and mutes`() {
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    val esposa = sampleMember(id = "m_esposa", name = "Tila del Carmen", isAdmin = false)
+    val now = System.currentTimeMillis()
+    val statusesState = androidx.compose.runtime.mutableStateOf(
+      listOf(
+        com.example.data.model.FamilyStatusEntity(
+          id = "st_me_1",
+          memberId = me.id,
+          text = "Paseo familiar",
+          createdAt = now - 60_000L,
+          expiresAt = now + com.example.data.model.FamilyStatusEntity.STATUS_TTL_MS
+        ),
+        com.example.data.model.FamilyStatusEntity(
+          id = "st_esposa_1",
+          memberId = esposa.id,
+          text = "Café de tarde",
+          createdAt = now - 30_000L,
+          expiresAt = now + com.example.data.model.FamilyStatusEntity.STATUS_TTL_MS
+        )
+      )
+    )
+    val momentsPrivacyState = androidx.compose.runtime.mutableStateOf(com.example.util.MomentsPrivacyPolicy())
+    val mutedAuthorsState = androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+    var deletedStatusId: String? = null
+    var markAllViewedCalls = 0
+    var settingsOpened = 0
+
+    composeTestRule.setContent {
+      MainHomeScreen(
+        activeMember = me,
+        allMembers = listOf(me, esposa),
+        userGroupsCount = 0,
+        isDarkTheme = false,
+        notificationsEnabled = true,
+        updateRepoSlug = "",
+        updateState = com.example.util.AppUpdateUiState.Idle,
+        selectedTab = MainTab.UPDATES,
+        searchQuery = "",
+        chatPreviews = emptyList(),
+        statuses = statusesState.value,
+        calls = emptyList(),
+        shoppingItems = emptyList(),
+        events = emptyList(),
+        notes = emptyList(),
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onToggleTheme = {},
+        onToggleNotifications = {},
+        onUpdateOwnProfile = { _, _, _, _, _, _, _ -> },
+        onPublishTextStatus = { _, _ -> },
+        onPublishPhotoStatus = { _, _ -> },
+        onMarkStatusViewed = {},
+        onDeleteStatus = { id ->
+          deletedStatusId = id
+          statusesState.value = statusesState.value.filterNot { it.id == id }
+        },
+        onReplyToStatus = { _, _ -> },
+        onCheckForUpdate = {},
+        onSaveUpdateRepoSlug = {},
+        onDownloadUpdate = {},
+        onResetUpdateState = {},
+        onSelectTab = {},
+        onSearchChange = {},
+        onOpenChat = {},
+        onStartDirectChat = {},
+        onSwitchProfile = {},
+        onOpenAdminPanel = {},
+        onStartCall = { _, _, _, _, _ -> },
+        onAddShoppingItem = { _, _, _ -> },
+        onToggleShoppingItem = {},
+        onDeleteShoppingItem = {},
+        onClearCheckedShopping = {},
+        onAddEvent = { _, _, _, _, _, _ -> },
+        onDeleteEvent = {},
+        onSaveNote = { _, _, _, _, _ -> },
+        onDeleteNote = {},
+        onOpenSettings = { settingsOpened++ },
+        momentsPrivacyPolicy = momentsPrivacyState.value,
+        mutedStatusMemberIds = mutedAuthorsState.value,
+        onUpdateMomentsPrivacy = { mode, ids ->
+          momentsPrivacyState.value = com.example.util.MomentsPrivacyPolicy(mode, ids)
+        },
+        onToggleMuteMemberMoments = { targetId ->
+          val cur = mutedAuthorsState.value
+          mutedAuthorsState.value = if (cur.contains(targetId)) cur - targetId else cur + targetId
+        },
+        onMarkAllStatusesViewed = { markAllViewedCalls++ }
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    // Momentos TopAppBar shows 3-dot button and unmuted status
+    composeTestRule.onNodeWithTag("home_more_menu_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("updates_recent_row_m_esposa").assertIsDisplayed()
+
+    // Open Momentos overflow menu and verify tab-specific items
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_moments_privacy").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_moments_my_statuses").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_moments_muted").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_moments_mark_all_viewed").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_switch_profile").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertDoesNotExist()
+
+    // 1. Test "Privacidad de mis momentos"
+    composeTestRule.onNodeWithTag("menu_moments_privacy").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("moments_privacy_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("moments_privacy_selected").performClick()
+    composeTestRule.onNodeWithTag("moments_privacy_save").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS, momentsPrivacyState.value.mode)
+
+    // 2. Test "Mis momentos publicados" + delete
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_moments_my_statuses").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("my_published_moments_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("my_moment_card_st_me_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("my_moment_delete_st_me_1").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("st_me_1", deletedStatusId)
+    composeTestRule.onNodeWithTag("my_moments_empty_state").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cerrar").performClick()
+    composeTestRule.waitForIdle()
+
+    // 3. Test "Momentos silenciados" hides muted member from feed
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_moments_muted").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("muted_moments_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("muted_moment_row_m_esposa").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(mutedAuthorsState.value.contains(esposa.id))
+    composeTestRule.onNodeWithText("Listo").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("updates_recent_row_m_esposa").assertDoesNotExist()
+
+    // 4. Test "Marcar todos como vistos" & "Ajustes"
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_moments_mark_all_viewed").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, markAllViewedCalls)
+
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("menu_settings").performClick()

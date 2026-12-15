@@ -838,6 +838,21 @@ class FamilyViewModel(
         else allItems.filter { it.ownerMemberId == memberId }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val momentsPrivacyPolicy: StateFlow<com.example.util.MomentsPrivacyPolicy> = combine(
+        prefs.momentsPrivacyMapFlow,
+        _activeMemberId
+    ) { privacyMap, memberId ->
+        if (memberId.isNullOrBlank()) com.example.util.MomentsPrivacyPolicy()
+        else privacyMap[memberId] ?: com.example.util.MomentsPrivacyPolicy()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, com.example.util.MomentsPrivacyPolicy())
+
+    val mutedStatusMemberIds: StateFlow<Set<String>> = combine(
+        prefs.mutedMomentsMembersMapFlow,
+        _activeMemberId
+    ) { mutedMap, memberId ->
+        if (memberId.isNullOrBlank()) emptySet() else mutedMap[memberId].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     private fun directChatPartnerId(chatId: String): String? {
         val meId = _activeMemberId.value ?: return null
         val chat = rawChats.value.find { it.id == chatId } ?: return null
@@ -6644,6 +6659,61 @@ class FamilyViewModel(
         if (JsonHelpers.decodeStringList(st.viewedByMemberIdsJson).contains(currentId)) return
         viewModelScope.launch {
             cloudRepo.markStatusViewed(famId, statusId, currentId)
+        }
+    }
+
+    fun updateMomentsPrivacyPolicy(
+        mode: com.example.util.MomentsPrivacyMode,
+        allowedMemberIds: Set<String>
+    ) {
+        val meId = _activeMemberId.value ?: return
+        val policy = com.example.util.MomentsPrivacyPolicy(
+            mode = mode,
+            allowedMemberIds = if (mode == com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS) {
+                allowedMemberIds.filter { it.isNotBlank() && it != meId }.toSet()
+            } else {
+                emptySet()
+            }
+        )
+        viewModelScope.launch {
+            prefs.setMomentsPrivacyPolicy(meId, policy)
+            showMessage("Privacidad de momentos actualizada")
+        }
+    }
+
+    fun toggleMuteMemberMoments(targetMemberId: String) {
+        val meId = _activeMemberId.value ?: return
+        if (targetMemberId.isBlank() || targetMemberId == meId) return
+        val currentlyMuted = mutedStatusMemberIds.value.contains(targetMemberId)
+        val targetName = members.value.find { it.id == targetMemberId }?.name?.ifBlank { null } ?: "familiar"
+        viewModelScope.launch {
+            val nowMuted = prefs.setMemberMomentsMuted(meId, targetMemberId, !currentlyMuted)
+            showMessage(
+                if (nowMuted) "Momentos de $targetName silenciados"
+                else "Momentos de $targetName reactivados"
+            )
+        }
+    }
+
+    fun markAllVisibleStatusesViewed() {
+        val famId = _activeFamilyId.value ?: return
+        val meId = _activeMemberId.value ?: return
+        val muted = mutedStatusMemberIds.value
+        val toMark = statuses.value.filter { st ->
+            st.memberId != meId &&
+                !muted.contains(st.memberId) &&
+                com.example.util.StatusEditorCodec.isStatusVisibleToMember(st, meId) &&
+                !JsonHelpers.decodeStringList(st.viewedByMemberIdsJson).contains(meId)
+        }
+        if (toMark.isEmpty()) {
+            showMessage("Todos los momentos ya están vistos")
+            return
+        }
+        viewModelScope.launch {
+            toMark.forEach { st ->
+                cloudRepo.markStatusViewed(famId, st.id, meId)
+            }
+            showMessage("Momentos marcados como vistos")
         }
     }
 
