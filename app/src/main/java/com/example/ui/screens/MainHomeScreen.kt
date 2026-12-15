@@ -142,14 +142,22 @@ import com.example.data.model.FamilyNoteEntity
 import com.example.data.model.FamilyStatusEntity
 import com.example.data.model.ShoppingItemEntity
 import androidx.compose.material.icons.filled.NotificationsActive
+import com.example.calls.CallPrivacyMode
+import com.example.calls.CallPrivacyPolicy
+import com.example.calls.ScheduledCallItem
+import com.example.ui.components.ClearCallLogConfirmDialog
 import com.example.ui.components.FamilyStatusStrip
 import com.example.ui.components.HomeOverflowMenuPopup
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.MemberStatusGroup
 import com.example.ui.components.MessageStatusIcon
+import com.example.ui.components.MutedGroupsDialog
+import com.example.ui.components.QuickCreateGroupDialog
+import com.example.ui.components.ScheduledCallsDialog
 import com.example.ui.components.StatusComposerScreen
 import com.example.ui.components.StatusViewerDialog
 import com.example.ui.components.UserProfileOptionsDialog
+import com.example.ui.components.WhoCanCallMeDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.ChatThreadUi
@@ -235,7 +243,14 @@ fun MainHomeScreen(
     favoriteMusicTracks: List<StatusMusicTrack> = emptyList(),
     onToggleFavoriteMusicTrack: (StatusMusicTrack) -> Unit = {},
     globalSearchHits: List<GlobalMessageSearchHit> = emptyList(),
-    currentAuthUid: String = ""
+    currentAuthUid: String = "",
+    callPrivacyPolicy: CallPrivacyPolicy = CallPrivacyPolicy(),
+    scheduledCalls: List<ScheduledCallItem> = emptyList(),
+    onUpdateCallPrivacy: (CallPrivacyMode, Set<String>) -> Unit = { _, _ -> },
+    onClearCallHistory: () -> Unit = {},
+    onScheduleCall: (targetChatId: String, targetTitle: String, targetEmoji: String, targetColorHex: String, callType: CallType, scheduledAtMs: Long, note: String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onDeleteScheduledCall: (String) -> Unit = {},
+    onCreateGroup: (title: String, colorHex: String, emoji: String, participantIds: List<String>) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -247,6 +262,11 @@ fun MainHomeScreen(
     var showProfileOptionsDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCreateStatusDialog by remember { mutableStateOf(false) }
+    var showWhoCanCallDialog by remember { mutableStateOf(false) }
+    var showClearCallLogDialog by remember { mutableStateOf(false) }
+    var showScheduledCallsDialog by remember { mutableStateOf(false) }
+    var showMutedGroupsDialog by remember { mutableStateOf(false) }
+    var showQuickCreateGroupDialog by remember { mutableStateOf(false) }
     var viewingStatusMemberId by remember { mutableStateOf<String?>(null) }
     val hasUpdateAvailable = updateState is AppUpdateUiState.UpdateAvailable ||
         updateState is AppUpdateUiState.ReadyToInstall
@@ -267,6 +287,11 @@ fun MainHomeScreen(
         showNewChatDialog,
         showProfileOptionsDialog,
         showCreateStatusDialog,
+        showWhoCanCallDialog,
+        showClearCallLogDialog,
+        showScheduledCallsDialog,
+        showMutedGroupsDialog,
+        showQuickCreateGroupDialog,
         viewingStatusMemberId,
         isImeVisible
     ) {
@@ -275,6 +300,11 @@ fun MainHomeScreen(
             showNewChatDialog ||
             showProfileOptionsDialog ||
             showCreateStatusDialog ||
+            showWhoCanCallDialog ||
+            showClearCallLogDialog ||
+            showScheduledCallsDialog ||
+            showMutedGroupsDialog ||
+            showQuickCreateGroupDialog ||
             viewingStatusMemberId != null ||
             isImeVisible
         ) {
@@ -288,6 +318,11 @@ fun MainHomeScreen(
         !showNewChatDialog &&
         !showProfileOptionsDialog &&
         !showCreateStatusDialog &&
+        !showWhoCanCallDialog &&
+        !showClearCallLogDialog &&
+        !showScheduledCallsDialog &&
+        !showMutedGroupsDialog &&
+        !showQuickCreateGroupDialog &&
         viewingStatusMemberId == null &&
         !isImeVisible
 
@@ -436,7 +471,11 @@ fun MainHomeScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.MoreVert,
-                                        contentDescription = "Opciones de perfil",
+                                        contentDescription = when (selectedTab) {
+                                            MainTab.CALLS -> "Opciones de llamadas"
+                                            MainTab.GROUPS -> "Opciones de grupos"
+                                            else -> "Opciones de perfil"
+                                        },
                                         tint = textPrimary
                                     )
                                     if (hasUpdateAvailable) {
@@ -721,16 +760,28 @@ fun MainHomeScreen(
                     }
 
                     if (showOverflowMenu) {
+                        val mutedGroupsCount = remember(chatPreviews) {
+                            chatPreviews.count { it.chat.type == ChatType.GROUP && it.isMuted }
+                        }
                         HomeOverflowMenuPopup(
+                            selectedTab = selectedTab,
                             isAdmin = activeMember.isAdmin,
                             isDarkTheme = isDarkTheme,
                             isSwitchPinActive = isSwitchPinActive,
                             showSwitchProfile = !MemberVisibilityHelper.isMemberRestricted(activeMember),
+                            callPrivacySummary = callPrivacyPolicy.summaryLabel(),
+                            scheduledCallsCount = scheduledCalls.size,
+                            mutedGroupsCount = mutedGroupsCount,
                             onDismiss = { showOverflowMenu = false },
                             onOpenProfile = { showProfileOptionsDialog = true },
                             onSwitchProfile = onSwitchProfile,
                             onOpenSettings = onOpenSettings,
-                            onOpenAdminPanel = onOpenAdminPanel
+                            onOpenAdminPanel = onOpenAdminPanel,
+                            onOpenWhoCanCallMe = { showWhoCanCallDialog = true },
+                            onClearCallLog = { showClearCallLogDialog = true },
+                            onOpenScheduledCalls = { showScheduledCallsDialog = true },
+                            onCreateGroup = { showQuickCreateGroupDialog = true },
+                            onOpenMutedGroups = { showMutedGroupsDialog = true }
                         )
                     }
                 }
@@ -874,6 +925,53 @@ fun MainHomeScreen(
             confirmButton = {
                 TextButton(onClick = { showNewChatDialog = false }) { Text("Cerrar") }
             }
+        )
+    }
+
+    if (showWhoCanCallDialog) {
+        WhoCanCallMeDialog(
+            currentPolicy = callPrivacyPolicy,
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            onSave = onUpdateCallPrivacy,
+            onDismiss = { showWhoCanCallDialog = false }
+        )
+    }
+
+    if (showClearCallLogDialog) {
+        ClearCallLogConfirmDialog(
+            onConfirmClear = onClearCallHistory,
+            onDismiss = { showClearCallLogDialog = false }
+        )
+    }
+
+    if (showScheduledCallsDialog) {
+        ScheduledCallsDialog(
+            scheduledCalls = scheduledCalls,
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            chats = chatPreviews.map { it.chat },
+            onScheduleCall = onScheduleCall,
+            onDeleteScheduledCall = onDeleteScheduledCall,
+            onStartCall = onStartCall,
+            onDismiss = { showScheduledCallsDialog = false }
+        )
+    }
+
+    if (showMutedGroupsDialog) {
+        MutedGroupsDialog(
+            groupChats = chatPreviews.filter { it.chat.type == ChatType.GROUP },
+            onToggleMuteGroup = onToggleMuteChat,
+            onDismiss = { showMutedGroupsDialog = false }
+        )
+    }
+
+    if (showQuickCreateGroupDialog && activeMember.isAdmin) {
+        QuickCreateGroupDialog(
+            activeMemberId = activeMember.id,
+            allMembers = allMembers,
+            onCreateGroup = onCreateGroup,
+            onDismiss = { showQuickCreateGroupDialog = false }
         )
     }
 }

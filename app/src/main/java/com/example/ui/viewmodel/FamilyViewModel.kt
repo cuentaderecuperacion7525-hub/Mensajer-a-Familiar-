@@ -822,6 +822,22 @@ class FamilyViewModel(
         if (memberId.isNullOrBlank()) emptySet() else blockedMap[memberId].orEmpty()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    val callPrivacyPolicy: StateFlow<com.example.calls.CallPrivacyPolicy> = combine(
+        prefs.callPrivacyMapFlow,
+        _activeMemberId
+    ) { privacyMap, memberId ->
+        if (memberId.isNullOrBlank()) com.example.calls.CallPrivacyPolicy()
+        else privacyMap[memberId] ?: com.example.calls.CallPrivacyPolicy()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, com.example.calls.CallPrivacyPolicy())
+
+    val scheduledCalls: StateFlow<List<com.example.calls.ScheduledCallItem>> = combine(
+        prefs.scheduledCallsFlow,
+        _activeMemberId
+    ) { allItems, memberId ->
+        if (memberId.isNullOrBlank()) emptyList()
+        else allItems.filter { it.ownerMemberId == memberId }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private fun directChatPartnerId(chatId: String): String? {
         val meId = _activeMemberId.value ?: return null
         val chat = rawChats.value.find { it.id == chatId } ?: return null
@@ -912,11 +928,20 @@ class FamilyViewModel(
         else list.filter { MemberVisibilityHelper.canManageMemberInAdmin(caller, it, isOwner) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val calls: StateFlow<List<CallRecordEntity>> = combine(rawCalls, members, activeMember) { list, membersList, me ->
-        if (me == null) list
-        else {
-            val map = membersList.associateBy { it.id }
-            list.filter { MemberVisibilityHelper.isCallAllowedForMember(it, me, map) }
+    val calls: StateFlow<List<CallRecordEntity>> = combine(
+        rawCalls,
+        members,
+        activeMember,
+        prefs.callLogClearedAtFlow
+    ) { list, membersList, me, clearedMap ->
+        val clearedAt = me?.let { clearedMap[it.id] ?: 0L } ?: 0L
+        val map = membersList.associateBy { it.id }
+        list.filter { call ->
+            val allowedByMember = me == null || MemberVisibilityHelper.isCallAllowedForMember(call, me, map)
+            val notClearedLocally = clearedAt <= 0L ||
+                call.timestamp > clearedAt ||
+                call.callStatus == CallSignalStatus.RINGING
+            allowedByMember && notClearedLocally
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -988,9 +1013,9 @@ class FamilyViewModel(
         rawCalls,
         _activeMemberId,
         _activeCall,
-        blockedMemberIds,
+        combine(blockedMemberIds, callPrivacyPolicy) { blocked, privacy -> blocked to privacy },
         members
-    ) { callList, meId, curActive, blockedSet, membersList ->
+    ) { callList, meId, curActive, (blockedSet, privacyPolicy), membersList ->
         if (meId == null || curActive != null) return@combine null
         val membersMap = membersList.associateBy { it.id }
         val meMember = membersMap[meId]
@@ -1004,9 +1029,14 @@ class FamilyViewModel(
                 MemberVisibilityHelper.isMemberRestricted(meMember) -> call.callerId == meMember.restrictedToMemberId.trim()
                 else -> true
             }
+            val allowedByCallPrivacy = privacyPolicy.isCallerAllowed(
+                callerId = call.callerId,
+                callerIsAdmin = callerMember?.isAdmin == true
+            )
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
                 allowedByIsolation &&
+                allowedByCallPrivacy &&
                 !blockedSet.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L
@@ -5899,6 +5929,71 @@ class FamilyViewModel(
     fun deleteCallRecord(id: String) {
         val famId = _activeFamilyId.value ?: return
         viewModelScope.launch { cloudRepo.deleteCall(famId, id) }
+    }
+
+    fun updateCallPrivacyPolicy(
+        mode: com.example.calls.CallPrivacyMode,
+        allowedMemberIds: Set<String>
+    ) {
+        val meId = _activeMemberId.value ?: return
+        val policy = com.example.calls.CallPrivacyPolicy(
+            mode = mode,
+            allowedMemberIds = if (mode == com.example.calls.CallPrivacyMode.SELECTED_MEMBERS) {
+                allowedMemberIds.filter { it.isNotBlank() && it != meId }.toSet()
+            } else {
+                emptySet()
+            }
+        )
+        viewModelScope.launch {
+            prefs.setCallPrivacyPolicy(meId, policy)
+            showMessage("Privacidad de llamadas actualizada")
+        }
+    }
+
+    fun clearCallHistoryForCurrentMember() {
+        val meId = _activeMemberId.value ?: return
+        viewModelScope.launch {
+            prefs.setCallLogClearedAt(meId, System.currentTimeMillis())
+            showMessage("Registro de llamadas borrado")
+        }
+    }
+
+    fun scheduleCall(
+        targetChatId: String,
+        targetTitle: String,
+        targetEmoji: String,
+        targetColorHex: String,
+        callType: CallType,
+        scheduledAtMs: Long,
+        note: String
+    ) {
+        val meId = _activeMemberId.value ?: return
+        val cleanTitle = targetTitle.trim().ifBlank { "Familiar" }
+        val item = com.example.calls.ScheduledCallItem(
+            id = "sched_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+            ownerMemberId = meId,
+            targetChatId = targetChatId,
+            targetTitle = cleanTitle,
+            targetEmoji = targetEmoji.ifBlank { "📞" },
+            targetColorHex = targetColorHex.ifBlank { "#1A73E8" },
+            callType = callType,
+            scheduledAtMs = scheduledAtMs,
+            note = note.trim().take(120)
+        )
+        viewModelScope.launch {
+            prefs.saveScheduledCall(item)
+            com.example.push.ScheduledCallReminderWorker.schedule(appContext, item)
+            showMessage("Llamada programada con $cleanTitle")
+        }
+    }
+
+    fun deleteScheduledCall(scheduleId: String) {
+        if (scheduleId.isBlank()) return
+        viewModelScope.launch {
+            prefs.deleteScheduledCall(scheduleId)
+            com.example.push.ScheduledCallReminderWorker.cancel(appContext, scheduleId)
+            showMessage("Llamada programada eliminada")
+        }
     }
 
     // --- Tablón Familiar ---

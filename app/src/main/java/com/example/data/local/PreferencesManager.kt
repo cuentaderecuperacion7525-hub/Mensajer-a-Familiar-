@@ -79,6 +79,7 @@ class PreferencesManager(private val context: Context) {
         private const val BOOT_SESSION_KEY_MUTED_CHATS_JSON = "muted_chat_ids_json"
         private const val BOOT_SESSION_KEY_HIDE_LOCKSCREEN_NOTIF = "hide_lockscreen_notif_content"
         private const val BOOT_SESSION_KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
+        private const val BOOT_SESSION_KEY_CALL_PRIVACY_MAP_JSON = "call_privacy_map_json"
 
         private const val DEVICE_PREFS_NAME = "famichat_device_prefs"
         private const val DEVICE_KEY_INSTALLATION_ID = "device_installation_id"
@@ -121,6 +122,9 @@ class PreferencesManager(private val context: Context) {
         private val KEY_HIDE_LOCKSCREEN_NOTIF_CONTENT = booleanPreferencesKey("hide_lockscreen_notif_content")
         private val KEY_BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         private val KEY_EPHEMERAL_CHAT_TTL_JSON = stringPreferencesKey("ephemeral_chat_ttl_json")
+        private val KEY_CALL_PRIVACY_MAP_JSON = stringPreferencesKey("call_privacy_map_json")
+        private val KEY_CALL_LOG_CLEARED_AT_JSON = stringPreferencesKey("call_log_cleared_at_json")
+        private val KEY_SCHEDULED_CALLS_JSON = stringPreferencesKey("scheduled_calls_json")
         const val DEFAULT_PIN = "7525"
         const val DEFAULT_SWITCH_PIN = "2580"
         const val MAX_PIN_ATTEMPTS = 5
@@ -618,6 +622,75 @@ class PreferencesManager(private val context: Context) {
     val locallyHiddenMessageKeysFlow: Flow<Set<String>> = context.dataStore.data.map { prefs ->
         val raw = prefs[KEY_LOCALLY_HIDDEN_MESSAGE_KEYS_JSON] ?: "[]"
         com.example.data.model.JsonHelpers.decodeStringList(raw).toSet()
+    }
+
+    val callPrivacyMapFlow: Flow<Map<String, com.example.calls.CallPrivacyPolicy>> = context.dataStore.data.map { prefs ->
+        com.example.calls.CallPrivacyAndScheduleCodec.decodePrivacyMap(prefs[KEY_CALL_PRIVACY_MAP_JSON])
+    }
+
+    fun getCallPrivacyPolicySync(memberId: String): com.example.calls.CallPrivacyPolicy {
+        if (memberId.isBlank()) return com.example.calls.CallPrivacyPolicy()
+        val cached = bootSessionPrefs().getString(BOOT_SESSION_KEY_CALL_PRIVACY_MAP_JSON, null)
+        return com.example.calls.CallPrivacyAndScheduleCodec.decodePrivacyMap(cached)[memberId]
+            ?: com.example.calls.CallPrivacyPolicy()
+    }
+
+    suspend fun setCallPrivacyPolicy(
+        memberId: String,
+        policy: com.example.calls.CallPrivacyPolicy
+    ) {
+        if (memberId.isBlank()) return
+        var serialized = "{}"
+        context.dataStore.edit { prefs ->
+            val current = com.example.calls.CallPrivacyAndScheduleCodec
+                .decodePrivacyMap(prefs[KEY_CALL_PRIVACY_MAP_JSON])
+                .toMutableMap()
+            current[memberId] = policy
+            serialized = com.example.calls.CallPrivacyAndScheduleCodec.encodePrivacyMap(current)
+            prefs[KEY_CALL_PRIVACY_MAP_JSON] = serialized
+        }
+        bootSessionPrefs().edit().putString(BOOT_SESSION_KEY_CALL_PRIVACY_MAP_JSON, serialized).apply()
+    }
+
+    val callLogClearedAtFlow: Flow<Map<String, Long>> = context.dataStore.data.map { prefs ->
+        decodeLongMap(prefs[KEY_CALL_LOG_CLEARED_AT_JSON] ?: "{}")
+    }
+
+    suspend fun setCallLogClearedAt(memberId: String, timestampMs: Long) {
+        if (memberId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = decodeLongMap(prefs[KEY_CALL_LOG_CLEARED_AT_JSON] ?: "{}").toMutableMap()
+            current[memberId] = timestampMs
+            prefs[KEY_CALL_LOG_CLEARED_AT_JSON] = encodeLongMap(current)
+        }
+    }
+
+    val scheduledCallsFlow: Flow<List<com.example.calls.ScheduledCallItem>> = context.dataStore.data.map { prefs ->
+        com.example.calls.CallPrivacyAndScheduleCodec.decodeScheduledCalls(prefs[KEY_SCHEDULED_CALLS_JSON])
+    }
+
+    suspend fun saveScheduledCall(item: com.example.calls.ScheduledCallItem) {
+        context.dataStore.edit { prefs ->
+            val current = com.example.calls.CallPrivacyAndScheduleCodec
+                .decodeScheduledCalls(prefs[KEY_SCHEDULED_CALLS_JSON])
+                .filterNot { it.id == item.id }
+                .toMutableList()
+            current.add(item)
+            val trimmed = current.sortedBy { it.scheduledAtMs }.takeLast(60)
+            prefs[KEY_SCHEDULED_CALLS_JSON] =
+                com.example.calls.CallPrivacyAndScheduleCodec.encodeScheduledCalls(trimmed)
+        }
+    }
+
+    suspend fun deleteScheduledCall(scheduleId: String) {
+        if (scheduleId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = com.example.calls.CallPrivacyAndScheduleCodec
+                .decodeScheduledCalls(prefs[KEY_SCHEDULED_CALLS_JSON])
+                .filterNot { it.id == scheduleId }
+            prefs[KEY_SCHEDULED_CALLS_JSON] =
+                com.example.calls.CallPrivacyAndScheduleCodec.encodeScheduledCalls(current)
+        }
     }
 
     suspend fun migrateLegacyPlaintextPinsIfNeeded() {

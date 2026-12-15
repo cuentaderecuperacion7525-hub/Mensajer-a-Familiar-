@@ -1578,4 +1578,48 @@ class ExampleUnitTest {
     assertFalse(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(0, 720))
     assertTrue(com.example.calls.WebRtcCallManager.isValidRemoteVideoFrameSize(1280, 720))
   }
+
+  @Test
+  fun `call privacy policy enforces everyone, admins only, and selected members and roundtrips via codec`() {
+    val everyone = com.example.calls.CallPrivacyPolicy(mode = com.example.calls.CallPrivacyMode.EVERYONE)
+    assertTrue(everyone.isCallerAllowed("m_hijo", callerIsAdmin = false))
+    assertTrue(everyone.isCallerAllowed("m_papa", callerIsAdmin = true))
+    assertEquals("Todos en la familia", everyone.summaryLabel())
+
+    val adminsOnly = com.example.calls.CallPrivacyPolicy(mode = com.example.calls.CallPrivacyMode.ADMINS_ONLY)
+    assertFalse(adminsOnly.isCallerAllowed("m_hijo", callerIsAdmin = false))
+    assertTrue(adminsOnly.isCallerAllowed("m_papa", callerIsAdmin = true))
+    assertEquals("Solo administradores", adminsOnly.summaryLabel())
+
+    val selected = com.example.calls.CallPrivacyPolicy(
+      mode = com.example.calls.CallPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = setOf("m_mama", "m_papa")
+    )
+    assertTrue(selected.isCallerAllowed("m_mama", callerIsAdmin = false))
+    assertFalse(selected.isCallerAllowed("m_hijo", callerIsAdmin = false))
+    assertEquals("2 familiares elegidos", selected.summaryLabel())
+
+    val mapEncoded = com.example.calls.CallPrivacyAndScheduleCodec.encodePrivacyMap(
+      mapOf("m_cris" to adminsOnly, "m_mama" to selected)
+    )
+    val mapDecoded = com.example.calls.CallPrivacyAndScheduleCodec.decodePrivacyMap(mapEncoded)
+    assertEquals(com.example.calls.CallPrivacyMode.ADMINS_ONLY, mapDecoded["m_cris"]?.mode)
+    assertEquals(setOf("m_mama", "m_papa"), mapDecoded["m_mama"]?.allowedMemberIds)
+
+    val scheduleItem = com.example.calls.ScheduledCallItem(
+      id = "sched_1",
+      ownerMemberId = "m_cris",
+      targetChatId = "virtual_direct_m_mama",
+      targetTitle = "Mamá",
+      targetEmoji = "👩🏽",
+      targetColorHex = "#6B4FD8",
+      callType = com.example.data.model.CallType.VIDEO,
+      scheduledAtMs = 1_800_000_000_000L,
+      note = "Avisar llegada"
+    )
+    val schedJson = com.example.calls.CallPrivacyAndScheduleCodec.encodeScheduledCalls(listOf(scheduleItem))
+    val schedDecoded = com.example.calls.CallPrivacyAndScheduleCodec.decodeScheduledCalls(schedJson)
+    assertEquals(listOf(scheduleItem), schedDecoded)
+  }
 }
+

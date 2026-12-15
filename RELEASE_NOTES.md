@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.51
+- **Menú de 3 puntos personalizado por pestaña**: Ahora el menú superior cambia según la sección que estás viendo en lugar de mostrar siempre las opciones del perfil principal.
+- **Nuevas opciones en Llamadas**: Incluye `¿Quién puede llamarme?` (todos, solo administradores o familiares elegidos), `Borrar registro de llamadas`, `Llamadas programadas` con recordatorios por fecha y hora, y acceso directo a `Ajustes`.
+- **Opciones prácticas en Grupos**: Desde la pestaña `Grupos` ahora puedes silenciar grupos rápidamente o crear un grupo familiar nuevo (para administradores), además de ir a `Mi perfil` o `Ajustes`.
+
 ## 2.9.50
 - **Llamadas y videollamadas corregidas entre todos los familiares**: Se eliminaron bloqueos de permisos y pérdidas de señalización WebRTC (ICE y SDP) para que cualquier familiar pueda llamar al administrador o entre ellos con audio y video en tiempo real, incluyendo la devolución de llamada correcta desde la pestaña `Llamadas`.
 - **Sin pantalla negra ni reconexión atorada**: El fondo con el avatar del contacto se mantiene visible hasta enlazar una imagen real y la conexión se recupera automáticamente si la señal de red tarda en responder.

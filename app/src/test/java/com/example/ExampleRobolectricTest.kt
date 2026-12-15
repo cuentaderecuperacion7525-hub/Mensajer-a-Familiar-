@@ -6794,6 +6794,190 @@ class ExampleRobolectricTest {
       cameraBounds.bottom <= hangupBounds.top + 1.dp
     )
   }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w411dp-h891dp")
+  fun `tab specific overflow menu shows call options in Llamadas and group options in Grupos`() {
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    val esposa = sampleMember(id = "m_esposa", name = "Tila del Carmen", isAdmin = false)
+    val groupChat = com.example.data.model.ChatThreadEntity(
+      id = "chat_familia",
+      type = com.example.data.model.ChatType.GROUP,
+      title = "Casa",
+      avatarColorHex = "#0E7C66",
+      avatarEmoji = "🏠",
+      participantIdsJson = "[\"${me.id}\",\"${esposa.id}\"]"
+    )
+    val groupPreview = com.example.ui.viewmodel.ChatThreadUi(
+      chat = groupChat,
+      displayTitle = "Casa",
+      displayEmoji = "🏠",
+      displayColorHex = "#0E7C66",
+      isOnline = true,
+      subtitleStatus = "Grupo",
+      lastMessagePreview = "Hola",
+      lastMessageTime = "10:00",
+      unreadCount = 0,
+      lastMessageStatus = null,
+      isLastMessageFromMe = false,
+      participants = listOf(me, esposa),
+      isMuted = false
+    )
+    val tabState = androidx.compose.runtime.mutableStateOf(MainTab.CHATS)
+    val privacyState = androidx.compose.runtime.mutableStateOf(com.example.calls.CallPrivacyPolicy())
+    val scheduledState = androidx.compose.runtime.mutableStateOf<List<com.example.calls.ScheduledCallItem>>(emptyList())
+    var clearCallsCount = 0
+    var settingsOpened = 0
+
+    composeTestRule.setContent {
+      MainHomeScreen(
+        activeMember = me,
+        allMembers = listOf(me, esposa),
+        userGroupsCount = 1,
+        isDarkTheme = false,
+        notificationsEnabled = true,
+        updateRepoSlug = "",
+        updateState = com.example.util.AppUpdateUiState.Idle,
+        selectedTab = tabState.value,
+        searchQuery = "",
+        chatPreviews = listOf(groupPreview),
+        statuses = emptyList(),
+        calls = emptyList(),
+        shoppingItems = emptyList(),
+        events = emptyList(),
+        notes = emptyList(),
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onToggleTheme = {},
+        onToggleNotifications = {},
+        onUpdateOwnProfile = { _, _, _, _, _, _, _ -> },
+        onPublishTextStatus = { _, _ -> },
+        onPublishPhotoStatus = { _, _ -> },
+        onMarkStatusViewed = {},
+        onDeleteStatus = {},
+        onReplyToStatus = { _, _ -> },
+        onCheckForUpdate = {},
+        onSaveUpdateRepoSlug = {},
+        onDownloadUpdate = {},
+        onResetUpdateState = {},
+        onSelectTab = { tabState.value = it },
+        onSearchChange = {},
+        onOpenChat = {},
+        onStartDirectChat = {},
+        onSwitchProfile = {},
+        onOpenAdminPanel = {},
+        onStartCall = { _, _, _, _, _ -> },
+        onAddShoppingItem = { _, _, _ -> },
+        onToggleShoppingItem = {},
+        onDeleteShoppingItem = {},
+        onClearCheckedShopping = {},
+        onAddEvent = { _, _, _, _, _, _ -> },
+        onDeleteEvent = {},
+        onSaveNote = { _, _, _, _, _ -> },
+        onDeleteNote = {},
+        onOpenSettings = { settingsOpened++ },
+        callPrivacyPolicy = privacyState.value,
+        scheduledCalls = scheduledState.value,
+        onUpdateCallPrivacy = { mode, ids ->
+          privacyState.value = com.example.calls.CallPrivacyPolicy(mode, ids)
+        },
+        onClearCallHistory = { clearCallsCount++ },
+        onScheduleCall = { chatId, title, emoji, color, type, atMs, note ->
+          scheduledState.value = scheduledState.value + com.example.calls.ScheduledCallItem(
+            id = "sched_test_${scheduledState.value.size + 1}",
+            ownerMemberId = me.id,
+            targetChatId = chatId,
+            targetTitle = title,
+            targetEmoji = emoji,
+            targetColorHex = color,
+            callType = type,
+            scheduledAtMs = atMs,
+            note = note
+          )
+        },
+        onDeleteScheduledCall = { id ->
+          scheduledState.value = scheduledState.value.filterNot { it.id == id }
+        }
+      )
+    }
+    composeTestRule.waitForIdle()
+
+    // 1. In Chats tab: main profile menu appears
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_profile_options").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_switch_profile").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_admin_panel").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_more_menu_backdrop").performClick()
+    composeTestRule.waitForIdle()
+
+    // 2. Switch to Llamadas tab -> 3-dot shows exact 4 Calls options
+    composeTestRule.onNodeWithTag("nav_calls").performClick()
+    composeTestRule.mainClock.advanceTimeBy(200L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.mainClock.advanceTimeBy(200L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_clear_history").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_scheduled").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_profile_options").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("menu_admin_panel").assertDoesNotExist()
+
+    // Open WhoCanCallMeDialog and save "Solo administradores"
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("who_can_call_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("who_can_call_admins").performClick()
+    composeTestRule.onNodeWithTag("who_can_call_save").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.calls.CallPrivacyMode.ADMINS_ONLY, privacyState.value.mode)
+
+    // Open ClearCallLogConfirmDialog and confirm
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_clear_history").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("clear_call_log_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("clear_call_log_confirm").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, clearCallsCount)
+
+    // Open ScheduledCallsDialog and schedule a call reminder
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_scheduled").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scheduled_calls_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("scheduled_calls_empty_add_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_save_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, scheduledState.value.size)
+    composeTestRule.onNodeWithTag("scheduled_call_item_sched_test_1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cerrar").performClick()
+    composeTestRule.waitForIdle()
+
+    // Tap Ajustes from Calls menu
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_settings").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, settingsOpened)
+
+    // 3. Switch to Grupos tab -> shows group-specific menu
+    composeTestRule.onNodeWithTag("nav_groups").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_groups_create").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_groups_muted").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_profile_options").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("menu_calls_scheduled").assertDoesNotExist()
+  }
 }
 
 

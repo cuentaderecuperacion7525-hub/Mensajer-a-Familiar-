@@ -128,6 +128,16 @@ class FamiChatMessagingService : FirebaseMessagingService() {
                 ) return
                 if (callerMember != null && !MemberVisibilityHelper.canMembersInteract(meMember, callerMember)) return
             }
+            if (!activeMemberId.isNullOrBlank()) {
+                val privacyPolicy = prefs.getCallPrivacyPolicySync(activeMemberId)
+                if (!privacyPolicy.isCallerAllowed(
+                        callerId = callerMemberId,
+                        callerIsAdmin = callerMember?.isAdmin == true
+                    )
+                ) {
+                    return
+                }
+            }
 
             val callId = data["callId"].orEmpty().ifBlank { "fcm_call_${System.currentTimeMillis()}" }
             val chatId = data["chatId"].orEmpty()

@@ -919,6 +919,8 @@ fun FamiChatApp(
     val fontScale by vm.fontScale.collectAsStateWithLifecycle()
     val activeCall by vm.activeCall.collectAsStateWithLifecycle()
     val incomingCall by vm.incomingCall.collectAsStateWithLifecycle()
+    val callPrivacyPolicy by vm.callPrivacyPolicy.collectAsStateWithLifecycle()
+    val scheduledCalls by vm.scheduledCalls.collectAsStateWithLifecycle()
     LaunchedEffect(currentActivity, activeCall?.callId, activeCall?.callType, activeCall?.isMuted) {
         currentActivity?.updateSystemPipParams(activeCall)
     }
@@ -1274,7 +1276,16 @@ fun FamiChatApp(
                         favoriteMusicTracks = favoriteMusicTracks,
                         onToggleFavoriteMusicTrack = vm::toggleFavoriteMusicTrack,
                         globalSearchHits = globalMessageSearchHits,
-                        currentAuthUid = vm.currentUserId
+                        currentAuthUid = vm.currentUserId,
+                        callPrivacyPolicy = callPrivacyPolicy,
+                        scheduledCalls = scheduledCalls,
+                        onUpdateCallPrivacy = vm::updateCallPrivacyPolicy,
+                        onClearCallHistory = vm::clearCallHistoryForCurrentMember,
+                        onScheduleCall = vm::scheduleCall,
+                        onDeleteScheduledCall = vm::deleteScheduledCall,
+                        onCreateGroup = { title, color, emoji, ids ->
+                            vm.saveGroup(null, title, color, emoji, ids)
+                        }
                     )
                 }
             }

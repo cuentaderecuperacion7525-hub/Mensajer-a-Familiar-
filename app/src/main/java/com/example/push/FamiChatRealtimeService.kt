@@ -307,21 +307,30 @@ class FamiChatRealtimeService : Service() {
             combine(
                 repo.observeCalls(famId, uid),
                 repo.observeMembers(famId, uid),
-                prefs.blockedMemberIdsMapFlow
-            ) { calls, members, blockedMap -> Triple(calls, members, blockedMap[meId].orEmpty()) }
+                prefs.blockedMemberIdsMapFlow,
+                prefs.callPrivacyMapFlow
+            ) { calls, members, blockedMap, privacyMap ->
+                Quad(calls, members, blockedMap[meId].orEmpty(), privacyMap[meId] ?: com.example.calls.CallPrivacyPolicy())
+            }
                 .catch { err ->
                     if (err is CancellationException) throw err
                 }
-                .collect { (calls, members, blockedIds) ->
+                .collect { (calls, members, blockedIds, privacyPolicy) ->
                     val now = System.currentTimeMillis()
                     val memberMap = members.associateBy { it.id }
                     val meMember = memberMap[meId]
                     val ringing = calls.firstOrNull { call ->
                         val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
                         val allowedCall = meMember == null || MemberVisibilityHelper.isCallAllowedForMember(call, meMember, memberMap)
+                        val callerMember = memberMap[call.callerId]
+                        val allowedByPrivacy = privacyPolicy.isCallerAllowed(
+                            callerId = call.callerId,
+                            callerIsAdmin = callerMember?.isAdmin == true
+                        )
                         call.callStatus == CallSignalStatus.RINGING &&
                             call.callerId != meId &&
                             allowedCall &&
+                            allowedByPrivacy &&
                             !blockedIds.contains(call.callerId) &&
                             targets.contains(meId) &&
                             (now - call.timestamp) < 60_000L

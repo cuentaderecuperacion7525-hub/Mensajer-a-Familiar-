@@ -95,12 +95,19 @@ class FamiChatBackgroundSyncWorker(
         }
         val meMember = memberMap[meId]
 
+        val callPrivacyPolicy = prefs.callPrivacyMapFlow.first()[meId] ?: com.example.calls.CallPrivacyPolicy()
         val activeRingingCall = calls.firstOrNull { call ->
             val targets = JsonHelpers.decodeStringList(call.targetMemberIdsJson)
             val allowedCall = meMember == null || MemberVisibilityHelper.isCallAllowedForMember(call, meMember, memberMap)
+            val callerMember = memberMap[call.callerId]
+            val allowedByPrivacy = callPrivacyPolicy.isCallerAllowed(
+                callerId = call.callerId,
+                callerIsAdmin = callerMember?.isAdmin == true
+            )
             call.callStatus == CallSignalStatus.RINGING &&
                 call.callerId != meId &&
                 allowedCall &&
+                allowedByPrivacy &&
                 !blockedMemberIds.contains(call.callerId) &&
                 targets.contains(meId) &&
                 (now - call.timestamp) < 60_000L

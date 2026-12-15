@@ -51,15 +51,24 @@ import kotlin.math.sin
 
 @Composable
 fun HomeOverflowMenuPopup(
+    selectedTab: com.example.ui.viewmodel.MainTab = com.example.ui.viewmodel.MainTab.CHATS,
     isAdmin: Boolean,
     isDarkTheme: Boolean,
     isSwitchPinActive: Boolean,
     showSwitchProfile: Boolean = true,
+    callPrivacySummary: String = "Todos en la familia",
+    scheduledCallsCount: Int = 0,
+    mutedGroupsCount: Int = 0,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onSwitchProfile: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAdminPanel: () -> Unit
+    onOpenAdminPanel: () -> Unit,
+    onOpenWhoCanCallMe: () -> Unit = {},
+    onClearCallLog: () -> Unit = {},
+    onOpenScheduledCalls: () -> Unit = {},
+    onCreateGroup: () -> Unit = {},
+    onOpenMutedGroups: () -> Unit = {}
 ) {
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surface else Color.White
     val cardBorder = if (isDarkTheme) {
@@ -86,6 +95,12 @@ fun HomeOverflowMenuPopup(
 
     val adminIconBg = if (isDarkTheme) Color(0xFF6B4FD8).copy(alpha = 0.24f) else Color(0xFFEEE9FB)
     val adminIconTint = if (isDarkTheme) Color(0xFFB39DF5) else Color(0xFF6B4FD8)
+
+    val dangerIconBg = if (isDarkTheme) Color(0xFFD93025).copy(alpha = 0.22f) else Color(0xFFFCE8E6)
+    val dangerIconTint = if (isDarkTheme) Color(0xFFF28B82) else Color(0xFFC5221F)
+
+    val greenIconBg = if (isDarkTheme) Color(0xFF0E7C66).copy(alpha = 0.24f) else Color(0xFFE3F5EF)
+    val greenIconTint = if (isDarkTheme) Color(0xFF6DD5B6) else Color(0xFF0E7C66)
 
     // Invisible click-outside layer (no dark backdrop scrim)
     Box(
@@ -122,100 +137,278 @@ fun HomeOverflowMenuPopup(
                     .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                HomeOverflowMenuRow(
-                    title = "Mi perfil",
-                    subtitle = "Foto, estado y frase",
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
-                    pressedBg = pressedBg,
-                    iconBoxBg = profileIconBg,
-                    testTag = "menu_profile_options",
-                    onClick = {
-                        onDismiss()
-                        onOpenProfile()
-                    },
-                    leadingIcon = {
-                        HomeMenuPersonIcon(
-                            tint = profileIconTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                )
-
-                if (showSwitchProfile) {
-                    HomeOverflowMenuRow(
-                        title = "Cambiar de perfil",
-                        subtitle = "Pide la clave de seguridad",
-                        titleColor = titleColor,
-                        subtitleColor = subtitleColor,
-                        pressedBg = pressedBg,
-                        iconBoxBg = switchIconBg,
-                        testTag = "menu_switch_profile",
-                        onClick = {
-                            onDismiss()
-                            onSwitchProfile()
-                        },
-                        leadingIcon = {
-                            HomeMenuSwapArrowsIcon(
-                                tint = switchIconTint,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        trailingContent = if (isSwitchPinActive) {
-                            {
-                                HomeMenuLockIcon(
-                                    tint = subtitleColor,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .testTag("menu_switch_profile_lock")
+                when (selectedTab) {
+                    com.example.ui.viewmodel.MainTab.CALLS -> {
+                        HomeOverflowMenuRow(
+                            title = "¿Quién puede llamarme?",
+                            subtitle = callPrivacySummary,
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = profileIconBg,
+                            testTag = "menu_calls_who_can_call",
+                            onClick = {
+                                onDismiss()
+                                onOpenWhoCanCallMe()
+                            },
+                            leadingIcon = {
+                                HomeMenuCallPrivacyIcon(
+                                    tint = profileIconTint,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
-                        } else {
-                            null
-                        }
-                    )
-                }
+                        )
 
-                HomeOverflowMenuRow(
-                    title = "Ajustes",
-                    subtitle = "Notificaciones, tema y más",
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
-                    pressedBg = pressedBg,
-                    iconBoxBg = settingsIconBg,
-                    testTag = "menu_settings",
-                    onClick = {
-                        onDismiss()
-                        onOpenSettings()
-                    },
-                    leadingIcon = {
-                        HomeMenuGearIcon(
-                            tint = settingsIconTint,
-                            modifier = Modifier.size(22.dp)
+                        HomeOverflowMenuRow(
+                            title = "Borrar registro de llamadas",
+                            subtitle = "Limpia tu historial reciente",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = dangerIconBg,
+                            testTag = "menu_calls_clear_history",
+                            onClick = {
+                                onDismiss()
+                                onClearCallLog()
+                            },
+                            leadingIcon = {
+                                HomeMenuTrashIcon(
+                                    tint = dangerIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Llamadas programadas",
+                            subtitle = if (scheduledCallsCount > 0) {
+                                "$scheduledCallsCount recordatorio(s) activo(s)"
+                            } else {
+                                "Agenda recordatorios de llamada"
+                            },
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = adminIconBg,
+                            testTag = "menu_calls_scheduled",
+                            onClick = {
+                                onDismiss()
+                                onOpenScheduledCalls()
+                            },
+                            leadingIcon = {
+                                HomeMenuCalendarIcon(
+                                    tint = adminIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Ajustes",
+                            subtitle = "Notificaciones, tema y más",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = settingsIconBg,
+                            testTag = "menu_settings",
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                            leadingIcon = {
+                                HomeMenuGearIcon(
+                                    tint = settingsIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         )
                     }
-                )
 
-                if (isAdmin) {
-                    HomeOverflowMenuRow(
-                        title = "Administración",
-                        subtitle = "Solo para el administrador",
-                        titleColor = titleColor,
-                        subtitleColor = subtitleColor,
-                        pressedBg = pressedBg,
-                        iconBoxBg = adminIconBg,
-                        testTag = "menu_admin_panel",
-                        onClick = {
-                            onDismiss()
-                            onOpenAdminPanel()
-                        },
-                        leadingIcon = {
-                            HomeMenuShieldIcon(
-                                tint = adminIconTint,
-                                modifier = Modifier.size(22.dp)
+                    com.example.ui.viewmodel.MainTab.GROUPS -> {
+                        if (isAdmin) {
+                            HomeOverflowMenuRow(
+                                title = "Crear grupo",
+                                subtitle = "Nuevo grupo familiar",
+                                titleColor = titleColor,
+                                subtitleColor = subtitleColor,
+                                pressedBg = pressedBg,
+                                iconBoxBg = greenIconBg,
+                                testTag = "menu_groups_create",
+                                onClick = {
+                                    onDismiss()
+                                    onCreateGroup()
+                                },
+                                leadingIcon = {
+                                    HomeMenuGroupAddIcon(
+                                        tint = greenIconTint,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             )
                         }
-                    )
+
+                        HomeOverflowMenuRow(
+                            title = "Grupos silenciados",
+                            subtitle = if (mutedGroupsCount > 0) {
+                                "$mutedGroupsCount grupo(s) silenciado(s)"
+                            } else {
+                                "Administra notificaciones"
+                            },
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = switchIconBg,
+                            testTag = "menu_groups_muted",
+                            onClick = {
+                                onDismiss()
+                                onOpenMutedGroups()
+                            },
+                            leadingIcon = {
+                                HomeMenuBellOffIcon(
+                                    tint = switchIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Mi perfil",
+                            subtitle = "Foto, estado y frase",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = profileIconBg,
+                            testTag = "menu_profile_options",
+                            onClick = {
+                                onDismiss()
+                                onOpenProfile()
+                            },
+                            leadingIcon = {
+                                HomeMenuPersonIcon(
+                                    tint = profileIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        HomeOverflowMenuRow(
+                            title = "Ajustes",
+                            subtitle = "Notificaciones, tema y más",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = settingsIconBg,
+                            testTag = "menu_settings",
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                            leadingIcon = {
+                                HomeMenuGearIcon(
+                                    tint = settingsIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    else -> {
+                        HomeOverflowMenuRow(
+                            title = "Mi perfil",
+                            subtitle = "Foto, estado y frase",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = profileIconBg,
+                            testTag = "menu_profile_options",
+                            onClick = {
+                                onDismiss()
+                                onOpenProfile()
+                            },
+                            leadingIcon = {
+                                HomeMenuPersonIcon(
+                                    tint = profileIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        if (showSwitchProfile) {
+                            HomeOverflowMenuRow(
+                                title = "Cambiar de perfil",
+                                subtitle = "Pide la clave de seguridad",
+                                titleColor = titleColor,
+                                subtitleColor = subtitleColor,
+                                pressedBg = pressedBg,
+                                iconBoxBg = switchIconBg,
+                                testTag = "menu_switch_profile",
+                                onClick = {
+                                    onDismiss()
+                                    onSwitchProfile()
+                                },
+                                leadingIcon = {
+                                    HomeMenuSwapArrowsIcon(
+                                        tint = switchIconTint,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
+                                trailingContent = if (isSwitchPinActive) {
+                                    {
+                                        HomeMenuLockIcon(
+                                            tint = subtitleColor,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .testTag("menu_switch_profile_lock")
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+
+                        HomeOverflowMenuRow(
+                            title = "Ajustes",
+                            subtitle = "Notificaciones, tema y más",
+                            titleColor = titleColor,
+                            subtitleColor = subtitleColor,
+                            pressedBg = pressedBg,
+                            iconBoxBg = settingsIconBg,
+                            testTag = "menu_settings",
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                            leadingIcon = {
+                                HomeMenuGearIcon(
+                                    tint = settingsIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+
+                        if (isAdmin) {
+                            HomeOverflowMenuRow(
+                                title = "Administración",
+                                subtitle = "Solo para el administrador",
+                                titleColor = titleColor,
+                                subtitleColor = subtitleColor,
+                                pressedBg = pressedBg,
+                                iconBoxBg = adminIconBg,
+                                testTag = "menu_admin_panel",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAdminPanel()
+                                },
+                                leadingIcon = {
+                                    HomeMenuShieldIcon(
+                                        tint = adminIconTint,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -511,5 +704,133 @@ private fun HomeMenuLockIcon(
             lineTo(w * 0.68f, h * 0.46f)
         }
         drawPath(path = shackle, color = tint, style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuCallPrivacyIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.22f, h * 0.14f),
+            size = Size(w * 0.58f, h * 0.72f),
+            cornerRadius = CornerRadius(w * 0.1f, w * 0.1f),
+            style = stroke
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.10f,
+            center = Offset(w * 0.51f, h * 0.38f),
+            style = stroke
+        )
+        val arc = Path().apply {
+            moveTo(w * 0.35f, h * 0.69f)
+            cubicTo(w * 0.35f, h * 0.55f, w * 0.67f, h * 0.55f, w * 0.67f, h * 0.69f)
+        }
+        drawPath(path = arc, color = tint, style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuTrashIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        val lid = Path().apply {
+            moveTo(w * 0.20f, h * 0.28f)
+            lineTo(w * 0.80f, h * 0.28f)
+            moveTo(w * 0.38f, h * 0.28f)
+            lineTo(w * 0.42f, h * 0.17f)
+            lineTo(w * 0.58f, h * 0.17f)
+            lineTo(w * 0.62f, h * 0.28f)
+        }
+        drawPath(path = lid, color = tint, style = stroke)
+        val bin = Path().apply {
+            moveTo(w * 0.28f, h * 0.28f)
+            lineTo(w * 0.33f, h * 0.82f)
+            lineTo(w * 0.67f, h * 0.82f)
+            lineTo(w * 0.72f, h * 0.28f)
+            moveTo(w * 0.44f, h * 0.42f)
+            lineTo(w * 0.45f, h * 0.68f)
+            moveTo(w * 0.56f, h * 0.42f)
+            lineTo(w * 0.55f, h * 0.68f)
+        }
+        drawPath(path = bin, color = tint, style = stroke)
+    }
+}
+
+@Composable
+private fun HomeMenuCalendarIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.16f, h * 0.24f),
+            size = Size(w * 0.68f, h * 0.60f),
+            cornerRadius = CornerRadius(w * 0.1f, w * 0.1f),
+            style = stroke
+        )
+        drawLine(tint, Offset(w * 0.16f, h * 0.42f), Offset(w * 0.84f, h * 0.42f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.34f, h * 0.14f), Offset(w * 0.34f, h * 0.30f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.66f, h * 0.14f), Offset(w * 0.66f, h * 0.30f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun HomeMenuGroupAddIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        drawCircle(tint, radius = w * 0.15f, center = Offset(w * 0.42f, h * 0.34f), style = stroke)
+        val arc = Path().apply {
+            moveTo(w * 0.18f, h * 0.78f)
+            cubicTo(w * 0.18f, h * 0.58f, w * 0.66f, h * 0.58f, w * 0.66f, h * 0.78f)
+        }
+        drawPath(arc, tint, style = stroke)
+        drawLine(tint, Offset(w * 0.76f, h * 0.34f), Offset(w * 0.76f, h * 0.54f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.66f, h * 0.44f), Offset(w * 0.86f, h * 0.44f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun HomeMenuBellOffIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        val bell = Path().apply {
+            moveTo(w * 0.22f, h * 0.70f)
+            lineTo(w * 0.78f, h * 0.70f)
+            moveTo(w * 0.30f, h * 0.70f)
+            lineTo(w * 0.33f, h * 0.42f)
+            cubicTo(w * 0.35f, h * 0.22f, w * 0.65f, h * 0.22f, w * 0.67f, h * 0.42f)
+            lineTo(w * 0.70f, h * 0.70f)
+            moveTo(w * 0.43f, h * 0.78f)
+            lineTo(w * 0.57f, h * 0.78f)
+        }
+        drawPath(bell, tint, style = stroke)
+        drawLine(tint, Offset(w * 0.18f, h * 0.20f), Offset(w * 0.82f, h * 0.84f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
     }
 }

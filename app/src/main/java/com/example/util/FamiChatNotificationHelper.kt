@@ -750,4 +750,49 @@ object FamiChatNotificationHelper {
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_REALTIME_REACTIVATE)
         }
     }
+
+    @SuppressLint("MissingPermission")
+    fun notifyScheduledCallReminder(
+        context: Context,
+        scheduleId: String,
+        chatId: String,
+        targetTitle: String,
+        isVideo: Boolean,
+        note: String
+    ) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (chatId.isNotBlank()) putExtra(EXTRA_OPEN_CHAT_ID, chatId)
+        }
+        val requestCode = ("sched_$scheduleId").hashCode()
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val kind = if (isVideo) "Videollamada programada" else "Llamada programada"
+        val body = buildString {
+            append("Es hora de tu ")
+            append(if (isVideo) "videollamada" else "llamada")
+            append(" con $targetTitle")
+            if (note.isNotBlank()) append(" · $note")
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_famichat)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle(kind)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(requestCode, notification)
+        }
+    }
 }
