@@ -19,8 +19,8 @@ android {
     applicationId = "com.aistudio.nidofamiliar.mrxqkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 195
-    versionName = "2.9.53"
+    versionCode = 196
+    versionName = "2.9.54"
 
     val githubRepo = providers.environmentVariable("GITHUB_REPOSITORY")
       .orElse("")

@@ -6710,10 +6710,21 @@ class FamilyViewModel(
             return
         }
         viewModelScope.launch {
+            var marked = 0
+            var failed = 0
             toMark.forEach { st ->
-                cloudRepo.markStatusViewed(famId, st.id, meId)
+                if (cloudRepo.markStatusViewed(famId, st.id, meId).isSuccess) {
+                    marked++
+                } else {
+                    failed++
+                }
             }
-            showMessage("Momentos marcados como vistos")
+            val msg = when {
+                failed == 0 -> "Momentos marcados como vistos"
+                marked == 0 -> "No se pudieron marcar los momentos. Revisa tu conexión."
+                else -> "Se marcaron $marked de ${toMark.size} momentos"
+            }
+            showMessage(msg)
         }
     }
 

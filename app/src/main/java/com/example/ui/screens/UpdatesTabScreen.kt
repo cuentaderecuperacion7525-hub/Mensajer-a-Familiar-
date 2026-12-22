@@ -403,7 +403,7 @@ fun UpdatesTabScreen(
                     IconButton(
                         onClick = onAddStatus,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("updates_add_another_status_button")
                     ) {
                         Box(

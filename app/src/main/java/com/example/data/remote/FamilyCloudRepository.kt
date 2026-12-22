@@ -2028,8 +2028,8 @@ class FamilyCloudRepository(private val db: FirebaseFirestore) {
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

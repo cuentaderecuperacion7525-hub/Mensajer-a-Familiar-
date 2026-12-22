@@ -777,7 +777,7 @@ fun MainHomeScreen(
                                     activeMember.restrictedToMemberId.isNotBlank() ->
                                         "Este perfil solo tiene comunicación directa con su administrador asignado."
                                     activeMember.isAdmin ->
-                                        "No hay grupos. Toca el ícono de escudo arriba para crear uno."
+                                        "No hay grupos. Toca el menú ⋮ arriba y elige Crear grupo."
                                     else ->
                                         "Aún no perteneces a un grupo familiar."
                                 }

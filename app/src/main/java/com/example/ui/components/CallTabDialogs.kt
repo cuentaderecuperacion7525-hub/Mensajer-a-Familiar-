@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -96,7 +97,9 @@ fun WhoCanCallMeDialog(
     var selectedMode by remember(currentPolicy) { mutableStateOf(currentPolicy.mode) }
     var selectedMemberIds by remember(currentPolicy) {
         mutableStateOf(
-            currentPolicy.allowedMemberIds.ifEmpty {
+            if (currentPolicy.mode == CallPrivacyMode.SELECTED_MEMBERS) {
+                currentPolicy.allowedMemberIds
+            } else {
                 allMembers.filter { it.id != activeMemberId }.map { it.id }.toSet()
             }
         )
@@ -408,12 +411,15 @@ fun ScheduledCallsDialog(
                                     border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable { selectedTarget = option }
                                         .testTag("schedule_target_${option.chatId}")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
@@ -450,12 +456,15 @@ fun ScheduledCallsDialog(
                                     border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable { selectedCallType = type }
                                         .testTag(tag)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -484,6 +493,7 @@ fun ScheduledCallsDialog(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     val cal = Calendar.getInstance().apply { timeInMillis = scheduledAtMs }
@@ -715,10 +725,15 @@ fun ScheduledCallsDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        val isPast = item.scheduledAtMs < System.currentTimeMillis()
                                         Text(
-                                            text = dateFormat.format(Date(item.scheduledAtMs)),
+                                            text = if (isPast) {
+                                                "${dateFormat.format(Date(item.scheduledAtMs))} · Vencida"
+                                            } else {
+                                                dateFormat.format(Date(item.scheduledAtMs))
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = if (isPast) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                         )
                                         if (item.note.isNotBlank()) {
                                             Text(
@@ -809,6 +824,7 @@ fun MutedGroupsDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onToggleMuteGroup(item.chat.id) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -891,28 +907,39 @@ fun QuickCreateGroupDialog(
                         .fillMaxWidth()
                         .testTag("quick_create_group_name_input")
                 )
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    emojis.forEach { emoji ->
-                        val isSelected = selectedEmoji == emoji
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            },
-                            border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedEmoji = emoji }
+                    emojis.chunked(3).forEach { rowEmojis ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = emoji,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
+                            rowEmojis.forEach { emoji ->
+                                val isSelected = selectedEmoji == emoji
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedEmoji = emoji }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(text = emoji)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -925,6 +952,7 @@ fun QuickCreateGroupDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 selectedMemberIds = if (isChecked) {

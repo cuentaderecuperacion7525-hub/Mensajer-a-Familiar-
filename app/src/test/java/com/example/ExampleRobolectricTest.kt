@@ -6936,6 +6936,20 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(com.example.calls.CallPrivacyMode.ADMINS_ONLY, privacyState.value.mode)
 
+    // Verify reopening "Who can call me" with empty SELECTED_MEMBERS stays empty
+    privacyState.value = com.example.calls.CallPrivacyPolicy(
+      mode = com.example.calls.CallPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = emptySet()
+    )
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_calls_who_can_call").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("who_can_call_save").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.calls.CallPrivacyMode.SELECTED_MEMBERS, privacyState.value.mode)
+    assertTrue(privacyState.value.allowedMemberIds.isEmpty())
+
     // Test "Clear call log" dialog
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
     composeTestRule.waitForIdle()
@@ -7107,7 +7121,21 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals(com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS, momentsPrivacyState.value.mode)
 
-    // 2. Test "Mis momentos publicados" + delete
+    // Verify reopening "Privacidad de mis momentos" with empty SELECTED_MEMBERS stays empty
+    momentsPrivacyState.value = com.example.util.MomentsPrivacyPolicy(
+      mode = com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS,
+      allowedMemberIds = emptySet()
+    )
+    composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("menu_moments_privacy").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("moments_privacy_save").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(com.example.util.MomentsPrivacyMode.SELECTED_MEMBERS, momentsPrivacyState.value.mode)
+    assertTrue(momentsPrivacyState.value.allowedMemberIds.isEmpty())
+
+    // 2. Test "Mis momentos publicados" + delete confirmation
     composeTestRule.onNodeWithTag("home_more_menu_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("menu_moments_my_statuses").performClick()
@@ -7115,6 +7143,10 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("my_published_moments_dialog").assertIsDisplayed()
     composeTestRule.onNodeWithTag("my_moment_card_st_me_1").assertIsDisplayed()
     composeTestRule.onNodeWithTag("my_moment_delete_st_me_1").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(null, deletedStatusId)
+    composeTestRule.onNodeWithTag("my_moment_delete_confirm_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("my_moment_delete_confirm").performClick()
     composeTestRule.waitForIdle()
     assertEquals("st_me_1", deletedStatusId)
     composeTestRule.onNodeWithTag("my_moments_empty_state").assertIsDisplayed()
@@ -7146,6 +7178,64 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("menu_settings").performClick()
     composeTestRule.waitForIdle()
     assertEquals(1, settingsOpened)
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w411dp-h891dp")
+  fun `empty groups tab instructs admin to use overflow menu create group`() {
+    val me = sampleMember(id = "m_me", name = "José Manuel", isAdmin = true)
+    composeTestRule.setContent {
+      MainHomeScreen(
+        activeMember = me,
+        allMembers = listOf(me),
+        userGroupsCount = 0,
+        isDarkTheme = false,
+        notificationsEnabled = true,
+        updateRepoSlug = "",
+        updateState = com.example.util.AppUpdateUiState.Idle,
+        selectedTab = MainTab.GROUPS,
+        searchQuery = "",
+        chatPreviews = emptyList(),
+        statuses = emptyList(),
+        calls = emptyList(),
+        shoppingItems = emptyList(),
+        events = emptyList(),
+        notes = emptyList(),
+        snackbarMessage = null,
+        onClearSnackbar = {},
+        onToggleTheme = {},
+        onToggleNotifications = {},
+        onUpdateOwnProfile = { _, _, _, _, _, _, _ -> },
+        onPublishTextStatus = { _, _ -> },
+        onPublishPhotoStatus = { _, _ -> },
+        onMarkStatusViewed = {},
+        onDeleteStatus = {},
+        onReplyToStatus = { _, _ -> },
+        onCheckForUpdate = {},
+        onSaveUpdateRepoSlug = {},
+        onDownloadUpdate = {},
+        onResetUpdateState = {},
+        onSelectTab = {},
+        onSearchChange = {},
+        onOpenChat = {},
+        onStartDirectChat = {},
+        onSwitchProfile = {},
+        onOpenAdminPanel = {},
+        onStartCall = { _, _, _, _, _ -> },
+        onAddShoppingItem = { _, _, _ -> },
+        onToggleShoppingItem = {},
+        onDeleteShoppingItem = {},
+        onClearCheckedShopping = {},
+        onAddEvent = { _, _, _, _, _, _ -> },
+        onDeleteEvent = {},
+        onSaveNote = { _, _, _, _, _ -> },
+        onDeleteNote = {}
+      )
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithText("No hay grupos. Toca el menú ⋮ arriba y elige Crear grupo.")
+      .assertIsDisplayed()
   }
 }
 

@@ -202,7 +202,8 @@ fun StatusComposerScreen(
     }
 
     var currentMode by rememberSaveable { mutableStateOf(StatusComposerMode.TEXT) }
-    var textStudioDraft by remember(defaultAudienceMemberIds) {
+    var hasCustomAudience by remember { mutableStateOf(false) }
+    var textStudioDraft by remember {
         mutableStateOf(
             StatusStudioDraftItem(
                 id = "text_studio_draft",
@@ -215,6 +216,20 @@ fun StatusComposerScreen(
     }
 
     var mediaDrafts by remember { mutableStateOf<List<StatusStudioDraftItem>>(emptyList()) }
+    LaunchedEffect(defaultAudienceMemberIds, hasCustomAudience) {
+        if (!hasCustomAudience) {
+            if (textStudioDraft.overlays.audienceMemberIds != defaultAudienceMemberIds) {
+                textStudioDraft = textStudioDraft.copy(
+                    overlays = textStudioDraft.overlays.copy(audienceMemberIds = defaultAudienceMemberIds)
+                )
+            }
+            if (mediaDrafts.any { it.overlays.audienceMemberIds != defaultAudienceMemberIds }) {
+                mediaDrafts = mediaDrafts.map { item ->
+                    item.copy(overlays = item.overlays.copy(audienceMemberIds = defaultAudienceMemberIds))
+                }
+            }
+        }
+    }
     var activeDraftIndex by remember { mutableIntStateOf(0) }
     var appendMediaOnReturn by remember { mutableStateOf(false) }
 
@@ -615,6 +630,7 @@ fun StatusComposerScreen(
                         val prevAudience = mediaDrafts[targetIdx].overlays.audienceMemberIds
                         val updatedItem = transform(mediaDrafts[targetIdx])
                         val nextAudience = updatedItem.overlays.audienceMemberIds
+                        if (prevAudience != nextAudience) hasCustomAudience = true
                         mediaDrafts = mediaDrafts.mapIndexed { i, item ->
                             val base = if (i == targetIdx) updatedItem else item
                             if (prevAudience != nextAudience) {
@@ -667,9 +683,12 @@ fun StatusComposerScreen(
                         val updated = transform(textStudioDraft)
                         textStudioDraft = updated
                         val nextAudience = updated.overlays.audienceMemberIds
-                        if (prevAudience != nextAudience && mediaDrafts.isNotEmpty()) {
-                            mediaDrafts = mediaDrafts.map { item ->
-                                item.copy(overlays = item.overlays.copy(audienceMemberIds = nextAudience))
+                        if (prevAudience != nextAudience) {
+                            hasCustomAudience = true
+                            if (mediaDrafts.isNotEmpty()) {
+                                mediaDrafts = mediaDrafts.map { item ->
+                                    item.copy(overlays = item.overlays.copy(audienceMemberIds = nextAudience))
+                                }
                             }
                         }
                     },

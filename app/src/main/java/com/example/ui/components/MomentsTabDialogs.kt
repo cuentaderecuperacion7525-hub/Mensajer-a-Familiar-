@@ -73,7 +73,9 @@ fun MomentsPrivacyDialog(
     var selectedMode by remember(currentPolicy) { mutableStateOf(currentPolicy.mode) }
     var selectedMemberIds by remember(currentPolicy) {
         mutableStateOf(
-            currentPolicy.allowedMemberIds.ifEmpty {
+            if (currentPolicy.mode == MomentsPrivacyMode.SELECTED_MEMBERS) {
+                currentPolicy.allowedMemberIds
+            } else {
                 allMembers.filter { it.id != activeMemberId }.map { it.id }.toSet()
             }
         )
@@ -288,6 +290,61 @@ fun MyPublishedMomentsDialog(
 ) {
     val membersMap = remember(allMembers) { allMembers.associateBy { it.id } }
     val ordered = remember(myStatuses) { myStatuses.sortedByDescending { it.createdAt } }
+    var pendingDeleteStatus by remember { mutableStateOf<FamilyStatusEntity?>(null) }
+
+    pendingDeleteStatus?.let { toDelete ->
+        Dialog(
+            onDismissRequest = { pendingDeleteStatus = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 380.dp)
+                    .testTag("my_moment_delete_confirm_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "¿Eliminar este momento?",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "Dejará de estar visible para toda tu familia y no podrás recuperarlo.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { pendingDeleteStatus = null }) {
+                            Text("Cancelar")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                onDeleteStatus(toDelete.id)
+                                pendingDeleteStatus = null
+                            },
+                            modifier = Modifier.testTag("my_moment_delete_confirm")
+                        ) {
+                            Text("Eliminar")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -455,7 +512,7 @@ fun MyPublishedMomentsDialog(
                                     }
 
                                     IconButton(
-                                        onClick = { onDeleteStatus(st.id) },
+                                        onClick = { pendingDeleteStatus = st },
                                         modifier = Modifier
                                             .size(48.dp)
                                             .testTag("my_moment_delete_${st.id}")

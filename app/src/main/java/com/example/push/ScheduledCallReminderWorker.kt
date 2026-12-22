@@ -44,6 +44,7 @@ class ScheduledCallReminderWorker(
             isVideo = isVideo,
             note = note
         )
+        runCatching { prefs.deleteScheduledCall(scheduleId) }
         return Result.success()
     }
 

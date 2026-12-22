@@ -1,5 +1,10 @@
 # Novedades de FamiChat
 
+## 2.9.54
+- **Privacidad y borrador de Momentos más confiables**: Ahora `¿Quién puede ver mis momentos?` y `¿Quién puede llamarme?` respetan exactamente una selección vacía al volver a abrir el diálogo, y el editor de momentos de texto ya no borra lo que escribiste si tu audiencia por defecto termina de cargar después.
+- **Confirmación antes de borrar y aviso real al marcar vistos**: Al eliminar un momento desde `Mis momentos publicados` ahora aparece una confirmación previa para evitar borrados accidentales, y `Marcar todos como vistos` te avisa con precisión si algún momento no se pudo actualizar por conexión.
+- **Recordatorios limpios y mejor accesibilidad**: Los recordatorios de llamadas programadas vencidos se identifican claramente y se eliminan solos tras mostrarse la notificación; además, se amplió el área táctil a 48 dp en los controles de diálogos y en el botón para añadir otro momento, se ajustó la cuadrícula de emojis al crear grupos y se actualizó el mensaje vacío de la pestaña `Grupos`.
+
 ## 2.9.53
 - **Menú de 3 puntos en Momentos**: Ahora la pestaña `Momentos` incluye su propio menú superior con opciones útiles adaptadas a tus estados familiares.
 - **Privacidad, gestión y silencio de momentos**: Puedes definir quién ve por defecto tus nuevos momentos (`Toda la familia` o `Familiares elegidos`), revisar vistas y eliminar rápidamente en `Mis momentos publicados`, silenciar familiares en `Momentos silenciados`, marcar todos como vistos al instante o abrir `Ajustes`.
